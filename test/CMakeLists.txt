@@ -22,6 +22,7 @@ add_executable(redis_unit_test
     unit/core/stdexec_ext/supervise.test.cpp
     unit/core/stdexec_ext/task.test.cpp
     unit/common/store/simple_dynamic_string.test.cpp
+    unit/core/error/failure_note.test.cpp
     unit/core/error/verify.test.cpp
     unit/core/utils/badge.test.cpp
     unit/core/utils/checked.test.cpp
@@ -41,6 +42,7 @@ add_executable(redis_unit_test
     unit/common/store/database.test.cpp
     unit/server/persistence/aof.test.cpp
     unit/server/diagnostics/command_watchdog.test.cpp
+    unit/server/diagnostics/unwind.test.cpp
     unit/server/commands/config.test.cpp
     unit/server/commands/expiry.test.cpp
     unit/server/commands/handler.test.cpp

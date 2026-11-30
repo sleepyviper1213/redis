@@ -71,6 +71,16 @@
 #endif
 #endif
 
+// Leave a function out of AddressSanitizer's instrumentation: the crash
+// handler, whose ASan hooks (stack bounds lookups for a noreturn call, shadow
+// checks of a stack that may be broken) would run ASan's own code on a state
+// that cannot be trusted (DX-97).
+#if defined(__GNUC__) || defined(__clang__)
+#define REDIS_NO_SANITIZE_ADDRESS __attribute__((no_sanitize_address))
+#else
+#define REDIS_NO_SANITIZE_ADDRESS
+#endif
+
 #ifndef REDIS_NONBLOCKING
 #define REDIS_NONBLOCKING
 #define REDIS_NONALLOCATING

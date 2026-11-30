@@ -128,6 +128,11 @@ TEST_CASE("TC-224: A fault ends with the report and the original signal",
 	CHECK_THAT(log, ContainsSubstring("=== REDIS BUG REPORT START"));
 	CHECK_THAT(log, ContainsSubstring("Crashed by signal: SIGSEGV"));
 	CHECK_THAT(log, ContainsSubstring("=== REDIS BUG REPORT END"));
+	// TC-340: frames name their binary and the offset in it (DX-98).
+	CHECK_THAT(log, ContainsSubstring("------ STACK TRACE ------
+#0 0x"));
+	CHECK_THAT(log,
+			   ContainsSubstring(fs::path(binary).filename().string() + "+0x"));
 
 	fs::remove_all(dir);
 }
@@ -186,6 +191,79 @@ TEST_CASE("TC-302: A stack overflow is named in the report",
 	const std::string log = read_file(log_file);
 	CHECK_THAT(log, ContainsSubstring("Crashed by signal: SIGSEGV"));
 	CHECK_THAT(log, ContainsSubstring("Stack overflow"));
+	CHECK_THAT(log, ContainsSubstring("=== REDIS BUG REPORT END"));
+
+	fs::remove_all(dir);
+}
+
+namespace {
+/// Starts the server with only \p seam set, and waits for the signal it ends
+/// of; the seam crashes it at install, so it never listens.
+Ending crash_with(const std::string &binary, int port, const fs::path &log_file,
+				  const char *seam) {
+	const std::array seams{seam};
+	const pid_t pid = spawn_server(binary, port, log_file, seams);
+	REQUIRE(pid > 0);
+	return wait_for_signal(pid);
+}
+} // namespace
+
+TEST_CASE("TC-338: A failed REDIS_VERIFY is the report's reason",
+		  "[crash][integration]") {
+	const char *binary = std::getenv("REDIS_TEST_SERVER_BIN");
+	if (binary == nullptr)
+		SKIP("REDIS_TEST_SERVER_BIN is not set; run through "
+			 "scripts/test_server.sh");
+
+	const fs::path dir =
+		fs::temp_directory_path() / ("tc338-" + std::to_string(getpid()));
+	fs::remove_all(dir);
+	fs::create_directories(dir);
+	const fs::path log_file = dir / "server.log";
+
+	const auto ending = crash_with(binary,
+								   test_port() + 5,
+								   log_file,
+								   "REDIS_TEST_CRASH_VERIFY");
+	CHECK(ending.signal == SIGABRT);
+
+	const std::string log = read_file(log_file);
+	const auto start  = log.find("=== REDIS BUG REPORT START");
+	const auto reason = log.find("Assertion failed: seam_fault_address == 0 at ");
+	const auto trace  = log.find("------ STACK TRACE ------");
+	REQUIRE(start != std::string::npos);
+	REQUIRE(reason != std::string::npos);
+	CHECK(start < reason);
+	CHECK(reason < trace);
+	CHECK_THAT(log, ContainsSubstring("crash_posix.cpp:"));
+	CHECK_THAT(log, ContainsSubstring(": the crash test seam\n"));
+	CHECK_THAT(log, ContainsSubstring("=== REDIS BUG REPORT END"));
+
+	fs::remove_all(dir);
+}
+
+TEST_CASE("TC-339: A trap is reported", "[crash][integration]") {
+	const char *binary = std::getenv("REDIS_TEST_SERVER_BIN");
+	if (binary == nullptr)
+		SKIP("REDIS_TEST_SERVER_BIN is not set; run through "
+			 "scripts/test_server.sh");
+
+	const fs::path dir =
+		fs::temp_directory_path() / ("tc339-" + std::to_string(getpid()));
+	fs::remove_all(dir);
+	fs::create_directories(dir);
+	const fs::path log_file = dir / "server.log";
+
+	const auto ending = crash_with(binary,
+								   test_port() + 6,
+								   log_file,
+								   "REDIS_TEST_CRASH_TRAP");
+	// __builtin_trap(): ud2 on x86-64, brk on arm64.
+	CHECK((ending.signal == SIGILL || ending.signal == SIGTRAP));
+
+	const std::string log  = read_file(log_file);
+	const std::string name = ending.signal == SIGTRAP ? "SIGTRAP" : "SIGILL";
+	CHECK_THAT(log, ContainsSubstring("Crashed by signal: " + name));
 	CHECK_THAT(log, ContainsSubstring("=== REDIS BUG REPORT END"));
 
 	fs::remove_all(dir);

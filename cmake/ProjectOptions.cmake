@@ -21,6 +21,18 @@ option(REDIS_BUILD_FUZZERS
        "Link test/fuzz with libFuzzer and instrument the code for it and UBSan (Clang only; see cmake/Fuzzing.cmake)" OFF)
 option(REDIS_WARN_UNSAFE_BUFFERS
        "Enable Clang -Wunsafe-buffer-usage (noisy; never promoted to error)" OFF)
+option(REDIS_FRAME_POINTERS
+       "Keep frame pointers in every configuration, so a crash report's stack trace is complete (DX-85; off until a benchmark run measures the cost)" OFF)
+
+# The sanitizer configurations keep frame pointers already (cmake/sanitizers/).
+if(REDIS_FRAME_POINTERS AND NOT MSVC)
+    add_compile_options(-fno-omit-frame-pointer)
+    include(CheckCXXCompilerFlag)
+    check_cxx_compiler_flag(-mno-omit-leaf-frame-pointer REDIS_HAS_LEAF_FRAME_POINTER)
+    if(REDIS_HAS_LEAF_FRAME_POINTER)
+        add_compile_options(-mno-omit-leaf-frame-pointer)
+    endif()
+endif()
 
 # ON / fast    → enable with libc++ fast mode (recommended default)
 #
