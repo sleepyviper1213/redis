@@ -13,6 +13,9 @@
 #   mset     MSET of MULTI_KEYS (10) random keys per command, 16 commands per batch
 #   mget     MGET of MULTI_KEYS random keys per command, 16 commands per batch
 #            (the rate is commands per second, not keys: multiply by MULTI_KEYS)
+#   sinter   SINTER of two sets of ~SINTER_MEMBERS (200000) random members from
+#            KEYSPACE, 1 client (hash probing; the rate includes writing the
+#            ~18k-member reply)
 #
 #   scripts/bench_server.sh [configure-preset] [configuration] [port]
 #
@@ -23,7 +26,8 @@
 # 200000), PIPE_REQUESTS (the pipeline and bigget scenarios, default 8000000),
 # KEYSPACE (keys in the bigget, mset and mget scenarios, default 2000000),
 # MULTI_KEYS and MULTI_REQUESTS (keys per command, default 10, and commands in
-# the mset and mget scenarios, default 2000000), and
+# the mset and mget scenarios, default 2000000), SINTER_MEMBERS (draws per set
+# in the sinter scenario, default 200000), SINTER_REQUESTS (default 3000), and
 # REF_SERVER to also benchmark a reference redis-server binary, e.g.
 # REF_SERVER=redis-server (Homebrew's). The script starts its own instance on
 # REF_PORT (default 6382) with persistence off and a throwaway directory, so
@@ -66,6 +70,8 @@ PIPE_REQUESTS="${PIPE_REQUESTS:-8000000}"
 KEYSPACE="${KEYSPACE:-2000000}"
 MULTI_KEYS="${MULTI_KEYS:-10}"
 MULTI_REQUESTS="${MULTI_REQUESTS:-2000000}"
+SINTER_MEMBERS="${SINTER_MEMBERS:-200000}"
+SINTER_REQUESTS="${SINTER_REQUESTS:-3000}"
 SATURATE_CLIENTS="${SATURATE_CLIENTS:-500}"
 SATURATE_REQUESTS="${SATURATE_REQUESTS:-2000000}"
 REF_SERVER="${REF_SERVER:-}"
@@ -276,6 +282,20 @@ scenario mset -n "$MULTI_REQUESTS" -r "$KEYSPACE" -P 16 \
     ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"} "${MSET_ARGS[@]}"
 scenario mget -n "$MULTI_REQUESTS" -r "$KEYSPACE" -P 16 \
     ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"} "${MGET_ARGS[@]}"
+
+# Set intersection: two sets of about SINTER_MEMBERS members each, drawn at
+# random from the same KEYSPACE members, so they overlap in about
+# SINTER_MEMBERS^2 / KEYSPACE members (~18k of ~190k with the defaults) and
+# the work is the probing, not the reply. One client, one request at a time:
+# a single command takes milliseconds.
+for port in "${SERVER_PORTS[@]}"; do
+    for set in sinter:a sinter:b; do
+        ${CLIENT_PIN[@]+"${CLIENT_PIN[@]}"} \
+            redis-benchmark -p "$port" -q -n "$SINTER_MEMBERS" \
+            -r "$KEYSPACE" -P 16 SADD "$set" "member:__rand_int__" >/dev/null
+    done
+done
+scenario sinter -n "$SINTER_REQUESTS" -c 1 SINTER sinter:a sinter:b
 
 # The slow end of the same load as clients and pipeline.
 tail_scenario tail-clients  -n "$REQUESTS" -c 50
