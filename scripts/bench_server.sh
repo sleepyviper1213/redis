@@ -10,6 +10,9 @@
 #   pipeline 50 clients, 16 commands per batch   (command execution cost)
 #   bigget   GET over KEYSPACE random keys, 16 per batch (cache-miss cost; the
 #            other scenarios touch one key)
+#   mset     MSET of MULTI_KEYS (10) random keys per command, 16 commands per batch
+#   mget     MGET of MULTI_KEYS random keys per command, 16 commands per batch
+#            (the rate is commands per second, not keys: multiply by MULTI_KEYS)
 #
 #   scripts/bench_server.sh [configure-preset] [configuration] [port]
 #
@@ -18,7 +21,9 @@
 #
 # Other knobs: RUNS (repeats per scenario, default 3), REQUESTS (default
 # 200000), PIPE_REQUESTS (the pipeline and bigget scenarios, default 8000000),
-# KEYSPACE (keys in the bigget scenario, default 2000000), and
+# KEYSPACE (keys in the bigget, mset and mget scenarios, default 2000000),
+# MULTI_KEYS and MULTI_REQUESTS (keys per command, default 10, and commands in
+# the mset and mget scenarios, default 2000000), and
 # REF_SERVER to also benchmark a reference redis-server binary, e.g.
 # REF_SERVER=redis-server (Homebrew's). The script starts its own instance on
 # REF_PORT (default 6382) with persistence off and a throwaway directory, so
@@ -59,6 +64,8 @@ RUNS="${RUNS:-3}"
 REQUESTS="${REQUESTS:-200000}"
 PIPE_REQUESTS="${PIPE_REQUESTS:-8000000}"
 KEYSPACE="${KEYSPACE:-2000000}"
+MULTI_KEYS="${MULTI_KEYS:-10}"
+MULTI_REQUESTS="${MULTI_REQUESTS:-2000000}"
 SATURATE_CLIENTS="${SATURATE_CLIENTS:-500}"
 SATURATE_REQUESTS="${SATURATE_REQUESTS:-2000000}"
 REF_SERVER="${REF_SERVER:-}"
@@ -147,7 +154,14 @@ one_run() {
     shift
     ${CLIENT_PIN[@]+"${CLIENT_PIN[@]}"} \
         redis-benchmark -p "$port" -t "${TEST:-set}" -q "$@" |
-        tr '\r' '\n' | awk '/requests per second/ { v = $2 } END { print v }'
+        tr '\r' '\n' | awk '
+            # The label is the whole command for a custom one (MSET k v ...),
+            # so take the number in front of "requests per second", not $2.
+            /requests per second/ {
+                for (i = 1; i < NF; i++)
+                    if ($(i + 1) == "requests" && $(i + 2) == "per") v = $i
+            }
+            END { print v }'
 }
 
 # scenario <label> <redis-benchmark args...>: RUNS rounds, each running every
@@ -247,6 +261,21 @@ for port in "${SERVER_PORTS[@]}"; do
 done
 TEST=get scenario bigget -n "$PIPE_REQUESTS" -r "$KEYSPACE" -P 16 \
     ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
+
+# Multi-key commands: MULTI_KEYS keys per command, each a random key of the
+# same keyspace. redis-benchmark replaces every __rand_int__ separately, so the
+# keys of one command differ. mset writes, mget reads back what mset and the
+# fill above stored.
+MSET_ARGS=(MSET)
+MGET_ARGS=(MGET)
+for ((k = 0; k < MULTI_KEYS; k++)); do
+    MSET_ARGS+=("key:__rand_int__" "xxx")
+    MGET_ARGS+=("key:__rand_int__")
+done
+scenario mset -n "$MULTI_REQUESTS" -r "$KEYSPACE" -P 16 \
+    ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"} "${MSET_ARGS[@]}"
+scenario mget -n "$MULTI_REQUESTS" -r "$KEYSPACE" -P 16 \
+    ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"} "${MGET_ARGS[@]}"
 
 # The slow end of the same load as clients and pipeline.
 tail_scenario tail-clients  -n "$REQUESTS" -c 50
