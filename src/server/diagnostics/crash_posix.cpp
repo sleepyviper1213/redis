@@ -78,6 +78,10 @@ alignas(16) std::array<std::byte, ALT_STACK_SIZE> alt_stack;
 /// Bounds of the installing thread's stack (DX-84); 0 where unknown.
 std::uintptr_t stack_low = 0;
 
+/// One guard page, read at install (DX-99): `sysconf` is not async-signal-safe,
+/// and pages are 16 KB on Apple Silicon.
+std::uintptr_t guard_page_size = 4 * KiB;
+
 /// How far below the stack's lowest address a fault still counts as running
 /// off it: the guard gap, and a large frame that jumps over part of it.
 constexpr std::uintptr_t OVERFLOW_WINDOW = 256 * KiB;
@@ -156,9 +160,12 @@ void collect_binaries() {
 					reinterpret_cast<const segment_command_64 *>(command);
 				if (std::strcmp(segment->segname, SEG_PAGEZERO) != 0 &&
 					segment->vmsize != 0) {
-					low  = std::min(low, slide + segment->vmaddr);
-					high = std::max(high,
-									slide + segment->vmaddr + segment->vmsize);
+					const auto start =
+						slide + static_cast<std::uintptr_t>(segment->vmaddr);
+					const auto end =
+						start + static_cast<std::uintptr_t>(segment->vmsize);
+					low  = std::min(low, start);
+					high = std::max(high, end);
 				}
 			}
 			command = reinterpret_cast<const load_command *>(
@@ -392,7 +399,7 @@ REDIS_NO_SANITIZE_ADDRESS void report_backtrace(const void *context) noexcept {
 /// stack: a SIGSEGV there is an overflow, not a wild pointer.
 REDIS_NO_SANITIZE_ADDRESS bool
 is_stack_overflow(std::uintptr_t fault_address) noexcept {
-	return stack_low != 0 && fault_address < stack_low + 4096 &&
+	return stack_low != 0 && fault_address < stack_low + guard_page_size &&
 		   fault_address + OVERFLOW_WINDOW >= stack_low;
 }
 
@@ -506,6 +513,8 @@ REDIS_NO_SANITIZE_ADDRESS void on_fatal_signal(int sig, siginfo_t *info,
 }
 
 void record_stack_bounds() noexcept {
+	if (const long page = ::sysconf(_SC_PAGESIZE); page > 0)
+		guard_page_size = static_cast<std::uintptr_t>(page);
 #if defined(__linux__)
 	pthread_attr_t attr;
 	if (::pthread_getattr_np(::pthread_self(), &attr) != 0) return;
