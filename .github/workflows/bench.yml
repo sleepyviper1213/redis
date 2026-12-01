@@ -148,6 +148,10 @@ jobs:
           CLIENT_CPUS: "2-3"
           REQUESTS: ${{ inputs.requests || '200000' }}
           RUNS: ${{ inputs.runs || '2' }}
+        # bash, not the container's sh: only bash runs this with pipefail, so a
+        # script that dies is not hidden by the `| tee` after it (the step
+        # reported success while bench_server.sh had stopped half-way).
+        shell: bash
         run: |
           mkdir -p bench
           report="bench/${{ matrix.compiler }}.txt"

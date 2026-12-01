@@ -210,7 +210,7 @@ bench mget -n "$MULTI_REQUESTS" -r "$KEYSPACE" -P 16 \
 # /proc, INFO used_memory); 0 where /proc or redis-cli is missing.
 rss_kib() { awk '/^VmRSS:/ { print $2 }' "/proc/$1/status" 2>/dev/null || echo 0; }
 used_bytes() {
-    redis-cli -p "$1" INFO memory 2>/dev/null | tr -d '' |
+    redis-cli -p "$1" INFO memory 2>/dev/null | tr -d '\r' |
         awk -F: '$1 == "used_memory" { print $2 }'
 }
 
@@ -220,7 +220,9 @@ fill_sets() {
     local port="$1" draws="$2" set
     shift 2
     for set in "$@"; do
-        ${CLIENT_PIN[@]+"${CLIENT_PIN[@]}"}             redis-benchmark -p "$port" -q -n "$draws" -r "$KEYSPACE" -P 16             SADD "$set" "member:__rand_int__" >/dev/null
+        ${CLIENT_PIN[@]+"${CLIENT_PIN[@]}"} \
+            redis-benchmark -p "$port" -q -n "$draws" -r "$KEYSPACE" -P 16 \
+            SADD "$set" "member:__rand_int__" >/dev/null
     done
 }
 
@@ -238,8 +240,9 @@ for i in "${!SERVER_PORTS[@]}"; do
     fill_sets "${SERVER_PORTS[i]}" "$SINTER_MEMBERS" sinter:a sinter:b
     echo "== sets memory | ${SERVER_NAMES[i]} | two sets of ~$SINTER_MEMBERS members =="
     echo "rss_delta_mib,used_memory_delta_mib"
-    awk -v r0="$rss_before" -v r1="$(rss_kib "${SERVER_PIDS[i]}")"         -v u0="${used_before:-0}" -v u1="$(used_bytes "${SERVER_PORTS[i]}")"         'BEGIN { printf "%.1f,%.1f
-", (r1 - r0) / 1024, (u1 - u0) / 1048576 }'
+    awk -v r0="$rss_before" -v r1="$(rss_kib "${SERVER_PIDS[i]}")" \
+        -v u0="${used_before:-0}" -v u1="$(used_bytes "${SERVER_PORTS[i]}")" \
+        'BEGIN { printf "%.1f,%.1f\n", (r1 - r0) / 1024, (u1 - u0) / 1048576 }'
 done
 bench sinter -n "$SINTER_REQUESTS" -c 1 SINTER sinter:a sinter:b
 
