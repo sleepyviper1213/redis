@@ -20,7 +20,7 @@ namespace {
 long long pttl(test::Server &server, const std::string &key) {
 	const auto reply = server.run({"PTTL", key});
 	REQUIRE(reply.starts_with(':'));
-	return std::stoll(reply.substr(1));
+	return test::integer_reply(reply);
 }
 } // namespace
 

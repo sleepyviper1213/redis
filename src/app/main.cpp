@@ -1,6 +1,7 @@
 #include "core/os/child_process.hpp"
 #include "core/os/sandbox.hpp"
 #include "core/utils/enum_name.hpp"
+#include "core/utils/parse_number.hpp"
 #include "server/diagnostics/crash.hpp"
 #include "server/log_channels.hpp"
 #include "server/persistence/append_only_file.hpp"
@@ -55,7 +56,10 @@ redis::NetLimits net_limits(const CLI::App &app) {
 std::optional<unsigned> test_fail_housekeeping_after() {
 	const char *env = std::getenv("REDIS_TEST_FAIL_HOUSEKEEPING_AFTER"); // NOLINT(concurrency-mt-unsafe): read before any thread starts
 	if (env == nullptr) return std::nullopt;
-	return static_cast<unsigned>(std::strtoul(env, nullptr, 10));
+	// A value that is not a number leaves the seam off; strtoul read it as 0.
+	const auto ticks = redis::parse_integer(env);
+	if (!ticks || *ticks < 0 || *ticks > UINT32_MAX) return std::nullopt;
+	return static_cast<unsigned>(*ticks);
 }
 
 /// The directory \p file is in, absolute: "redis_server.log" is in the
@@ -67,7 +71,7 @@ std::filesystem::path directory_of(const std::filesystem::path &file) {
 }
 
 /**
- * rief Confine the files every later thread can open to the server's own
+ * \brief Confine the files every later thread can open to the server's own
  * (ADR-0014): the dump file's, the append-only and the log file's
  * directories, and the time zone, read only.
  *

@@ -69,6 +69,19 @@ elseif(NOT REDIS_KEYSPACE_MAP STREQUAL "boost")
     message(FATAL_ERROR "REDIS_KEYSPACE_MAP must be boost, absl or std")
 endif()
 
+# Set table: std (default, node-based) or absl (open addressing). The std table
+# stays the default until the experiment in
+# docs/features/data_types/flat_hash_set_experiment.md has been read.
+set(REDIS_SET_TABLE "std" CACHE STRING "Set table: std or absl")
+set_property(CACHE REDIS_SET_TABLE PROPERTY STRINGS std absl)
+if(REDIS_SET_TABLE STREQUAL "absl")
+    find_package(absl CONFIG REQUIRED)
+    target_link_libraries(redis_server_lib PUBLIC absl::flat_hash_set absl::hash)
+    target_compile_definitions(redis_server_lib PUBLIC REDIS_SET_TABLE_ABSL)
+elseif(NOT REDIS_SET_TABLE STREQUAL "std")
+    message(FATAL_ERROR "REDIS_SET_TABLE must be std or absl")
+endif()
+
 set_warnings(redis_server_lib)
 enable_hardening(redis_server_lib)
 enable_coverage(redis_server_lib)

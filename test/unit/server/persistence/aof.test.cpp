@@ -762,7 +762,7 @@ SCENARIO("A replay does not extend a lifetime",
 			THEN("what is left is what was left, not the full two seconds") {
 				const auto reply = server.run({"PTTL", "k"});
 				REQUIRE(reply.starts_with(':'));
-				const auto left = std::stoll(reply.substr(1));
+				const auto left = redis::test::integer_reply(reply);
 				CHECK(left > 0);
 				CHECK(left <= 1300);
 			}

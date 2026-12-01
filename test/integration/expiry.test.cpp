@@ -6,12 +6,15 @@
 // it. The sweep runs every 100 ms.
 #include "redis.fixture.hpp"
 
+#include "core/utils/parse_number.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 #include <fmt/format.h>
 
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <thread>
 
 using namespace std::chrono_literals;
@@ -37,12 +40,14 @@ int64_t info_number(TestClient &client, const char *section,
 	const auto key = field + ":";
 	const auto at  = reply.value.find(key);
 	if (at == std::string::npos) return -1;
-	return std::stoll(reply.value.substr(at + key.size()));
+	// The number runs to the end of its INFO line.
+	const std::string_view rest = std::string_view(reply.value).substr(at + key.size());
+	return redis::parse_integer(rest.substr(0, rest.find("\r\n"))).value_or(-1);
 }
 
 int64_t integer(TestClient &client, const std::string &command) {
 	const auto reply = client.send(command.c_str());
-	return reply.ok ? std::stoll(reply.value) : -1;
+	return reply.ok ? redis::parse_integer(reply.value).value_or(-1) : -1;
 }
 } // namespace
 

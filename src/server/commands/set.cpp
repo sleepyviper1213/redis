@@ -112,6 +112,18 @@ Value sinter(CommandContext &ctx, Args args) {
 	return reply::array(std::move(members));
 }
 
+#ifdef REDIS_SET_TABLE_ABSL
+// A flat table has no buckets to pick from: walk to a uniformly random index,
+// O(size). Uniform, unlike taking the first member after a random slot, which
+// favours members that follow a long run of empty slots.
+Set::const_iterator random_member(const Set &set) {
+	thread_local std::mt19937_64 rng{std::random_device{}()};
+	std::uniform_int_distribution<size_t> pick(0, set.size() - 1);
+	auto it = set.begin();
+	std::advance(it, pick(rng));
+	return it;
+}
+#else
 // Picks a random member in O(buckets) worst case without copying the set:
 // choose a random non-empty bucket, then a random entry within it.
 Set::const_iterator random_member(const Set &set) {
@@ -129,6 +141,7 @@ Set::const_iterator random_member(const Set &set) {
 	std::advance(local, pick_entry(rng));
 	return set.find(*local);
 }
+#endif
 
 // SPOP key [count]
 Value spop(CommandContext &ctx, Args args) {

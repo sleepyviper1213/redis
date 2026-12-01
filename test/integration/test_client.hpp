@@ -1,4 +1,6 @@
 #pragma once
+#include "core/utils/parse_number.hpp"
+
 #include <fmt/format.h>
 #include <hiredis/hiredis.h>
 
@@ -63,7 +65,8 @@ private:
 /// 6380.
 inline int test_port() {
 	const char *env = std::getenv("REDIS_TEST_PORT"); // NOLINT(concurrency-mt-unsafe): read before any thread starts
-	return env != nullptr ? std::atoi(env) : 6380;
+	if (env == nullptr) return 6380;
+	return static_cast<int>(redis::parse_integer(env).value_or(6380));
 }
 
 class TestClient {

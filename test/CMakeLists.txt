@@ -107,7 +107,8 @@ add_executable(redis_integration_test
     integration/set.test.cpp
 )
 target_link_libraries(redis_integration_test PRIVATE Catch2::Catch2WithMain
-                                                     Hiredis::Hiredis fmt::fmt)
+                                                     Hiredis::Hiredis fmt::fmt
+                                                     redis::server_lib)
 if(WIN32)
     # A static hiredis does not carry its Windows sockets dependency.
     target_link_libraries(redis_integration_test PRIVATE ws2_32)

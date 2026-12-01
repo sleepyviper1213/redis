@@ -1,6 +1,7 @@
 #include "child_process.hpp"
 #include "core/error/failed.hpp"
 #include "core/size_units.hpp"
+#include "core/utils/parse_number.hpp"
 #include "durable_file.hpp"
 
 #include <fmt/format.h>
@@ -50,9 +51,7 @@ std::string read_report(int fd) {
 constexpr size_t MAX_KEPT_FDS = 4;
 std::array<int, MAX_KEPT_FDS> kept_fds{-1, -1, -1, -1};
 
-bool is_kept_open(int fd) {
-	return std::ranges::find(kept_fds, fd) != kept_fds.end();
-}
+bool is_kept_open(int fd) { return std::ranges::contains(kept_fds, fd); }
 
 // Close every descriptor but stdio, \p keep and the kept ones. The child needs
 // none of the rest of what it inherited, and holding the server's sockets is
@@ -70,11 +69,11 @@ void close_inherited_descriptors(int keep) {
 	if (DIR *dir = ::opendir("/dev/fd")) {
 		const int dir_fd = ::dirfd(dir);
 		while (const dirent *entry = ::readdir(dir)) {
-			char *end     = nullptr;
-			const long fd = std::strtol(entry->d_name, &end, 10);
-			// "." and ".." parse as nothing; the directory's own descriptor is
-			// in its own listing.
-			if (end != entry->d_name && *end == '\0' &&
+			// "." and ".." are not numbers, and the whole name must be one; the
+			// directory's own descriptor is in its own listing.
+			const auto parsed = parse_integer(entry->d_name);
+			const int64_t fd  = parsed.value_or(-1);
+			if (parsed.has_value() &&
 				fd >= FIRST_NON_STDIO_FD && fd != keep && fd != dir_fd &&
 				!is_kept_open(static_cast<int>(fd)))
 				fds.push_back(static_cast<int>(fd));
@@ -142,7 +141,8 @@ std::expected<Child, std::error_code> fork_process() {
 	return Child(pid, read_fd);
 }
 
-void exit_child(int report_fd, bool is_successful, std::string_view error) noexcept {
+void exit_child(int report_fd, bool is_successful,
+				std::string_view error) noexcept {
 	if (!is_successful && !error.empty()) {
 		// Best effort: if this fails there is nobody left to tell.
 		[[maybe_unused]] const ssize_t written =
@@ -177,15 +177,15 @@ std::optional<ChildResult> reap(const Child &child, bool is_waiting) {
 	if (result == 0) return std::nullopt; // still running
 	if (result == -1)
 		return ChildResult{.is_successful = false,
-						   .error   = "the child is gone and its exit status "
-									  "was lost"};
+						   .error = "the child is gone and its exit status "
+									"was lost"};
 	if (WIFEXITED(status) && WEXITSTATUS(status) == 0)
 		return ChildResult{.is_successful = true, .error = {}};
 
 	// The child's own explanation if it wrote one; otherwise just how it ended
 	// (killed by a signal never gets to write).
 	ChildResult failed{.is_successful = false,
-					   .error   = read_report(child.report_fd())};
+					   .error         = read_report(child.report_fd())};
 	if (failed.error.empty())
 		failed.error =
 			WIFEXITED(status)

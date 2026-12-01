@@ -1,12 +1,41 @@
 #include "commands.fixture.hpp"
 
+#include "core/utils/parse_number.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+
+#include <cstddef>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
 
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::StartsWith;
 
 using namespace redis;
+
+namespace {
+/// The payloads of every bulk string in a reply, so a bulk "a" gives "a". An
+/// array header is skipped.
+std::vector<std::string> bulk_payloads(std::string_view reply) {
+	std::vector<std::string> out;
+	size_t at = reply.find('$');
+	while (at != std::string_view::npos) {
+		const size_t line_end = reply.find("\r\n", at);
+		const auto parsed =
+			parse_integer(reply.substr(at + 1, line_end - at - 1));
+		REQUIRE(parsed.has_value());
+		const auto length = static_cast<size_t>(*parsed);
+		out.emplace_back(reply.substr(line_end + 2, length));
+		at = reply.find('$', line_end + 2 + length + 2);
+	}
+	return out;
+}
+
+std::string member(int n) { return "m" + std::to_string(n); }
+} // namespace
 
 SCENARIO("Adding and removing set members", "[commands][set]") {
 	GIVEN("an empty keyspace") {
@@ -89,6 +118,58 @@ SCENARIO("Popping random members", "[commands][set]") {
 			THEN("all are returned and the set is deleted") {
 				CHECK_THAT(popped, StartsWith("*3\r\n"));
 				CHECK(server.run({"EXISTS", "s"}) == ":0\r\n");
+			}
+		}
+	}
+}
+
+// TC-344: what SPOP and SINTER promise must hold on either set table
+// (REDIS_SET_TABLE), at a size where the table has rehashed many times.
+SCENARIO("A large set keeps its behaviour", "[commands][set]") {
+	constexpr int members = 1000;
+
+	GIVEN("a set of 1000 members") {
+		test::Server server;
+		for (int i = 0; i < members; ++i)
+			REQUIRE(server.run({"SADD", "big", member(i)}) == ":1\r\n");
+
+		WHEN("members are popped one at a time until it is empty") {
+			std::set<std::string> seen;
+			for (int i = 0; i < members; ++i) {
+				const auto popped = bulk_payloads(server.run({"SPOP", "big"}));
+				REQUIRE(popped.size() == 1);
+				seen.insert(popped.front());
+			}
+
+			THEN("every member came back exactly once and the set is gone") {
+				CHECK(seen.size() == static_cast<size_t>(members));
+				CHECK(*seen.begin() != "");
+				CHECK(server.run({"EXISTS", "big"}) == ":0\r\n");
+			}
+		}
+
+		WHEN("a count of members is popped") {
+			const auto popped = bulk_payloads(server.run({"SPOP", "big", "300"}));
+
+			THEN("exactly that many distinct members are removed") {
+				CHECK(std::set<std::string>(popped.begin(), popped.end()).size() ==
+					  300);
+				CHECK(server.run({"SCARD", "big"}) == ":700\r\n");
+				for (const auto &gone : popped)
+					CHECK(server.run({"SISMEMBER", "big", gone}) == ":0\r\n");
+			}
+		}
+
+		WHEN("it is intersected with a set that shares every fifth member") {
+			for (int i = 0; i < 2 * members; i += 5)
+				REQUIRE(server.run({"SADD", "fifth", member(i)}) == ":1\r\n");
+			const auto both = bulk_payloads(server.run({"SINTER", "big", "fifth"}));
+
+			THEN("exactly the shared members are returned") {
+				std::set<std::string> expected;
+				for (int i = 0; i < members; i += 5) expected.insert(member(i));
+				CHECK(std::set<std::string>(both.begin(), both.end()) == expected);
+				CHECK(both.size() == expected.size());
 			}
 		}
 	}

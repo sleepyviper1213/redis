@@ -8,6 +8,7 @@
 //   [restart-verify]  TC-117, TC-118: after the restart, a key kept its
 //                     deadline and a key whose deadline passed while the
 //                     server was down is not restored
+#include "core/utils/parse_number.hpp"
 #include "test_client.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -31,7 +32,7 @@ constexpr const char *SHORT_DEADLINE_MS = "1500";
 
 int64_t integer(TestClient &client, const std::string &command) {
 	const auto reply = client.send(command.c_str());
-	return reply.ok ? std::stoll(reply.value) : -1;
+	return reply.ok ? redis::parse_integer(reply.value).value_or(-1) : -1;
 }
 } // namespace
 
