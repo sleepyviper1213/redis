@@ -26,7 +26,10 @@
 #   mget      MGET of MULTI_KEYS (10) random keys per command; not one of
 #             redis-benchmark's tests, so a custom command, run after keyspace
 #   sinter    SINTER of two sets of ~SINTER_MEMBERS (200000) random members,
-#             1 client; the sets are filled first with SADD
+#             1 client; the sets are filled first with SADD (the RSS and
+#             used_memory the two sets add are printed as "sets memory")
+#   spop      SPOP of a random member from a set of ~SPOP_MEMBERS (400000), 1
+#             client
 #
 # Comparing two builds of redis_server in one job: SERVER_BINARY (instead of the
 # one found from the preset) and ALT_SERVER (a second binary, on ALT_PORT,
@@ -36,7 +39,7 @@
 #
 # Knobs: RUNS, REQUESTS (200000), PIPE_REQUESTS (8000000, the pipeline and
 # keyspace scenarios), MULTI_REQUESTS (2000000, mset and mget),
-# SINTER_REQUESTS (3000), SATURATE_REQUESTS (2000000), THREADS (redis-benchmark
+# SINTER_REQUESTS (3000), SPOP_MEMBERS (400000), SPOP_REQUESTS (20000), SATURATE_REQUESTS (2000000), THREADS (redis-benchmark
 # --threads, default 1), SERVER_ARGS (e.g. "--io-threads 4"), REF_SERVER (e.g.
 # REF_SERVER=redis-server).
 #
@@ -58,6 +61,8 @@ MULTI_KEYS="${MULTI_KEYS:-10}"
 MULTI_REQUESTS="${MULTI_REQUESTS:-2000000}"
 SINTER_MEMBERS="${SINTER_MEMBERS:-200000}"
 SINTER_REQUESTS="${SINTER_REQUESTS:-3000}"
+SPOP_MEMBERS="${SPOP_MEMBERS:-400000}"
+SPOP_REQUESTS="${SPOP_REQUESTS:-20000}"
 SATURATE_CLIENTS="${SATURATE_CLIENTS:-500}"
 SATURATE_REQUESTS="${SATURATE_REQUESTS:-2000000}"
 REF_SERVER="${REF_SERVER:-}"
@@ -201,14 +206,46 @@ for ((k = 0; k < MULTI_KEYS; k++)); do MGET_ARGS+=("key:__rand_int__"); done
 bench mget -n "$MULTI_REQUESTS" -r "$KEYSPACE" -P 16 \
     ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"} "${MGET_ARGS[@]}"
 
+# rss_kib <pid> and used_bytes <port>: what bench_memory.sh reads (VmRSS from
+# /proc, INFO used_memory); 0 where /proc or redis-cli is missing.
+rss_kib() { awk '/^VmRSS:/ { print $2 }' "/proc/$1/status" 2>/dev/null || echo 0; }
+used_bytes() {
+    redis-cli -p "$1" INFO memory 2>/dev/null | tr -d '' |
+        awk -F: '$1 == "used_memory" { print $2 }'
+}
+
+# fill_sets <port> <member-draws> <set>...: one SADD run per set, members drawn
+# at random from KEYSPACE (duplicates collapse, so a set ends a little smaller).
+fill_sets() {
+    local port="$1" draws="$2" set
+    shift 2
+    for set in "$@"; do
+        ${CLIENT_PIN[@]+"${CLIENT_PIN[@]}"}             redis-benchmark -p "$port" -q -n "$draws" -r "$KEYSPACE" -P 16             SADD "$set" "member:__rand_int__" >/dev/null
+    done
+}
+
 # Two sets of about SINTER_MEMBERS members each, drawn from the same KEYSPACE
 # members, so they share about SINTER_MEMBERS^2 / KEYSPACE (~18k of ~190k with
-# the defaults): the work is the probing, not the reply.
-for port in "${SERVER_PORTS[@]}"; do
-    for set in sinter:a sinter:b; do
-        ${CLIENT_PIN[@]+"${CLIENT_PIN[@]}"} \
-            redis-benchmark -p "$port" -q -n "$SINTER_MEMBERS" \
-            -r "$KEYSPACE" -P 16 SADD "$set" "member:__rand_int__" >/dev/null
-    done
+# the defaults): the work is the probing, not the reply. What the two sets add
+# to RSS and to used_memory is printed too: the keyspace scenarios above left
+# millions of keys behind, so only the difference means anything.
+SERVER_PIDS=("$SERVER_PID")
+if [[ -n "$ALT_SERVER" ]]; then SERVER_PIDS+=("$ALT_PID"); fi
+if [[ -n "$REF_SERVER" ]]; then SERVER_PIDS+=("$REF_PID"); fi
+for i in "${!SERVER_PORTS[@]}"; do
+    rss_before=$(rss_kib "${SERVER_PIDS[i]}")
+    used_before=$(used_bytes "${SERVER_PORTS[i]}")
+    fill_sets "${SERVER_PORTS[i]}" "$SINTER_MEMBERS" sinter:a sinter:b
+    echo "== sets memory | ${SERVER_NAMES[i]} | two sets of ~$SINTER_MEMBERS members =="
+    echo "rss_delta_mib,used_memory_delta_mib"
+    awk -v r0="$rss_before" -v r1="$(rss_kib "${SERVER_PIDS[i]}")"         -v u0="${used_before:-0}" -v u1="$(used_bytes "${SERVER_PORTS[i]}")"         'BEGIN { printf "%.1f,%.1f
+", (r1 - r0) / 1024, (u1 - u0) / 1048576 }'
 done
 bench sinter -n "$SINTER_REQUESTS" -c 1 SINTER sinter:a sinter:b
+
+# SPOP takes a random member out of a set of about SPOP_MEMBERS: O(1) in Redis;
+# the flat Set table has no buckets to pick from and walks to a random index.
+# The set is filled once, so it shrinks by about SPOP_REQUESTS / SPOP_MEMBERS in
+# each round: keep the requests small against the members.
+for port in "${SERVER_PORTS[@]}"; do fill_sets "$port" "$SPOP_MEMBERS" spop:s; done
+bench spop -n "$SPOP_REQUESTS" -c 1 SPOP spop:s

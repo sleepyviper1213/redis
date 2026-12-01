@@ -57,8 +57,10 @@ and #32), so only the within-job ratio counts. That job's memory figures (`bench
 **Baseline first.** The `std` figures come from the run of `bench/sinter` and are recorded below before any code
 changes.
 
-**Also measured, same jobs.** `SADD` cost (the fill rate of the two sets), `SPOP` of 100,000 members from one set
-(option A), and `used_memory` / RSS after the fill (`scripts/bench_memory.sh`).
+**Also measured, same jobs.** The `spop` scenario (`SPOP` of a random member, one client, from a set of about 360,000
+members that shrinks by a few percent per round: option A's cost), and the `sets memory` lines, which print what the
+two `sinter` sets add to RSS and to `used_memory` (the strings of `bench_memory.sh` do not touch the set table, so its
+figures cannot show a difference). The clang variant, `clang-set-table`, repeats all of it.
 
 **Decision rule, written before the run.**
 
@@ -79,12 +81,26 @@ changes.
 
 ## Results
 
-Not yet run. Baseline (`std`) to be taken from the `bench/sinter` run; the `absl` figures follow once the switch
-exists.
+### `sinter`, gcc (Benchmark run #34, commit `3d1f1dd`, 2026-12-01)
 
-| Build | Job | `sinter` rate (rps), both rounds | Reference Redis (rps) | Ratio |
-|-------|-----|----------------------:|----------------------:|------:|
-| `std` | gcc | | | |
-| `std` | clang | | | |
-| `absl` | gcc | | | |
-| `absl` | clang | | | |
+One job, three servers in the same two rounds, pinned as in CI (4-CPU runner).
+
+| Server | Round 1 (rps) | Round 2 (rps) | p50 (ms) | p99 (ms) | Against reference |
+|--------|--------------:|--------------:|---------:|---------:|------------------:|
+| `std` set | 56.63 | 57.03 | 16.2 to 16.4 | 20.9 to 21.1 | 110 % |
+| `absl` set | 160.95 | 159.30 | 5.3 to 5.4 | 5.7 to 5.8 | 311 % |
+| Reference Redis 8.0.2 | 50.84 | 52.06 | 18.1 to 18.5 | 21.0 to 22.7 | |
+
+`absl` is 2.8 times `std`. Every other scenario in the job (pipeline, keyspace, `mset`, `mget`) is equal between the
+two builds, as expected: only the `Set` type differs. Why it is faster is a guess (one cache miss per `contains`
+instead of two); it was not measured.
+
+### Still open
+
+| Item | State |
+|------|-------|
+| `sinter` on clang | `clang-set-table` job added; not run |
+| `SPOP` cost of option A | `spop` scenario added; not run |
+| Memory of the two tables | `sets memory` lines added; not run |
+
+The decision rule above is not complete until these three are in; the default stays `std`.
