@@ -20,8 +20,8 @@ on:
         description: requests per scenario (REQUESTS)
         default: "200000"
       runs:
-        description: repeats per scenario (RUNS)
-        default: "7"
+        description: rounds per scenario, the servers alternating (RUNS)
+        default: "2"
 
 env:
   # Built dependencies are kept as plain files, restored and saved by
@@ -49,6 +49,10 @@ jobs:
           - { compiler: gcc,   image: "gcc:16.2",         preset: x86_64-linux-gnu-gcc,   cc: gcc,   cxx: g++ }
           - { compiler: clang, image: "silkeh/clang:22",  preset: x86_64-linux-gnu-clang, cc: clang, cxx: clang++ }
           - { compiler: gcc-jemalloc, image: "gcc:16.2", preset: x86_64-linux-gnu-gcc-jemalloc, cc: gcc, cxx: g++ }
+          # Both Set tables in one job (REDIS_SET_TABLE=std and absl), next to
+          # the reference: runner speed moves a rate by 2X between jobs, so a
+          # build can only be compared with another in the same job.
+          - { compiler: gcc-set-table, image: "gcc:16.2", preset: x86_64-linux-gnu-gcc, cc: gcc, cxx: g++, set_table: true }
     env:
       # vcpkg builds the dependencies with the same compiler as the project.
       CC: ${{ matrix.cc }}
@@ -117,14 +121,30 @@ jobs:
         run: |
           cmake --build --preset ${{ matrix.preset }}-release --target redis_server
           ccache --show-stats
+      - name: Build the other Set table
+        # The tree holds the std build now: keep it, then reconfigure the same
+        # tree with the flat table (ccache keeps the rebuild short) and keep
+        # that binary too. bench_memory.sh below then measures the absl one.
+        if: matrix.set_table
+        run: |
+          source scripts/common.sh
+          mkdir -p alt
+          cp "$(locate_binary ${{ matrix.preset }} Release redis_server)" alt/redis_server_std
+          cmake --preset ${{ matrix.preset }} -DREDIS_SET_TABLE=absl
+          cmake --build --preset ${{ matrix.preset }}-release --target redis_server
+          cp "$(locate_binary ${{ matrix.preset }} Release redis_server)" alt/redis_server_absl
       - name: Benchmark
         env:
+          SERVER_BINARY: ${{ matrix.set_table && 'alt/redis_server_std' || '' }}
+          SERVER_LABEL: ${{ matrix.set_table && 'redis_server (std set)' || '' }}
+          ALT_SERVER: ${{ matrix.set_table && 'alt/redis_server_absl' || '' }}
+          ALT_LABEL: ${{ matrix.set_table && 'redis_server (absl set)' || '' }}
           REF_SERVER: redis-server
           THREADS: ${{ inputs.threads || '2' }}
           SERVER_CPUS: "0-1"
           CLIENT_CPUS: "2-3"
           REQUESTS: ${{ inputs.requests || '200000' }}
-          RUNS: ${{ inputs.runs || '7' }}
+          RUNS: ${{ inputs.runs || '2' }}
         run: |
           mkdir -p bench
           report="bench/${{ matrix.compiler }}.txt"

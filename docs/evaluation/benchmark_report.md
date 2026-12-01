@@ -9,6 +9,7 @@
 | Date        | Revision | Author             | Change                                                         |
 |-------------|----------|--------------------|----------------------------------------------------------------|
 | 13 Nov 2026 | 1.0      | Khac Truong Nguyen | First version. Figures are those recorded in the README; no benchmark was rerun for this revision |
+| 1 Dec 2026  | 1.1      | Khac Truong Nguyen | `bench_server.sh` reduced to plain `redis-benchmark` calls (native `--csv` output, no best/median); `mset`, `mget`, `sinter`, `saturate` scenarios; `bigget` renamed `keyspace`. Section 3 figures predate this change |
 
 ## Table of contents
 
@@ -47,14 +48,19 @@ The differences are small enough that run-to-run noise on shared machines can ex
 
 ### 2.1 Scenarios
 
-`scripts/bench_server.sh` runs four scenarios:
+`scripts/bench_server.sh` runs `redis-benchmark` itself and prints its own `--csv` report (rate and avg/min/p50/p95/p99/max
+latency); it parses and aggregates nothing. Since revision 1.1 the scenarios are:
 
 | Scenario   | Load                                                                                   | What it exercises                          |
 |------------|----------------------------------------------------------------------------------------|--------------------------------------------|
 | `clients`  | 50 parallel clients, no pipelining, `SET`                                              | The default `redis-benchmark` run          |
+| `saturate` | 500 clients, no pipelining, `SET`                                                      | More load than the server takes            |
 | `latency`  | 1 client, one request at a time, `SET`                                                 | Per-request overhead                       |
 | `pipeline` | 50 clients, 16 commands per batch, `SET`                                               | Command execution cost                     |
-| `bigget`   | `GET` over a keyspace of 2,000,000 random keys, 16 per batch                           | Cost of cache misses; the other scenarios touch one key |
+| `keyspace` | `SET` then `GET` over 2,000,000 random keys, 16 per batch (the old `bigget`, plus its fill) | Cost of cache misses; the other scenarios touch one key |
+| `mset`     | `MSET` of 10 random keys per command, 16 per batch                                     | Multi-key writes                           |
+| `mget`     | `MGET` of 10 random keys per command, 16 per batch (custom command)                    | Multi-key reads                            |
+| `sinter`   | `SINTER` of two sets of about 190,000 members sharing about 18,000, 1 client           | Hash probing, and writing the reply        |
 
 ### 2.2 Controls
 
@@ -62,8 +68,9 @@ The differences are small enough that run-to-run noise on shared machines can ex
   machine disturbs both alike.
 * **Same conditions.** The reference runs on its own port with persistence off and a throwaway directory, so it
   starts empty like this server. This server runs with `--log-level error`, since logging would skew the numbers.
-* **Repeats.** Each scenario is repeated `RUNS` times. The script prints every run, the **best** run (the least
-  disturbed by other processes) and the **median** (the steadier figure).
+* **Rounds.** Each scenario runs `RUNS` rounds (default 2 since revision 1.1; the figures below were taken with 3 to
+  7 and reported as the best run). The script prints `redis-benchmark`'s report for every round and server; it no
+  longer computes a best or median.
 * **CPU pinning (CI).** `SERVER_CPUS=0-1` and `CLIENT_CPUS=2-3`, so the load generator cannot take the server's CPUs.
 * **Duration.** `redis-benchmark` times a run in 250 ms ticks when it uses threads, so a run must last seconds; the
   pipeline and `bigget` scenarios use a larger request count (`PIPE_REQUESTS`, 8,000,000 by default).

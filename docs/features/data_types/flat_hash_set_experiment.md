@@ -47,10 +47,12 @@ members but never inserts while it runs, and the append-only file logs `SPOP` as
 ## Method
 
 **Benchmark.** `scripts/bench_server.sh`, scenario `sinter` (commit `6d5a2e8`): two sets of about 190,000 members
-each, drawn from 2,000,000 random members, so they share about 18,000; `SINTER a b`, one client, 3,000 requests, 7
-runs, median. The Benchmark workflow runs it for `gcc` and `clang` with the reference Redis 8.0.2 in the same job, and
-the `std` and `absl` builds are compared **in the same job** (shared runners are noisy; only the within-job ratio
-counts).
+each, drawn from 2,000,000 random members, so they share about 18,000; `SINTER a b`, one client, 3,000 requests, in
+rounds that alternate the servers. The figures are `redis-benchmark`'s own `--csv` report (rate and p50/p99/max), not
+aggregated by the script. The Benchmark workflow's `gcc-set-table` job builds both tables (`REDIS_SET_TABLE=std` and
+`absl`) and runs them with the reference Redis 8.0.2 in the same rounds, so the two builds are compared **in the same
+job**: shared runners are noisy, and the same gcc build gave 30 and 58 `sinter` rps on two runs (benchmark runs #31
+and #32), so only the within-job ratio counts. That job's memory figures (`bench_memory.sh`) are the `absl` build's.
 
 **Baseline first.** The `std` figures come from the run of `bench/sinter` and are recorded below before any code
 changes.
@@ -80,7 +82,7 @@ changes.
 Not yet run. Baseline (`std`) to be taken from the `bench/sinter` run; the `absl` figures follow once the switch
 exists.
 
-| Build | Job | `sinter` median (rps) | Reference Redis (rps) | Ratio |
+| Build | Job | `sinter` rate (rps), both rounds | Reference Redis (rps) | Ratio |
 |-------|-----|----------------------:|----------------------:|------:|
 | `std` | gcc | | | |
 | `std` | clang | | | |
