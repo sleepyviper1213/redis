@@ -126,6 +126,8 @@ jobs:
         # tree with the flat table (ccache keeps the rebuild short) and keep
         # that binary too. bench_memory.sh below then measures the absl one.
         if: matrix.set_table
+        # common.sh is bash; the default shell of a container step is sh.
+        shell: bash
         run: |
           source scripts/common.sh
           mkdir -p alt
