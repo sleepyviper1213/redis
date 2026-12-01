@@ -129,8 +129,7 @@ TEST_CASE("TC-224: A fault ends with the report and the original signal",
 	CHECK_THAT(log, ContainsSubstring("Crashed by signal: SIGSEGV"));
 	CHECK_THAT(log, ContainsSubstring("=== REDIS BUG REPORT END"));
 	// TC-340: frames name their binary and the offset in it (DX-98).
-	CHECK_THAT(log, ContainsSubstring("------ STACK TRACE ------
-#0 0x"));
+	CHECK_THAT(log, ContainsSubstring("------ STACK TRACE ------\n#0 0x"));
 	CHECK_THAT(log,
 			   ContainsSubstring(fs::path(binary).filename().string() + "+0x"));
 
