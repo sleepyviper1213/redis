@@ -285,10 +285,12 @@ for round in $(seq 1 "$RUNS"); do
         ${CLIENT_PIN[@]+"${CLIENT_PIN[@]}"} \
             redis-benchmark -p "${SERVER_PORTS[i]}" --csv -n "$CHURN_REQUESTS" -c 1 \
             -r "$KEYSPACE" SADD churn:s "new:__rand_int__" >"$adds" &
+        adder=$!
         ${CLIENT_PIN[@]+"${CLIENT_PIN[@]}"} \
             redis-benchmark -p "${SERVER_PORTS[i]}" --csv -n "$CHURN_REQUESTS" -c 1 \
             SPOP churn:s | tr -d '\r"'
-        wait
+        # Only the SADD run: a bare wait would also wait for the servers.
+        wait "$adder"
         tr -d '\r"' <"$adds"
         rm -f "$adds"
     done
