@@ -9,9 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <optional>
-#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -28,7 +26,7 @@ Value sadd(CommandContext &ctx, Args args) {
 	if (!set) return reply::wrong_type();
 	int64_t added = 0;
 	for (const std::string_view member : args.subspan(2))
-		added += (*set)->emplace(member).second ? 1 : 0;
+		added += (*set)->add(member) ? 1 : 0;
 	return reply::integer(added);
 }
 
@@ -40,16 +38,7 @@ Value srem(CommandContext &ctx, Args args) {
 
 	int64_t removed = 0;
 	for (const std::string_view member : args.subspan(2))
-#if defined(__cpp_lib_associative_heterogeneous_erasure) &&                    \
-	__cpp_lib_associative_heterogeneous_erasure >= 202110L
 		removed += static_cast<int64_t>((*set)->erase(member));
-#else
-		// Fallback find() + erase(it) idiom
-		if (auto it = (*set)->find(member); it != (*set)->end()) {
-			(*set)->erase(it);
-			removed += 1;
-		}
-#endif
 	ctx.db.erase_if_empty(key);
 	return reply::integer(removed);
 }
@@ -67,7 +56,8 @@ Value smembers(CommandContext &ctx, Args args) {
 	if (*set == nullptr) return reply::array({});
 	Value::Array members;
 	members.reserve((*set)->size());
-	for (const auto &member : **set) members.push_back(reply::bulk(member));
+	(*set)->for_each(
+		[&](const auto &member) { members.push_back(reply::bulk(member)); });
 	return reply::array(std::move(members));
 }
 
@@ -98,50 +88,20 @@ Value sinter(CommandContext &ctx, Args args) {
 	// written.
 	std::ranges::sort(sets, {}, &Set::size);
 	std::vector<std::string_view> result;
-	for (const auto &member : *sets.front()) {
-		const bool is_in_all =
-			std::all_of(sets.begin() + 1, sets.end(), [&](const Set *s) {
-				return s->contains(member);
-			});
-		if (is_in_all) result.emplace_back(member);
-	}
+	const auto is_in_all = [&](std::string_view member) {
+		return std::all_of(sets.begin() + 1, sets.end(), [&](const Set *s) {
+			return s->contains(member);
+		});
+	};
+	sets.front()->for_each([&](const auto &member) {
+		if (is_in_all(member)) result.emplace_back(member);
+	});
 	Value::Array members;
 	members.reserve(result.size());
 	for (const std::string_view member : result)
 		members.push_back(reply::bulk(member));
 	return reply::array(std::move(members));
 }
-
-#ifdef REDIS_SET_TABLE_ABSL
-// A flat table has no buckets to pick from: walk to a uniformly random index,
-// O(size). Uniform, unlike taking the first member after a random slot, which
-// favours members that follow a long run of empty slots.
-Set::const_iterator random_member(const Set &set) {
-	thread_local std::mt19937_64 rng{std::random_device{}()};
-	std::uniform_int_distribution<size_t> pick(0, set.size() - 1);
-	auto it = set.begin();
-	std::advance(it, pick(rng));
-	return it;
-}
-#else
-// Picks a random member in O(buckets) worst case without copying the set:
-// choose a random non-empty bucket, then a random entry within it.
-Set::const_iterator random_member(const Set &set) {
-	thread_local std::mt19937_64 rng{std::random_device{}()};
-	std::uniform_int_distribution<size_t> pick_bucket(0,
-													  set.bucket_count() - 1);
-	size_t bucket = pick_bucket(rng);
-	while (set.bucket_size(bucket) == 0)
-		bucket = (bucket + 1) % set.bucket_count();
-
-	std::uniform_int_distribution<size_t> pick_entry(0,
-													 set.bucket_size(bucket) -
-														 1);
-	auto local = set.begin(bucket);
-	std::advance(local, pick_entry(rng));
-	return set.find(*local);
-}
-#endif
 
 // SPOP key [count]
 Value spop(CommandContext &ctx, Args args) {
@@ -164,10 +124,9 @@ Value spop(CommandContext &ctx, Args args) {
 	// append-only file gets the members that were popped, as SREM.
 	std::vector<std::string> popped;
 	auto pop_one = [&] {
-		const auto node = (*set)->extract(random_member(**set));
-		if (ctx.aof != nullptr)
-			popped.emplace_back(std::string_view(node.value()));
-		return reply::bulk(node.value());
+		const auto member = (*set)->take_random();
+		if (ctx.aof != nullptr) popped.emplace_back(std::string_view(member));
+		return reply::bulk(member);
 	};
 
 	Value result = reply::nil();

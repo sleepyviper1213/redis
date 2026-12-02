@@ -124,8 +124,9 @@ jobs:
           ccache --show-stats
       - name: Build the other Set table
         # The tree holds the std build now: keep it, then reconfigure the same
-        # tree with the flat table (ccache keeps the rebuild short) and keep
-        # that binary too. bench_memory.sh below then measures the absl one.
+        # tree with each other table (ccache keeps the rebuilds short) and keep
+        # those binaries too. bench_memory.sh below then measures the last one
+        # built, convert.
         if: matrix.set_table
         # common.sh is bash; the default shell of a container step is sh.
         shell: bash
@@ -133,15 +134,16 @@ jobs:
           source scripts/common.sh
           mkdir -p alt
           cp "$(locate_binary ${{ matrix.preset }} Release redis_server)" alt/redis_server_std
-          cmake --preset ${{ matrix.preset }} -DREDIS_SET_TABLE=absl
-          cmake --build --preset ${{ matrix.preset }}-release --target redis_server
-          cp "$(locate_binary ${{ matrix.preset }} Release redis_server)" alt/redis_server_absl
+          for table in absl convert; do
+            cmake --preset ${{ matrix.preset }} -DREDIS_SET_TABLE=$table
+            cmake --build --preset ${{ matrix.preset }}-release --target redis_server
+            cp "$(locate_binary ${{ matrix.preset }} Release redis_server)" alt/redis_server_$table
+          done
       - name: Benchmark
         env:
           SERVER_BINARY: ${{ matrix.set_table && 'alt/redis_server_std' || '' }}
-          SERVER_LABEL: ${{ matrix.set_table && 'redis_server (std set)' || '' }}
-          ALT_SERVER: ${{ matrix.set_table && 'alt/redis_server_absl' || '' }}
-          ALT_LABEL: ${{ matrix.set_table && 'redis_server (absl set)' || '' }}
+          SERVER_LABEL: ${{ matrix.set_table && 'redis_server (std)' || '' }}
+          ALT_SERVERS: ${{ matrix.set_table && 'absl=alt/redis_server_absl convert=alt/redis_server_convert' || '' }}
           REF_SERVER: redis-server
           THREADS: ${{ inputs.threads || '2' }}
           SERVER_CPUS: "0-1"

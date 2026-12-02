@@ -3,7 +3,7 @@
 - **Status:** Proposed (decides nothing until the C1 measurement below is in)
 - **Date:** 2026-12-02
 - **Requirements:** FR-004, NFR-001
-- **Issue / PR:** none yet (a spike issue is to be filed before any code)
+- **Issue / PR:** #55 (spike)
 
 ## Context
 

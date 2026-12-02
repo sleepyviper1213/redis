@@ -31,10 +31,11 @@
 #   spop      SPOP of a random member from a set of ~SPOP_MEMBERS (400000), 1
 #             client
 #
-# Comparing two builds of redis_server in one job: SERVER_BINARY (instead of the
-# one found from the preset) and ALT_SERVER (a second binary, on ALT_PORT,
-# default 6383) are both benchmarked next to the reference, in the same rounds;
-# SERVER_LABEL and ALT_LABEL name them in the report. This is how a change such
+# Comparing builds of redis_server in one job: SERVER_BINARY (instead of the one
+# found from the preset) and ALT_SERVERS, space-separated label=path pairs
+# ("absl=alt/a convert=alt/b"; labels without spaces, ports from ALT_PORT,
+# default 6383, upwards) are all benchmarked next to the reference, in the same
+# rounds; SERVER_LABEL names the first in the report. This is how a change such
 # as REDIS_SET_TABLE is compared: runner speed moves a rate by 2X between jobs.
 #
 # Knobs: RUNS, REQUESTS (200000), PIPE_REQUESTS (8000000, the pipeline and
@@ -67,7 +68,7 @@ SATURATE_CLIENTS="${SATURATE_CLIENTS:-500}"
 SATURATE_REQUESTS="${SATURATE_REQUESTS:-2000000}"
 REF_SERVER="${REF_SERVER:-}"
 REF_PORT="${REF_PORT:-6382}"
-ALT_SERVER="${ALT_SERVER:-}"
+ALT_SERVERS="${ALT_SERVERS:-}"
 ALT_PORT="${ALT_PORT:-6383}"
 THREADS="${THREADS:-1}"
 # Empty for the default. The "${array[@]+...}" expansions keep bash 3.2 (macOS's
@@ -95,16 +96,25 @@ ${SERVER_PIN[@]+"${SERVER_PIN[@]}"} "$SERVER" --port "$PORT" \
     --log-level error --log-file "$WORKDIR/server.log" \
     --dump "$WORKDIR/dump.snap" ${SERVER_ARGS:-} >/dev/null 2>&1 &
 SERVER_PID=$!
-ALT_PID=""
-if [[ -n "$ALT_SERVER" ]]; then
-    [[ -x "$ALT_SERVER" ]] ||
-        { echo "error: ALT_SERVER $ALT_SERVER is not executable" >&2; exit 1; }
-    mkdir "$WORKDIR/alt"
-    ${SERVER_PIN[@]+"${SERVER_PIN[@]}"} "$ALT_SERVER" --port "$ALT_PORT" \
-        --log-level error --log-file "$WORKDIR/alt.log" \
-        --dump "$WORKDIR/alt/dump.snap" ${SERVER_ARGS:-} >/dev/null 2>&1 &
-    ALT_PID=$!
-fi
+ALT_LABELS=()
+ALT_PORTS=()
+ALT_PIDS=()
+alt_port="$ALT_PORT"
+for entry in $ALT_SERVERS; do
+    alt_label="${entry%%=*}"
+    alt_path="${entry#*=}"
+    [[ -x "$alt_path" ]] ||
+        { echo "error: ALT_SERVERS: $alt_path is not executable" >&2; exit 1; }
+    mkdir "$WORKDIR/alt-$alt_label"
+    ${SERVER_PIN[@]+"${SERVER_PIN[@]}"} "$alt_path" --port "$alt_port" \
+        --log-level error --log-file "$WORKDIR/alt-$alt_label.log" \
+        --dump "$WORKDIR/alt-$alt_label/dump.snap" ${SERVER_ARGS:-} \
+        >/dev/null 2>&1 &
+    ALT_LABELS+=("$alt_label")
+    ALT_PORTS+=("$alt_port")
+    ALT_PIDS+=("$!")
+    alt_port=$((alt_port + 1))
+done
 REF_PID=""
 if [[ -n "$REF_SERVER" ]]; then
     command -v "$REF_SERVER" >/dev/null ||
@@ -130,7 +140,7 @@ cleanup() {
         tail -n 20 "$WORKDIR/server.log" >&2 2>/dev/null || true
     fi
     local pid
-    for pid in "$SERVER_PID" $ALT_PID $REF_PID; do
+    for pid in "$SERVER_PID" ${ALT_PIDS[@]+"${ALT_PIDS[@]}"} $REF_PID; do
         kill "$pid" 2>/dev/null || true
         wait "$pid" 2>/dev/null || true
     done
@@ -150,10 +160,10 @@ wait_for_port() {
 
 SERVER_NAMES=("${SERVER_LABEL:-redis_server} ${SERVER_ARGS:-}")
 SERVER_PORTS=("$PORT")
-if [[ -n "$ALT_SERVER" ]]; then
-    SERVER_NAMES+=("${ALT_LABEL:-redis_server (alt)} ${SERVER_ARGS:-}")
-    SERVER_PORTS+=("$ALT_PORT")
-fi
+for i in ${!ALT_LABELS[@]+"${!ALT_LABELS[@]}"}; do
+    SERVER_NAMES+=("redis_server (${ALT_LABELS[i]}) ${SERVER_ARGS:-}")
+    SERVER_PORTS+=("${ALT_PORTS[i]}")
+done
 if [[ -n "$REF_SERVER" ]]; then
     SERVER_NAMES+=("reference server: $("$REF_SERVER" --version)")
     SERVER_PORTS+=("$REF_PORT")
@@ -232,7 +242,7 @@ fill_sets() {
 # to RSS and to used_memory is printed too: the keyspace scenarios above left
 # millions of keys behind, so only the difference means anything.
 SERVER_PIDS=("$SERVER_PID")
-if [[ -n "$ALT_SERVER" ]]; then SERVER_PIDS+=("$ALT_PID"); fi
+for pid in ${ALT_PIDS[@]+"${ALT_PIDS[@]}"}; do SERVER_PIDS+=("$pid"); done
 if [[ -n "$REF_SERVER" ]]; then SERVER_PIDS+=("$REF_PID"); fi
 for i in "${!SERVER_PORTS[@]}"; do
     rss_before=$(rss_kib "${SERVER_PIDS[i]}")

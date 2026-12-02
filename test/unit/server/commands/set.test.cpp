@@ -174,3 +174,53 @@ SCENARIO("A large set keeps its behaviour", "[commands][set]") {
 		}
 	}
 }
+
+// TC-345 (ADR-0015): a set that has been popped from keeps its members and its
+// intersections, whichever table it is on now. With REDIS_SET_TABLE=convert the
+// popped set has become node-based and "fresh" is still flat, so SINTER also
+// crosses the two representations.
+SCENARIO("A set popped once keeps its members and intersections",
+		 "[commands][set]") {
+	constexpr int members = 1000;
+
+	GIVEN("a set that has been popped once and a set that never was") {
+		test::Server server;
+		for (int i = 0; i < members; ++i)
+			REQUIRE(server.run({"SADD", "popped", member(i)}) == ":1\r\n");
+		for (int i = 0; i < 2 * members; i += 5)
+			REQUIRE(server.run({"SADD", "fresh", member(i)}) == ":1\r\n");
+		const auto taken = bulk_payloads(server.run({"SPOP", "popped"}));
+		REQUIRE(taken.size() == 1);
+
+		WHEN("every member is asked for") {
+			THEN("only the popped one is gone") {
+				CHECK(server.run({"SCARD", "popped"}) == ":999\r\n");
+				for (int i = 0; i < members; ++i) {
+					const bool gone = member(i) == taken.front();
+					CHECK(server.run({"SISMEMBER", "popped", member(i)}) ==
+						  (gone ? ":0\r\n" : ":1\r\n"));
+				}
+			}
+		}
+
+		WHEN("they are intersected") {
+			const auto both =
+				bulk_payloads(server.run({"SINTER", "popped", "fresh"}));
+
+			THEN("the shared members are returned, less the popped one") {
+				std::set<std::string> expected;
+				for (int i = 0; i < members; i += 5) expected.insert(member(i));
+				expected.erase(taken.front());
+				CHECK(std::set<std::string>(both.begin(), both.end()) == expected);
+				CHECK(both.size() == expected.size());
+			}
+		}
+
+		WHEN("the popped member is added again") {
+			THEN("it counts once and the set is whole again") {
+				CHECK(server.run({"SADD", "popped", taken.front()}) == ":1\r\n");
+				CHECK(server.run({"SCARD", "popped"}) == ":1000\r\n");
+			}
+		}
+	}
+}

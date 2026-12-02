@@ -105,7 +105,7 @@ struct ToValue {
 	Value operator()(const Set &set) const {
 		SetValue out;
 		out.members.reserve(set.size());
-		for (const String &s : set) out.members.push_back(to_bytes(s));
+		set.for_each([&](const String &s) { out.members.push_back(to_bytes(s)); });
 		return out;
 	}
 
@@ -132,7 +132,7 @@ struct ToObject {
 
 	Object operator()(const SetValue &v) const {
 		Set set;
-		for (const Bytes &b : v.members) set.insert(to_string(b));
+		for (const Bytes &b : v.members) set.add(to_string(b));
 		return make_object(std::move(set));
 	}
 
