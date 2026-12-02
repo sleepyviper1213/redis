@@ -69,21 +69,25 @@ elseif(NOT REDIS_KEYSPACE_MAP STREQUAL "boost")
     message(FATAL_ERROR "REDIS_KEYSPACE_MAP must be boost, absl or std")
 endif()
 
-# Set table: std (default, node-based), absl (flat, SPOP walks) or convert (flat
-# until the first SPOP, then node-based). The std table stays the default until
+# Set table: std (default, node-based), absl (flat, SPOP walks), convert (flat
+# until the first SPOP, then node-based) or dense (member vector plus index). The std table stays the default until
 # the experiment in docs/features/data_types/flat_hash_set_experiment.md and
 # ADR-0015 have been read. The wrapper is the same for all three, so absl is
 # always linked.
-set(REDIS_SET_TABLE "std" CACHE STRING "Set table: std, absl or convert")
-set_property(CACHE REDIS_SET_TABLE PROPERTY STRINGS std absl convert)
+set(REDIS_SET_TABLE "std" CACHE STRING "Set table: std, absl, convert or dense")
+set_property(CACHE REDIS_SET_TABLE PROPERTY STRINGS std absl convert dense)
 find_package(absl CONFIG REQUIRED)
-target_link_libraries(redis_server_lib PUBLIC absl::flat_hash_set absl::hash)
+find_package(unordered_dense CONFIG REQUIRED)
+target_link_libraries(redis_server_lib PUBLIC absl::flat_hash_set absl::hash
+    unordered_dense::unordered_dense)
 if(REDIS_SET_TABLE STREQUAL "absl")
     target_compile_definitions(redis_server_lib PUBLIC REDIS_SET_TABLE_ABSL)
 elseif(REDIS_SET_TABLE STREQUAL "convert")
     target_compile_definitions(redis_server_lib PUBLIC REDIS_SET_TABLE_CONVERT)
+elseif(REDIS_SET_TABLE STREQUAL "dense")
+    target_compile_definitions(redis_server_lib PUBLIC REDIS_SET_TABLE_DENSE)
 elseif(NOT REDIS_SET_TABLE STREQUAL "std")
-    message(FATAL_ERROR "REDIS_SET_TABLE must be std, absl or convert")
+    message(FATAL_ERROR "REDIS_SET_TABLE must be std, absl, convert or dense")
 endif()
 
 set_warnings(redis_server_lib)

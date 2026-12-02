@@ -1,6 +1,6 @@
 # ADR-0015: Sets use a flat hash table and convert to the node-based table on their first `SPOP`
 
-- **Status:** Proposed (decides nothing until the C1 measurement below is in)
+- **Status:** Proposed. C1 is measured (see Result below): three criteria met, the converting pop missed. The default stays `std`.
 - **Date:** 2026-12-02
 - **Requirements:** FR-004, NFR-001
 - **Issue / PR:** #55 (spike)
@@ -72,3 +72,19 @@ Superseded and the default stays `std`.
 (2.7 times `std`); `spop` after the conversion is within 2 times of `std` per pop; the converting first pop on a set
 of about 360,000 members takes under 50 ms; memory of a never-popped set is not above the `absl` figure. Any miss:
 mark this ADR Superseded and keep `std`.
+
+## Result (run 46808032627, commit `a03bd28`)
+
+Details in the [experiment](../flat_hash_set_experiment.md#option-c1-measured-redis_set_tableconvert-benchmark-run-46808032627-commit-a03bd28-2026-12-02).
+
+| Criterion | Result |
+|---|---|
+| `sinter` within 5 % of `absl` | Met (clang -0.4 %, gcc about +5 %) |
+| `spop` after conversion within 2 times of `std` | Met (about 1.0 times) |
+| Converting first pop under 50 ms | **Missed: 82 ms (clang), 161 ms (gcc)** |
+| Memory not above `absl` | Met (equal) |
+
+The converting pop is one stall of about 0.2 to 0.45 µs per member on the single command thread. Two ways forward, to
+be chosen: **(a)** supersede this ADR and keep `std`; **(b)** bound the work per command by moving a few thousand members
+per `SPOP` until the set is converted, which needs `SPOP` to pick uniformly across two tables during the move and a new
+criterion for the worst pause. The pass criteria are not relaxed after seeing the number.

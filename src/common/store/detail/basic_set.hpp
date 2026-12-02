@@ -4,6 +4,7 @@
 
 #include <absl/container/flat_hash_set.h>
 #include <absl/hash/hash.h>
+#include <ankerl/unordered_dense.h>
 
 #include <cstddef>
 #include <functional>
@@ -22,6 +23,8 @@ namespace redis::detail {
 /// string_view without building a String (transparent lookup).
 struct AbslStringHash {
 	using is_transparent = void;
+	/// Abseil's hash mixes every bit, so unordered_dense need not mix again.
+	using is_avalanching = void;
 
 	[[nodiscard]] size_t operator()(std::string_view text) const noexcept {
 		return absl::Hash<std::string_view>{}(text);
@@ -33,6 +36,7 @@ enum class SetTable {
 	Node,    ///< std::unordered_set: one node per member; SPOP is O(1)
 	Flat,    ///< absl::flat_hash_set: no node per member; SPOP walks, O(size)
 	Convert, ///< flat until the first SPOP, then node-based for good
+	Dense,   ///< members in a vector, indexed by a table: SPOP is O(1)
 };
 
 /**
@@ -64,6 +68,8 @@ public:
 									 allocator_type>;
 	using Nodes = std::unordered_set<String, TransparentStringHash,
 									 std::equal_to<>, allocator_type>;
+	using Dense = ankerl::unordered_dense::set<String, AbslStringHash,
+											   std::equal_to<>, allocator_type>;
 
 	BasicSet() : BasicSet(allocator_type()) {}
 
@@ -147,7 +153,14 @@ public:
 		if constexpr (Table == SetTable::Convert) convert_to_nodes();
 		if (auto *nodes = std::get_if<Nodes>(&table_))
 			return take_random_node(*nodes);
+		if (auto *dense = std::get_if<Dense>(&table_))
+			return take_random_dense(*dense);
 		return take_random_flat(std::get<Flat>(table_));
+	}
+
+	/// Whether the members are on the dense table (for tests).
+	[[nodiscard]] bool is_dense() const {
+		return std::holds_alternative<Dense>(table_);
 	}
 
 	/// Whether the members are on the node-based table (for tests).
@@ -156,11 +169,13 @@ public:
 	}
 
 private:
-	using Variant = std::variant<Flat, Nodes>;
+	using Variant = std::variant<Flat, Nodes, Dense>;
 
 	static Variant empty_table(const allocator_type &alloc) {
 		if constexpr (Table == SetTable::Node)
 			return Variant(std::in_place_type<Nodes>, alloc);
+		else if constexpr (Table == SetTable::Dense)
+			return Variant(std::in_place_type<Dense>, alloc);
 		else return Variant(std::in_place_type<Flat>, alloc);
 	}
 
@@ -232,6 +247,17 @@ private:
 		auto it = flat.begin();
 		std::advance(it, pick(engine()));
 		return std::move(flat.extract(it).value());
+	}
+
+	/// A uniformly random index into the member vector, O(1). The string is
+	/// copied, not moved: erasing finds its bucket by hashing it.
+	static String take_random_dense(Dense &dense) {
+		std::uniform_int_distribution<size_t> pick(0, dense.size() - 1);
+		const auto it = dense.begin() + static_cast<std::ptrdiff_t>(pick(engine()));
+		String member(*it,
+					  typename String::allocator_type(dense.get_allocator()));
+		dense.erase(it);
+		return member;
 	}
 
 	Variant table_;

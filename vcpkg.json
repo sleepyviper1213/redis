@@ -4,6 +4,7 @@
     "boost-asio",
     "boost-unordered",
     "abseil",
+    "unordered-dense",
     "spdlog",
     "catch2",
     "hiredis",

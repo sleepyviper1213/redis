@@ -30,6 +30,8 @@
 #             used_memory the two sets add are printed as "sets memory")
 #   spop      SPOP of a random member from a set of ~SPOP_MEMBERS (400000), 1
 #             client
+#   churn     SADD of new members and SPOP at the same time (two client
+#             processes) on a set of ~CHURN_MEMBERS (100000)
 #
 # Comparing builds of redis_server in one job: SERVER_BINARY (instead of the one
 # found from the preset) and ALT_SERVERS, space-separated label=path pairs
@@ -40,7 +42,7 @@
 #
 # Knobs: RUNS, REQUESTS (200000), PIPE_REQUESTS (8000000, the pipeline and
 # keyspace scenarios), MULTI_REQUESTS (2000000, mset and mget),
-# SINTER_REQUESTS (3000), SPOP_MEMBERS (400000), SPOP_REQUESTS (20000), SATURATE_REQUESTS (2000000), THREADS (redis-benchmark
+# SINTER_REQUESTS (3000), SPOP_MEMBERS (400000), SPOP_REQUESTS (20000), CHURN_MEMBERS (100000), CHURN_REQUESTS (200000), SATURATE_REQUESTS (2000000), THREADS (redis-benchmark
 # --threads, default 1), SERVER_ARGS (e.g. "--io-threads 4"), REF_SERVER (e.g.
 # REF_SERVER=redis-server).
 #
@@ -64,6 +66,8 @@ SINTER_MEMBERS="${SINTER_MEMBERS:-200000}"
 SINTER_REQUESTS="${SINTER_REQUESTS:-3000}"
 SPOP_MEMBERS="${SPOP_MEMBERS:-400000}"
 SPOP_REQUESTS="${SPOP_REQUESTS:-20000}"
+CHURN_MEMBERS="${CHURN_MEMBERS:-100000}"
+CHURN_REQUESTS="${CHURN_REQUESTS:-200000}"
 SATURATE_CLIENTS="${SATURATE_CLIENTS:-500}"
 SATURATE_REQUESTS="${SATURATE_REQUESTS:-2000000}"
 REF_SERVER="${REF_SERVER:-}"
@@ -262,3 +266,30 @@ bench sinter -n "$SINTER_REQUESTS" -c 1 SINTER sinter:a sinter:b
 # each round: keep the requests small against the members.
 for port in "${SERVER_PORTS[@]}"; do fill_sets "$port" "$SPOP_MEMBERS" spop:s; done
 bench spop -n "$SPOP_REQUESTS" -c 1 SPOP spop:s
+
+# SADD and SPOP together on one set: a queue or a pool that is filled and drained
+# at once. The two redis-benchmark processes run side by side, so the table has
+# to take inserts and random removals interleaved; the max latency column shows a
+# regrowth pause or a conversion stall. Same alternating order as bench().
+for port in "${SERVER_PORTS[@]}"; do fill_sets "$port" "$CHURN_MEMBERS" churn:s; done
+for round in $(seq 1 "$RUNS"); do
+    order=()
+    if (( round % 2 == 0 )); then
+        for ((i = ${#SERVER_PORTS[@]} - 1; i >= 0; i--)); do order+=("$i"); done
+    else
+        for i in "${!SERVER_PORTS[@]}"; do order+=("$i"); done
+    fi
+    for i in "${order[@]}"; do
+        echo "== churn | ${SERVER_NAMES[i]} | round $round =="
+        adds="$(mktemp)"
+        ${CLIENT_PIN[@]+"${CLIENT_PIN[@]}"} \
+            redis-benchmark -p "${SERVER_PORTS[i]}" --csv -n "$CHURN_REQUESTS" -c 1 \
+            -r "$KEYSPACE" SADD churn:s "new:__rand_int__" >"$adds" &
+        ${CLIENT_PIN[@]+"${CLIENT_PIN[@]}"} \
+            redis-benchmark -p "${SERVER_PORTS[i]}" --csv -n "$CHURN_REQUESTS" -c 1 \
+            SPOP churn:s | tr -d '\r"'
+        wait
+        tr -d '\r"' <"$adds"
+        rm -f "$adds"
+    done
+done

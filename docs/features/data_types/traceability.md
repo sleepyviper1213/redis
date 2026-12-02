@@ -15,7 +15,7 @@ Coverage marks come from [test_plan.md](test_plan.md) and were matched by test n
 | UC-007   | FR-001, FR-010, FR-012 | NFR-001, NFR-004 | TC-037 to 045 | Partial: `string`; deadline and several type cases are gaps | None                              | Differential; stress `INCR` and `APPEND`               |
 | UC-008   | FR-002, FR-010, FR-012 | NFR-001, NFR-004 | TC-046 to 051, 062 | Mostly: `list`; `LPUSH` order, bad pop count, arity are gaps | None                    | Differential; stress `LPUSH`, `RPUSH`, `LRANGE`        |
 | UC-009   | FR-003, FR-010, FR-012 | NFR-001, NFR-004 | TC-052 to 055, 062 | Partial: `hash`; `HGETALL`, type and arity checks thin | None                              | Differential only; no stress (TC-064 is a gap)       |
-| UC-010   | FR-004, FR-010, FR-012 | NFR-001, NFR-004 | TC-056 to 062, 343 to 346 | Mostly: `set`, `aof` (`SPOP`); missing-key `SPOP` and bad count are gaps | None            | Differential (not `SPOP`); stress `SADD`, `SREM`, `SMEMBERS` |
+| UC-010   | FR-004, FR-010, FR-012 | NFR-001, NFR-004 | TC-056 to 062, 343 to 347 | Mostly: `set`, `aof` (`SPOP`); missing-key `SPOP` and bad count are gaps | None            | Differential (not `SPOP`); stress `SADD`, `SREM`, `SMEMBERS` |
 
 Cross-cutting scenarios: TC-063 (differential run) applies to every row. The known limit LI-01 is not tied to a
 use case; it pins today's behaviour.

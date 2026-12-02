@@ -166,3 +166,73 @@ an ADR for the two-representation `Set`, new scenarios for TC-344 (conversion ke
 conversion is uniform), and a `spop` figure that includes the first, converting pop.
 
 That plan is written up as [ADR-0015](adr/0015-set-table-converts-on-first-spop.md) (Proposed, with its pass criteria), and TC-345 and TC-346 are in the [test plan](test_plan.md).
+
+## Option C1 measured: `REDIS_SET_TABLE=convert` (Benchmark run 46808032627, commit `a03bd28`, 2026-12-02)
+
+One job per compiler built `std`, `absl` and `convert` and ran them with Redis 8.0.2 in the same two rounds. Rates are
+requests per second, rounds 1 and 2.
+
+| `SINTER` (two sets of about 190,000) | clang | gcc |
+|---|---|---|
+| `std` | 50.8 / 51.9 | 23.2 / 24.5 (anomalous, see below) |
+| `absl` | 136.3 / 137.1 | 80.0 / 75.9 |
+| `convert` | 133.9 / 138.2 | 92.6 / 71.6 |
+| Redis 8.0.2 | 46.1 / 50.5 | 50.2 / 42.5 |
+
+| `SPOP` (set of about 360,000) | clang | gcc |
+|---|---|---|
+| `std` | 52,910 / 33,898 | 33,058 / 32,733 |
+| `absl` | 1,392 / 1,316 | 1,258 / 1,198 |
+| `convert` | 61,728 / 47,059 | 26,042 / 32,787 |
+| Redis 8.0.2 | 72,993 / 35,026 | 31,447 / 31,847 |
+
+Memory added by the two `SINTER` sets (RSS / `used_memory`, MiB), the same in both jobs: `std` 33.5 / 27.1, `absl` and
+`convert` 30.0 / 23.8, Redis 21.0 / 19.5.
+
+**The converting pop.** `convert`'s round 1 maximum `SPOP` latency was 82.3 ms on clang and 161.3 ms on gcc; `std`'s was
+0.175 ms and `convert`'s round 2 maximum was 0.1 to 1.9 ms. The spike is the first pop converting the set (about 0.2 µs
+per member on clang, 0.45 µs on gcc). It is read from the maximum latency of a 20,000-request run, not from a scenario
+of its own.
+
+**Caveat.** The gcc `std` `SINTER` rate (23 to 24) is well below its 56 to 57 in earlier gcc runs and below Redis in the
+same job; it held across both rounds, so it is not round noise and is unexplained. The gcc `std` row, and any ratio
+built on it, is not reliable. `convert` against `absl` within the job is unaffected.
+
+### Outcome against ADR-0015's criteria
+
+| Criterion | Result |
+|---|---|
+| `sinter` of a never-popped set within 5 % of `absl` | Met (clang -0.4 %, gcc about +5 %, inside round noise) |
+| `spop` after conversion within 2 times of `std` | Met (about 1.0 times or better) |
+| Converting first pop under 50 ms on about 360,000 members | **Not met: 82 ms clang, 161 ms gcc** |
+| Memory of a never-popped set not above `absl` | Met (equal) |
+
+By the rule written before the run, one miss means the ADR is Superseded and `std` stays the default. The default is
+`std` either way. The miss is one stall that grows with set size, not a steady cost; a bounded, incremental conversion
+(a few thousand members moved per `SPOP`) would remove it but makes `SPOP` pick across two tables while the move lasts.
+Which of the two to do is open.
+
+## Option D: a dense vector with an index table (`REDIS_SET_TABLE=dense`)
+
+Written before any code, after run 46808032627 (C1 missed its converting-pop criterion).
+
+**Idea.** `ankerl::unordered_dense::set<String>` keeps the members in one `std::vector<String>`; its buckets hold only a
+distance, an 8-bit hash fingerprint and a 32-bit index. `SPOP` picks a random vector index and swap-removes: O(1) and
+exactly uniform, with no conversion and no stall. `SINTER` iterates the smallest set by walking a vector, and a probe of
+a non-member is settled by the fingerprint in the bucket. A member probe costs one more dependent read than `absl`
+(the vector entry), which is the risk to the 2.7 times gain.
+
+**Pass criteria, written before the run**, per compiler, in one job with `std`, `absl`, `convert` and Redis:
+
+| Criterion | Pass |
+|---|---|
+| `sinter` (two sets of about 190,000) | within 10 % of `absl` |
+| `spop` (set of about 360,000) | within 2 times of `std`, and no first-pop spike: maximum latency of round 1 under 5 ms |
+| Memory of the two `sinter` sets | not above `absl` |
+| `churn` (new scenario, TC-347): `SADD` and `SPOP` together on a set held at about 100,000 members | throughput not below `std`; maximum latency under 50 ms |
+
+Any miss: `dense` stays an opt-in build option and the next step is option 2 of the discussion (an own open-addressing
+table sampled by random slot). The default stays `std` until a table meets every row.
+
+**Known costs.** One more dependency (`unordered-dense` in vcpkg). The vector and the bucket array regrow by doubling,
+an amortised pause on a growing set. Erased slots are reused by swap-remove, so the vector never has holes.
