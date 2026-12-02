@@ -164,3 +164,5 @@ is a measurable question ("how often does a set that is popped also get intersec
 (UC-010) do not answer. C3 is the one to try if the answer is "often". If C1 is pursued, the plan before any code is:
 an ADR for the two-representation `Set`, new scenarios for TC-344 (conversion keeps every member, `SPOP` after
 conversion is uniform), and a `spop` figure that includes the first, converting pop.
+
+That plan is written up as [ADR-0015](adr/0015-set-table-converts-on-first-spop.md) (Proposed, with its pass criteria), and TC-345 and TC-346 are in the [test plan](test_plan.md).
