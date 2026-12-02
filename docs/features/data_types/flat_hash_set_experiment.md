@@ -95,12 +95,72 @@ One job, three servers in the same two rounds, pinned as in CI (4-CPU runner).
 two builds, as expected: only the `Set` type differs. Why it is faster is a guess (one cache miss per `contains`
 instead of two); it was not measured.
 
-### Still open
+### Clang: `sinter`, `spop`, memory (Benchmark run #36, commit `ebbf0dd`, 2026-12-01)
 
-| Item | State |
-|------|-------|
-| `sinter` on clang | `clang-set-table` job added; not run |
-| `SPOP` cost of option A | `spop` scenario added; not run |
-| Memory of the two tables | `sets memory` lines added; not run |
+The `clang-set-table` job: three servers in the same two rounds. The `gcc-set-table` job of that run failed before the
+benchmark (`curl: (22) ... error: 618` while bootstrapping vcpkg, a download failure), so these are clang figures only.
 
-The decision rule above is not complete until these three are in; the default stays `std`.
+`sinter` (rps, rounds 1 and 2):
+
+| Server | Round 1 | Round 2 | p50 (ms) | p99 (ms) |
+|--------|--------:|--------:|---------:|---------:|
+| `std` set | 56.28 | 54.63 | 16.8 and 17.2 | 20.0 and 21.9 |
+| `absl` set | 151.51 | 151.08 | 5.75 and 5.78 | 6.6 and 6.4 |
+| Reference Redis 8.0.2 | 50.28 | 49.47 | 18.9 and 19.2 | 22.7 and 22.8 |
+
+`absl` is 2.73 times `std` and 3.03 times Redis; `std` is 1.11 times Redis.
+
+`spop` (rps; one client, a set of about 360,000 members that shrinks by about 5 % in each round):
+
+| Server | Round 1 | Round 2 | Average latency (ms) | p99 (ms) |
+|--------|--------:|--------:|---------------------:|---------:|
+| `std` set | 26,738 | 29,070 | 0.032 to 0.035 | 0.055 to 0.063 |
+| `absl` set | 1,435 | 1,358 | 0.69 to 0.73 | 1.38 to 1.51 |
+| Reference Redis 8.0.2 | 25,413 | 28,944 | 0.032 to 0.037 | 0.055 to 0.063 |
+
+`absl` is about 20 times slower per pop than `std`: option A walks to a random index, so a pop scans about half of
+the table.
+
+Memory the two `sinter` sets add (about 190,000 members each; one sample, in MiB):
+
+| Server | RSS | `used_memory` |
+|--------|----:|--------------:|
+| `std` set | 33.5 | 27.1 |
+| `absl` set | 30.0 | 23.8 |
+| Reference Redis 8.0.2 | 21.1 | 19.5 |
+
+`absl` is about 12 % lower in `used_memory` and 10 % lower in RSS than `std`. `redis_server` counts only the keyspace in
+`used_memory`, Redis counts every allocation; compare RSS across servers, and the ratio only within one server.
+
+### Outcome against the decision rule
+
+| Condition | Result |
+|-----------|--------|
+| `sinter` up by 15 % or more on both compilers | Met: clang 2.7 times, gcc 2.8 times (run #34) |
+| Memory not up | Met: `absl` is lower |
+| `SPOP` per pop no worse than 2 times | **Not met: about 20 times** (clang; not measured on gcc, but an O(n) walk will not change by an order of magnitude with the compiler) |
+
+That is the second row of the rule: **the default stays `std`**, and option C is looked at. `REDIS_SET_TABLE=absl`
+remains an opt-in build option for read-mostly workloads (intersections, membership tests) that do not pop.
+
+Not covered: `SPOP` and memory on gcc (the job failed on a download and can be re-run), and the memory figures are one
+sample.
+
+## Option C: keeping the intersection speed without the slow `SPOP`
+
+Option A is slow because a flat table has no way to ask for "a random occupied slot": abseil and Boost both keep the
+slot array private, so a random member costs a walk from `begin()`. Four ways out, from least to most change. None is
+implemented; each needs its own measurement before any of them is chosen.
+
+| Option | Idea | `SPOP` | `SINTER` | Cost and risk |
+|--------|------|--------|----------|---------------|
+| C1 | Convert a set to the node-based table the first time `SPOP` is called on it (one O(n) copy), keep it there | O(1) after the first pop | Back to the `std` speed for that set | `Set` becomes a type with two representations (a wrapper or `std::variant`) used by `SADD`, `SREM`, snapshots and the append-only file; a set popped once stays slow to intersect |
+| C2 | Keep both tables per set, always | O(1) | Fast | Double memory and double writes on every `SADD` and `SREM`: gives up the memory gain |
+| C3 | A dense `std::vector<String>` of members plus a flat table of indices into it; `SPOP` swaps the last member in | O(1), uniform | One more dependent read per probe (the index, then the string to compare) | Might give back much of the `SINTER` gain: the miss that was removed comes back as the vector read. Needs a stateful hasher that reads the vector, or a stored hash fragment |
+| C4 | Take the first member after a random slot, or a few after it | O(1) | Fast | Biased towards members after a long empty run: not uniform, which option B already ruled out |
+
+I would try **C1** first: it is the smallest change, it keeps the 2.7 times on every set that is never popped, and it
+is a measurable question ("how often does a set that is popped also get intersected?") that the use-case notes
+(UC-010) do not answer. C3 is the one to try if the answer is "often". If C1 is pursued, the plan before any code is:
+an ADR for the two-representation `Set`, new scenarios for TC-344 (conversion keeps every member, `SPOP` after
+conversion is uniform), and a `spop` figure that includes the first, converting pop.
