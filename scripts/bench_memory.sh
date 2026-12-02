@@ -37,7 +37,7 @@ done
 [[ -r /proc/self/status ]] ||
     { echo "error: /proc is needed for VmRSS (Linux only)" >&2; exit 1; }
 
-SERVER="$(locate_binary "$PRESET" "$CONFIG" redis_server)"
+SERVER="${SERVER_BINARY:-$(locate_binary "$PRESET" "$CONFIG" redis_server)}"
 WORKDIR="$(mktemp -d)"
 
 "$SERVER" --port "$PORT" --log-level error --log-file "$WORKDIR/server.log" \

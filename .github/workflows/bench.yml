@@ -46,14 +46,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { compiler: gcc,   image: "gcc:16.2",         preset: x86_64-linux-gnu-gcc,   cc: gcc,   cxx: g++ }
-          - { compiler: clang, image: "silkeh/clang:22",  preset: x86_64-linux-gnu-clang, cc: clang, cxx: clang++ }
-          - { compiler: gcc-jemalloc, image: "gcc:16.2", preset: x86_64-linux-gnu-gcc-jemalloc, cc: gcc, cxx: g++ }
-          # Both Set tables in one job (REDIS_SET_TABLE=std and absl), next to
-          # the reference: runner speed moves a rate by 2X between jobs, so a
-          # build can only be compared with another in the same job.
-          - { compiler: gcc-set-table, image: "gcc:16.2", preset: x86_64-linux-gnu-gcc, cc: gcc, cxx: g++, set_table: true }
-          - { compiler: clang-set-table, image: "silkeh/clang:22", preset: x86_64-linux-gnu-clang, cc: clang, cxx: clang++, set_table: true }
+          # set_table: the job builds every REDIS_SET_TABLE (std, absl, convert)
+          # and benchmarks them next to the reference in the same rounds: runner
+          # speed moves a rate by 2X between jobs, so a build can only be
+          # compared with another in the same job.
+          - { compiler: gcc,   image: "gcc:16.2",         preset: x86_64-linux-gnu-gcc,   cc: gcc,   cxx: g++,     set_table: true }
+          - { compiler: clang, image: "silkeh/clang:22",  preset: x86_64-linux-gnu-clang, cc: clang, cxx: clang++, set_table: true }
     env:
       # vcpkg builds the dependencies with the same compiler as the project.
       CC: ${{ matrix.cc }}
@@ -68,9 +66,6 @@ jobs:
             ca-certificates zip unzip tar pkg-config ccache redis-server redis-tools
           ${CXX} --version | head -n 1
           redis-server --version
-      - name: Install the autotools the jemalloc port builds with
-        if: contains(matrix.preset, 'jemalloc')
-        run: apt-get install -y --no-install-recommends autoconf autoconf-archive automake libtool
       - name: Install the latest CMake
         # Debian's is too old for vcpkg's scripts (they use string(JSON
         # STRING_ENCODE)), and VCPKG_FORCE_SYSTEM_BINARIES makes vcpkg use
@@ -125,8 +120,8 @@ jobs:
       - name: Build the other Set table
         # The tree holds the std build now: keep it, then reconfigure the same
         # tree with each other table (ccache keeps the rebuilds short) and keep
-        # those binaries too. bench_memory.sh below then measures the last one
-        # built, convert.
+        # those binaries too. SERVER_BINARY below points both benchmark scripts
+        # at the std build, so bench_memory.sh still measures std.
         if: matrix.set_table
         # common.sh is bash; the default shell of a container step is sh.
         shell: bash

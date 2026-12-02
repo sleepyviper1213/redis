@@ -160,7 +160,7 @@ wait_for_port() {
 
 SERVER_NAMES=("${SERVER_LABEL:-redis_server} ${SERVER_ARGS:-}")
 SERVER_PORTS=("$PORT")
-for i in ${!ALT_LABELS[@]+"${!ALT_LABELS[@]}"}; do
+for ((i = 0; i < ${#ALT_LABELS[@]}; i++)); do
     SERVER_NAMES+=("redis_server (${ALT_LABELS[i]}) ${SERVER_ARGS:-}")
     SERVER_PORTS+=("${ALT_PORTS[i]}")
 done
