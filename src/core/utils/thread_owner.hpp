@@ -1,8 +1,9 @@
 #pragma once
 
 #include "core/config.hpp"
+#include "core/error/verify.hpp"
+
 #include <atomic>
-#include <cassert>
 #include <thread>
 
 namespace redis {
@@ -47,8 +48,8 @@ public:
 		auto expected = std::thread::id{};
 		if (!owner_.compare_exchange_strong(expected,
 											std::this_thread::get_id()))
-			assert(expected == std::this_thread::get_id() &&
-				   "state claimed by one thread is used from another");
+			REDIS_VERIFY(expected == std::this_thread::get_id(),
+						 "state claimed by one thread is used from another");
 	}
 
 	/// Forget the owner, so the next claim() may come from another thread.
@@ -58,9 +59,9 @@ public:
 
 	void check() const noexcept {
 		const auto owner = owner_.load();
-		assert((owner == std::thread::id{} ||
-				owner == std::this_thread::get_id()) &&
-			   "state owned by one thread is used from another");
+		REDIS_VERIFY(owner == std::thread::id{} ||
+						 owner == std::this_thread::get_id(),
+					 "state owned by one thread is used from another");
 	}
 
 private:

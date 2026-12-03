@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/config.hpp"
 #include "failure_note.hpp"
 
 #include <fmt/std.h>
@@ -26,14 +27,14 @@
 // a string literal or string_view.
 namespace redis::detail {
 
-[[noreturn]] inline void verify_failed(const char *condition,
-									   std::string_view message,
-									   const std::source_location &where) {
+REDIS_ATTRIBUTE(noreturn, cold) inline void
+verify_failed(const char *condition, std::string_view message,
+			  const std::source_location &where) {
 	// First, before anything that may allocate: the crash report reads it.
 	record_failure(condition, message, where.file_name(), where.line());
 	fmt::println(stderr, "\nVERIFY failed: {}\n  at {}", condition, where);
 	if (!message.empty()) fmt::println(stderr, "  {}", message);
-	std::fflush(stderr);
+	(void)std::fflush(stderr);
 	std::abort();
 }
 

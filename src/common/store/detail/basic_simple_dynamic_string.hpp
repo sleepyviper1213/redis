@@ -1,7 +1,7 @@
 #pragma once
 #include "core/config.hpp"
+#include "core/error/verify.hpp"
 
-#include <cassert>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -121,7 +121,7 @@ public:
 			using std::swap;
 			swap(alloc_, other.alloc_);
 		} else {
-			assert(allocator_traits::is_always_equal::value ||
+			REDIS_VERIFY(allocator_traits::is_always_equal::value ||
 				   alloc_ == other.alloc_);
 		}
 		std::swap(buf_, other.buf_);

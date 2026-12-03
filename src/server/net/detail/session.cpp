@@ -2,6 +2,8 @@
 
 #include "admission.hpp"
 #include "asio_context.hpp"
+#include "core/config.hpp"
+#include "core/error/verify.hpp"
 #include "core/stdexec_ext/supervise.hpp"
 #include "core/stdexec_ext/task.hpp"
 #include "core/stdexec_ext/watchdog/time_limited.hpp"
@@ -22,7 +24,6 @@
 #include <spdlog/logger.h>
 #include <stdexec/execution.hpp>
 
-#include <cassert>
 #include <chrono>
 #include <concepts>
 #include <cstddef>
@@ -192,7 +193,8 @@ stdexec::sender auto Session::read() {
 	stdexec::sender auto bytes =
 		receive() | stdexec::let_error([this](const std::exception_ptr &error) {
 			fail_io(ConnectionKind::ReadFailed, error);
-			return stdexec::just(Outcome{.bytes = std::nullopt, .is_idle = false});
+			return stdexec::just(
+				Outcome{.bytes = std::nullopt, .is_idle = false});
 		});
 
 	const auto idle = services_->guard.limits().idle_timeout;
@@ -204,7 +206,8 @@ stdexec::sender auto Session::read() {
 			   idle,
 			   [] { return Outcome{.bytes = std::nullopt, .is_idle = true}; }) |
 		   stdexec::then([this, idle](Outcome result) {
-			   if (result.is_idle) conversation_.count_idle_timeout_and_end(idle);
+			   if (result.is_idle)
+				   conversation_.count_idle_timeout_and_end(idle);
 			   return result.bytes;
 		   });
 }
@@ -231,8 +234,8 @@ stdexec::sender auto Session::write() {
 	return stdexec::just() | stdexec::then([this] {
 			   boost::system::error_code ec;
 			   sent_ = socket_.write_some(replies_buffer(), ec);
-			   assert(sent_ <= conversation_.unsent_replies().size() &&
-					  "the socket took more than it was given");
+			   REDIS_VERIFY(sent_ <= conversation_.unsent_replies().size(),
+							"the socket took more than it was given");
 			   // The socket is full for the moment: send it all asynchronously.
 			   if (ec == boost::asio::error::would_block ||
 				   ec == boost::asio::error::try_again) {

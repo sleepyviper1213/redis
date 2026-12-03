@@ -1,9 +1,10 @@
 #include "conversation.hpp"
 
+#include "core/config.hpp"
+#include "core/error/verify.hpp"
 #include "pipeline.hpp"
 #include "server/net/guard.hpp"
 
-#include <cassert>
 #include <chrono>
 #include <cstddef>
 #include <span>
@@ -24,21 +25,19 @@ bool Conversation::ingest_read_bytes(size_t bytes) {
 	// A spurious wakeup read nothing: what is pending was already answered as
 	// far as it goes, so there is nothing to run and no timer to arm.
 	if (bytes == 0) return false;
-	assert(bytes <= chunk_.size() && "more bytes than read_buffer() holds");
-	assert(!is_done_ && "a finished conversation is not fed");
+	REDIS_VERIFY(bytes <= chunk_.size(), "more bytes than read_buffer() holds");
+	REDIS_VERIFY(!is_done_, "a finished conversation is not fed");
 	// Only a threaded conversation keeps its batch between reads: an inline
 	// one parses, executes and drops it in execute_ingested_requests().
-	assert((parts_.is_threaded || batch_.size() == 0) &&
-		   "the previous batch was not dropped");
+	REDIS_VERIFY(parts_.is_threaded || batch_.size() == 0,
+				 "the previous batch was not dropped");
 	// The previous batch has run, so the bytes its requests viewed can go
 	// (execute_pending has already dropped them when there is no executor
 	// thread).
 	drop_consumed(pending_, batch_);
 	pending_.append(chunk_.data(), bytes);
 	if (!parts_.guard.check_input(pending_.size())) {
-		parts_.guard.record(Violation::QueryBufferFull,
-								  peer_,
-								  pending_.size());
+		parts_.guard.record(Violation::QueryBufferFull, peer_, pending_.size());
 		is_done_ = true;
 		return false;
 	}
@@ -53,10 +52,10 @@ bool Conversation::ingest_read_bytes(size_t bytes) {
 
 void Conversation::execute_ingested_requests() {
 	// Only after ingest_read_bytes() said there is something to run.
-	assert(!pending_.empty() && "nothing was ingested");
-	assert((!parts_.is_threaded || batch_.size() != 0 ||
-			!batch_.protocol_error.empty()) &&
-		   "no parsed requests to execute");
+	REDIS_VERIFY(!pending_.empty(), "nothing was ingested");
+	REDIS_VERIFY(!parts_.is_threaded || batch_.size() != 0 ||
+					 !batch_.protocol_error.empty(),
+				 "no parsed requests to execute");
 	const size_t max_output = parts_.guard.limits().max_output_buffer;
 	after_ = parts_.is_threaded ? execute_batch(batch_,
 												replies_,
@@ -69,14 +68,14 @@ void Conversation::execute_ingested_requests() {
 												  parts_.handler,
 												  parts_.ctx,
 												  max_output);
-	assert((parts_.is_threaded || batch_.size() == 0) &&
-		   "execute_pending leaves its batch empty");
+	REDIS_VERIFY(parts_.is_threaded || batch_.size() == 0,
+				 "execute_pending leaves its batch empty");
 	if (after_ == AfterReplies::Close) is_done_ = true;
 	if (!parts_.guard.check_output(replies_.size())) {
 		// Nobody is going to read this much: drop it with the client.
 		parts_.guard.record(Violation::OutputBufferFull,
-								  peer_,
-								  replies_.size());
+							peer_,
+							replies_.size());
 		replies_.clear();
 		is_done_ = true;
 	}
@@ -87,18 +86,18 @@ void Conversation::execute_ingested_requests() {
 }
 
 void Conversation::count_idle_timeout_and_end(std::chrono::seconds limit) {
-	assert(limit > std::chrono::seconds::zero() && "zero means no limit");
+	REDIS_VERIFY(limit > std::chrono::seconds::zero(), "zero means no limit");
 	parts_.guard.record(Violation::IdleTimeout,
-							  peer_,
-							  static_cast<size_t>(limit.count()));
+						peer_,
+						static_cast<size_t>(limit.count()));
 	is_done_ = true;
 }
 
 void Conversation::count_request_timeout(std::chrono::seconds limit) {
-	assert(limit > std::chrono::seconds::zero() && "zero means no limit");
+	REDIS_VERIFY(limit > std::chrono::seconds::zero(), "zero means no limit");
 	parts_.guard.record(Violation::RequestTimeout,
-							  peer_,
-							  static_cast<size_t>(limit.count()));
+						peer_,
+						static_cast<size_t>(limit.count()));
 }
 
 void Conversation::drop_replies_and_end() noexcept {

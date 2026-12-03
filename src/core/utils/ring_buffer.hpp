@@ -1,10 +1,10 @@
 #pragma once
 
 #include "core/config.hpp"
+#include "core/error/verify.hpp"
 
 #include <algorithm>
 #include <bit>
-#include <cassert>
 #include <cstddef>
 #include <iterator>
 #include <memory>
@@ -171,7 +171,7 @@ public:
 			using std::swap;
 			swap(alloc_, other.alloc_);
 		} else {
-			assert(traits::is_always_equal::value || alloc_ == other.alloc_);
+			REDIS_VERIFY(traits::is_always_equal::value || alloc_ == other.alloc_);
 		}
 		std::swap(data_, other.data_);
 		std::swap(capacity_, other.capacity_);
@@ -191,11 +191,11 @@ public:
 
 	/// \pre \p i < size().
 	[[nodiscard]] T &operator[](size_type i) noexcept {
-		assert(i < size_);
+		REDIS_VERIFY(i < size_);
 		return data_[slot(i)];
 	}
 	[[nodiscard]] const T &operator[](size_type i) const noexcept {
-		assert(i < size_);
+		REDIS_VERIFY(i < size_);
 		return data_[slot(i)];
 	}
 
@@ -231,7 +231,7 @@ public:
 
 	/// \pre !empty().
 	void pop_front() noexcept {
-		assert(size_ > 0);
+		REDIS_VERIFY(size_ > 0);
 		traits::destroy(alloc_, data_ + head_);
 		head_ = (head_ + 1) & (capacity_ - 1);
 		--size_;
@@ -239,7 +239,7 @@ public:
 
 	/// \pre !empty().
 	void pop_back() noexcept {
-		assert(size_ > 0);
+		REDIS_VERIFY(size_ > 0);
 		traits::destroy(alloc_, data_ + slot(size_ - 1));
 		--size_;
 	}

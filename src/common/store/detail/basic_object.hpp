@@ -1,10 +1,10 @@
 #pragma once
 
 #include "basic_value_types.hpp"
-#include "object_type.hpp"
 #include "core/config.hpp"
+#include "core/error/verify.hpp"
+#include "object_type.hpp"
 
-#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -61,10 +61,13 @@ public:
 	/// The tag of value type \p T.
 	template <typename T>
 	[[nodiscard]] static constexpr ObjectType type_of() noexcept {
-		if constexpr (std::is_same_v<T, String>) { { return ObjectType::String;
-		} } else if constexpr (std::is_same_v<T, List>) { { return ObjectType::List;
-		} } else if constexpr (std::is_same_v<T, Set>) { { return ObjectType::Set;
-		} } else {
+		if constexpr (std::is_same_v<T, String>) {
+			{ return ObjectType::String; }
+		} else if constexpr (std::is_same_v<T, List>) {
+			{ return ObjectType::List; }
+		} else if constexpr (std::is_same_v<T, Set>) {
+			{ return ObjectType::Set; }
+		} else {
 			static_assert(std::is_same_v<T, Hash>, "not a value type");
 			return ObjectType::Hash;
 		}
@@ -92,7 +95,9 @@ public:
 
 	/// Implicit, so a string can be passed wherever an object is expected. The
 	/// object uses the string's allocator.
-	BasicObject(String value) // NOLINT(google-explicit-constructor,performance-unnecessary-value-param)
+	BasicObject(
+		String
+			value) // NOLINT(google-explicit-constructor,performance-unnecessary-value-param)
 		: alloc_(value.get_allocator()) {
 		if (value.size() <= EMBEDDED_CAPACITY) set_embedded(value);
 		else set_heap(ObjectType::String, create<String>(std::move(value)));
@@ -174,7 +179,8 @@ public:
 			using std::swap;
 			swap(alloc_, other.alloc_);
 		} else {
-			assert(traits::is_always_equal::value || alloc_ == other.alloc_);
+			REDIS_VERIFY(traits::is_always_equal::value ||
+						 alloc_ == other.alloc_);
 		}
 		std::swap(repr_, other.repr_);
 	}
@@ -210,7 +216,7 @@ public:
 
 	/// The string. \pre type() is ObjectType::String.
 	[[nodiscard]] std::string_view string() const noexcept {
-		assert(type() == ObjectType::String);
+		REDIS_VERIFY(type() == ObjectType::String);
 		if (!is_on_heap()) return {repr_.embedded.chars, repr_.embedded.size};
 		const auto *heap = static_cast<const String *>(repr_.heap.ptr);
 		return heap ? std::string_view(*heap) : std::string_view{};
@@ -237,7 +243,7 @@ public:
 	/// The string as a heap String, for editing in place. An embedded string
 	/// is moved to the heap first. \pre type() is ObjectType::String.
 	[[nodiscard]] String &mutable_string() {
-		assert(type() == ObjectType::String);
+		REDIS_VERIFY(type() == ObjectType::String);
 		if (!is_on_heap() || repr_.heap.ptr == nullptr) {
 			auto *heap = create<String>(string());
 			set_heap(ObjectType::String, heap);
@@ -252,15 +258,18 @@ public:
 		switch (type()) {
 		case ObjectType::String: return std::forward<F>(f)(string());
 		case ObjectType::List:
-			assert(repr_.heap.ptr != nullptr && "visit() on moved-from Object");
+			REDIS_VERIFY(repr_.heap.ptr != nullptr,
+						 "visit() on moved-from Object");
 			return std::forward<F>(f)(
 				*static_cast<const List *>(repr_.heap.ptr));
 		case ObjectType::Set:
-			assert(repr_.heap.ptr != nullptr && "visit() on moved-from Object");
+			REDIS_VERIFY(repr_.heap.ptr != nullptr,
+						 "visit() on moved-from Object");
 			return std::forward<F>(f)(
 				*static_cast<const Set *>(repr_.heap.ptr));
 		case ObjectType::Hash:
-			assert(repr_.heap.ptr != nullptr && "visit() on moved-from Object");
+			REDIS_VERIFY(repr_.heap.ptr != nullptr,
+						 "visit() on moved-from Object");
 			return std::forward<F>(f)(
 				*static_cast<const Hash *>(repr_.heap.ptr));
 		}
@@ -308,7 +317,7 @@ private:
 	}
 
 	void set_embedded(std::string_view text) noexcept {
-		assert(text.size() <= EMBEDDED_CAPACITY);
+		REDIS_VERIFY(text.size() <= EMBEDDED_CAPACITY);
 		repr_.embedded = Embedded{.type  = ObjectType::String,
 								  .size  = static_cast<uint8_t>(text.size()),
 								  .chars = {}};
