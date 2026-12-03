@@ -18,11 +18,11 @@
 
 namespace redis::detail {
 
-/// Which table a set holds: REDIS_SET_TABLE=std|absl|convert|dense|slots (default std).
+/// Which table a set holds: REDIS_SET_TABLE=std|absl|convert|dense|segmented (default std).
 #if defined(REDIS_SET_TABLE_ABSL)
 inline constexpr SetTable SET_TABLE = SetTable::Flat;
-#elif defined(REDIS_SET_TABLE_SLOTS)
-inline constexpr SetTable SET_TABLE = SetTable::Slots;
+#elif defined(REDIS_SET_TABLE_SEGMENTED)
+inline constexpr SetTable SET_TABLE = SetTable::Segmented;
 #elif defined(REDIS_SET_TABLE_DENSE)
 inline constexpr SetTable SET_TABLE = SetTable::Dense;
 #elif defined(REDIS_SET_TABLE_CONVERT)

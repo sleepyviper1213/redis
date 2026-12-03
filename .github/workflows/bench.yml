@@ -46,7 +46,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # set_table: the job builds every REDIS_SET_TABLE (std, absl, convert, dense, slots)
+          # set_table: the job builds every REDIS_SET_TABLE (std, absl, convert, dense, segmented)
           # and benchmarks them next to the reference in the same rounds: runner
           # speed moves a rate by 2X between jobs, so a build can only be
           # compared with another in the same job.
@@ -129,7 +129,7 @@ jobs:
           source scripts/common.sh
           mkdir -p alt
           cp "$(locate_binary ${{ matrix.preset }} Release redis_server)" alt/redis_server_std
-          for table in absl convert dense slots; do
+          for table in absl convert dense segmented; do
             cmake --preset ${{ matrix.preset }} -DREDIS_SET_TABLE=$table
             cmake --build --preset ${{ matrix.preset }}-release --target redis_server
             cp "$(locate_binary ${{ matrix.preset }} Release redis_server)" alt/redis_server_$table
@@ -138,7 +138,7 @@ jobs:
         env:
           SERVER_BINARY: ${{ matrix.set_table && 'alt/redis_server_std' || '' }}
           SERVER_LABEL: ${{ matrix.set_table && 'redis_server (std)' || '' }}
-          ALT_SERVERS: ${{ matrix.set_table && 'absl=alt/redis_server_absl convert=alt/redis_server_convert dense=alt/redis_server_dense slots=alt/redis_server_slots' || '' }}
+          ALT_SERVERS: ${{ matrix.set_table && 'absl=alt/redis_server_absl convert=alt/redis_server_convert dense=alt/redis_server_dense segmented=alt/redis_server_segmented' || '' }}
           REF_SERVER: redis-server
           THREADS: ${{ inputs.threads || '2' }}
           SERVER_CPUS: "0-1"

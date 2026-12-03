@@ -1,6 +1,5 @@
 #pragma once
 
-#include "common/store/detail/slot_set.hpp"
 #include "core/utils/transparent_hash.hpp"
 
 #include <absl/container/flat_hash_set.h>
@@ -38,7 +37,7 @@ enum class SetTable {
 	Flat,    ///< absl::flat_hash_set: no node per member; SPOP walks, O(size)
 	Convert, ///< flat until the first SPOP, then node-based for good
 	Dense,   ///< members in a vector, indexed by a table: SPOP is O(1)
-	Slots,   ///< our own flat table, sampled by random slot: SPOP is O(1)
+	Segmented, ///< Dense with the members in fixed-size segments, not one vector
 };
 
 /**
@@ -70,9 +69,14 @@ public:
 									 allocator_type>;
 	using Nodes = std::unordered_set<String, TransparentStringHash,
 									 std::equal_to<>, allocator_type>;
-	using Slots = SlotSet<String, AbslStringHash, allocator_type>;
-	using Dense = ankerl::unordered_dense::set<String, AbslStringHash,
-											   std::equal_to<>, allocator_type>;
+	/// One vector doubles, leaving up to half of it unused (counted as allocated);
+	/// segments waste under one segment and never copy the whole vector.
+	using Dense = std::conditional_t<
+		Table == SetTable::Segmented,
+		ankerl::unordered_dense::segmented_set<String, AbslStringHash,
+											   std::equal_to<>, allocator_type>,
+		ankerl::unordered_dense::set<String, AbslStringHash, std::equal_to<>,
+									 allocator_type>>;
 
 	BasicSet() : BasicSet(allocator_type()) {}
 
@@ -158,8 +162,6 @@ public:
 			return take_random_node(*nodes);
 		if (auto *dense = std::get_if<Dense>(&table_))
 			return take_random_dense(*dense);
-		if (auto *slots = std::get_if<Slots>(&table_))
-			return slots->take_random(engine());
 		return take_random_flat(std::get<Flat>(table_));
 	}
 
@@ -174,15 +176,14 @@ public:
 	}
 
 private:
-	using Variant = std::variant<Flat, Nodes, Dense, Slots>;
+	using Variant = std::variant<Flat, Nodes, Dense>;
 
 	static Variant empty_table(const allocator_type &alloc) {
 		if constexpr (Table == SetTable::Node)
 			return Variant(std::in_place_type<Nodes>, alloc);
-		else if constexpr (Table == SetTable::Dense)
+		else if constexpr (Table == SetTable::Dense ||
+						   Table == SetTable::Segmented)
 			return Variant(std::in_place_type<Dense>, alloc);
-		else if constexpr (Table == SetTable::Slots)
-			return Variant(std::in_place_type<Slots>, alloc);
 		else return Variant(std::in_place_type<Flat>, alloc);
 	}
 

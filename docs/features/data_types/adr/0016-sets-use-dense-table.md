@@ -34,9 +34,18 @@ question below is settled.
 - `REDIS_SET_TABLE` keeps `std`, `absl`, `convert` and `dense` until the default is switched, then `absl` and `convert`
   are removed (they have no case `dense` does not cover).
 
+## Alternatives measured
+
+- `convert` (ADR-0015): 104 to 150 ms first-pop stall, twice. Superseded.
+- An own open-addressing table sampled by random slot (option E): `SINTER` 24 to 78 % below `absl`, far below `dense`;
+  removed.
+- Both tables per set: eliminated on memory (at least `std` plus `absl`).
+
+Run 47027215963 repeated the `dense` figures: `SINTER` 20 to 27 % above `absl` on both compilers, `SPOP` with no stall,
+churn max under 4.2 ms, memory 27.3 / 26.0 MiB.
+
 ## Open before Accepted
 
-1. `used_memory` is 9 % above `absl` while RSS is 9 % below: confirm it is unused vector capacity, and decide whether
-   `shrink_to_fit` or a growth factor below 2 is worth it.
-2. Repeat the run: two rounds per scenario, and the gcc `absl` and `std` rows were unreliable.
+1. ~~`used_memory` above `absl`~~ explained: the member vector doubles, leaving 2.18 MiB unused per 190,000-member set (4.36 MiB of the 26.0 MiB), counted as allocated but mostly untouched; reproduced to 0.1 MiB with a counting allocator ([experiment](../flat_hash_set_experiment.md#why-dense-shows-more-used_memory-than-absl-memory-check-2026-12-03)). `segmented_set` should remove it; to be measured.
+2. ~~Repeat the run~~ done (run 47027215963, same result). The `spop` scenario is too short (about 0.3 s) to rank the O(1) tables; lengthen it before using its rates.
 3. Run the unit tests, the differential run and the append-only-file and snapshot tests with the default switched.

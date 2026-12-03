@@ -303,5 +303,78 @@ and Redis. `slots` must meet every row of option D (`sinter` within 10 % of `abs
 and round 1 max under 5 ms; `churn` not below `std`, max under 50 ms), and memory (both RSS and `used_memory` of the two
 `SINTER` sets) within 5 % of `absl`. It must also be worth a hand-written table: `sinter` at least 10 % faster than
 `dense`, or `used_memory` at least 5 % below `dense`. Otherwise `dense` stays the candidate and `slots` is removed.
-The unit test for the table is TC-348 in the [test plan](test_plan.md).
+Its unit test (TC-348) was written with it and is withdrawn with it.
 
+### Option E measured (Benchmark run 47027215963, commit `b7a8cb3`, 2026-12-03)
+
+This runner was faster, and `absl` and `convert` agreed with each other, so the rows are comparable. Rates are requests
+per second, rounds 1 and 2.
+
+| `SINTER` | clang | gcc |
+|---|---|---|
+| `std` | 55.4 / 51.3 | 44.7 / 55.3 |
+| `absl` | 129.9 / 126.1 | 128.5 / 135.4 |
+| `convert` | 127.9 / 127.8 | 126.7 / 133.9 |
+| `dense` | 155.8 / 154.8 | 162.8 / 165.7 |
+| `slots` | 28.3 / 28.9 | 97.9 / 96.5 |
+| Redis | 53.1 / 54.0 | 48.8 / 50.3 |
+
+`SPOP`: the run lasts about 0.3 s and the rates of the O(1) tables swing by 50 % between rounds, so only the large
+differences count: `absl` 1.0k to 1.4k rps; `convert`'s first pop 83.7 ms (clang) and 94.7 ms (gcc); `dense` and `slots`
+round 1 max under 1 ms. Churn: `dense` and `slots` match `std` (rates 52k to 64k, max under 7 ms); `convert` stalled
+24.6 ms and 20.0 ms in round 1; `absl` about 2.5k. Memory (RSS / `used_memory`, MiB): `dense` 27.3 / 26.0, `slots`
+30.1 / 23.8 (equal to `absl`), `std` 33.5 / 27.1.
+
+| Criterion | `slots` |
+|---|---|
+| `sinter` within 10 % of `absl` | **Missed:** 78 % below on clang, 24 % below on gcc |
+| `spop`, churn | Met |
+| Memory within 5 % of `absl` | Met (equal) |
+| Worth it against `dense` | `used_memory` 8.5 % lower, but RSS higher and `SINTER` 5 times (clang) or 1.7 times (gcc) slower |
+
+By the rule written before the run, `slots` is removed (code, test and `bench.yml` entry). The cause of its slowness,
+and of the clang build being 3.5 times slower than the gcc build on the same source, was not found: it was not profiled.
+Even the gcc figure would need a fix of about 1.7 times to reach `dense`.
+
+`dense` replicates: 20 to 23 % faster than `absl` on clang and 22 to 27 % on gcc (run 46842609366: 27 % on clang), about 3
+times `std`, the same 27.3 / 26.0 memory, and `SPOP` and churn with no pause above 4.2 ms.
+
+### Where the options stand
+
+| Option | Outcome |
+|---|---|
+| `std` (today) | Default; `SINTER` the slowest of the five, `SPOP` O(1) |
+| `absl` | Fast `SINTER`, `SPOP` 20 to 40 times slower: opt-in only |
+| `convert` (C1) | Missed the converting-pop criterion twice (104 to 150 ms): superseded |
+| C2, C4 | Not built (see above) |
+| `dense` (D) | Meets every criterion except `used_memory` (9 % above `absl`, RSS 9 % below): the candidate, ADR-0016 |
+| `slots` (E) | Missed `SINTER`: removed |
+
+### Why `dense` shows more `used_memory` than `absl` (memory check, 2026-12-03)
+
+A throwaway program (not in the repo) built the benchmark's two sets (200,000 draws of `"member:" + 12 digits` from
+2,000,000: 190,555 and 190,281 members) on each table with a counting allocator, and printed the table's parts.
+`sizeof(String)` is 32 and a 19-character member does not fit the string's inline buffer, so each member is also a heap
+allocation of 20 bytes.
+
+| Table | Bytes requested, two sets | Server `used_memory` in run 47027215963 |
+|---|---|---|
+| flat (`absl`) | 23.76 MiB | 23.8 |
+| dense | 26.01 MiB | 26.0 |
+| node (`std`) | 27.15 MiB | 27.1 |
+
+The counting reproduces the server's figures to 0.1 MiB, so the counting is the same quantity. For one dense set of
+190,555 members: member vector capacity 262,144 (8.00 MiB) of which 5.82 MiB holds members, so **2.18 MiB is unused
+capacity** (the vector doubles); buckets 262,144 at 8 bytes (2.00 MiB). Over two sets the unused tail is 4.36 MiB: without
+it dense would request 21.65 MiB, 9 % below `absl`. The tail is allocated but mostly never touched, which is why RSS
+(27.3 MiB) is below `absl`'s (30.0) while `used_memory` is above.
+
+So the memory row is the doubling vector, not the table design. `ankerl::unordered_dense::segmented_set` stores members
+in fixed-size segments instead: unused capacity is under one segment per set (a few KiB), and growth never copies the
+whole vector, which also removes the doubling pause. Not measured; it is the next thing to try (`REDIS_SET_TABLE=dense`
+with `segmented_set`), with the same criteria and the prediction that `used_memory` falls to about 21.7 MiB.
+
+Local check before the CI run (same counting program, `segmented_set`): the two sets request **21.67 MiB**, as predicted
+(`dense` 26.01, `absl` 23.76), and `begin() + n` is random access, so `SPOP` is unchanged. Built as
+`REDIS_SET_TABLE=segmented` and benchmarked next to `dense`; the criteria are those of option D, and `segmented` must
+not lose more than 10 % of `dense`'s `SINTER` (segment indexing costs a shift and a mask per access).

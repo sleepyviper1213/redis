@@ -71,12 +71,12 @@ endif()
 
 # Set table: std (default, node-based), absl (flat, SPOP walks), convert (flat
 # until the first SPOP, then node-based) dense (member vector plus index) or
-# slots (our own flat table). The std table stays the default until
+# segmented (dense with segmented storage). The std table stays the default until
 # the experiment in docs/features/data_types/flat_hash_set_experiment.md and
 # ADR-0015 have been read. The wrapper is the same for all three, so absl is
 # always linked.
-set(REDIS_SET_TABLE "std" CACHE STRING "Set table: std, absl, convert, dense or slots")
-set_property(CACHE REDIS_SET_TABLE PROPERTY STRINGS std absl convert dense slots)
+set(REDIS_SET_TABLE "std" CACHE STRING "Set table: std, absl, convert, dense or segmented")
+set_property(CACHE REDIS_SET_TABLE PROPERTY STRINGS std absl convert dense segmented)
 find_package(absl CONFIG REQUIRED)
 find_package(unordered_dense CONFIG REQUIRED)
 target_link_libraries(redis_server_lib PUBLIC absl::flat_hash_set absl::hash
@@ -85,12 +85,12 @@ if(REDIS_SET_TABLE STREQUAL "absl")
     target_compile_definitions(redis_server_lib PUBLIC REDIS_SET_TABLE_ABSL)
 elseif(REDIS_SET_TABLE STREQUAL "convert")
     target_compile_definitions(redis_server_lib PUBLIC REDIS_SET_TABLE_CONVERT)
-elseif(REDIS_SET_TABLE STREQUAL "slots")
-    target_compile_definitions(redis_server_lib PUBLIC REDIS_SET_TABLE_SLOTS)
+elseif(REDIS_SET_TABLE STREQUAL "segmented")
+    target_compile_definitions(redis_server_lib PUBLIC REDIS_SET_TABLE_SEGMENTED)
 elseif(REDIS_SET_TABLE STREQUAL "dense")
     target_compile_definitions(redis_server_lib PUBLIC REDIS_SET_TABLE_DENSE)
 elseif(NOT REDIS_SET_TABLE STREQUAL "std")
-    message(FATAL_ERROR "REDIS_SET_TABLE must be std, absl, convert, dense or slots")
+    message(FATAL_ERROR "REDIS_SET_TABLE must be std, absl, convert, dense or segmented")
 endif()
 
 set_warnings(redis_server_lib)
