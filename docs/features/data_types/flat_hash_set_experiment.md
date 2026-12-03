@@ -236,3 +236,72 @@ table sampled by random slot). The default stays `std` until a table meets every
 
 **Known costs.** One more dependency (`unordered-dense` in vcpkg). The vector and the bucket array regrow by doubling,
 an amortised pause on a growing set. Erased slots are reused by swap-remove, so the vector never has holes.
+
+### Option D measured (Benchmark run 46842609366, commit `b2f5d0b`, 2026-12-02)
+
+Rates are requests per second, rounds 1 and 2; one job per compiler with `std`, `absl`, `convert`, `dense` and Redis 8.0.2.
+
+| `SINTER` | clang | gcc |
+|---|---|---|
+| `std` | 23.2 / 22.7 | 32.1 / 26.0 |
+| `absl` | 69.6 / 72.8 | 17.7 / 16.6 (unreliable, see below) |
+| `convert` | 67.7 / 70.3 | 99.1 / 85.1 |
+| `dense` | 88.0 / 93.0 | 113.0 / 91.9 |
+| Redis | 38.5 / 45.6 | 55.9 / 48.1 |
+
+| `SPOP` | clang | gcc | round 1 max latency, clang / gcc |
+|---|---|---|---|
+| `std` | 33,223 / 33,003 | 23,447 / 23,447 | 0.06 / 0.14 ms |
+| `absl` | 1,573 / 1,451 | 1,078 / 1,025 | 2.8 / 3.1 ms |
+| `convert` | 26,525 / 32,787 | 20,921 / 23,697 | 150 / 104 ms |
+| `dense` | 33,613 / 33,501 | 23,981 / 24,010 | 0.09 / 0.10 ms |
+| Redis | 31,008 / 31,949 | 21,954 / 22,497 | 2.2 / 0.24 ms |
+
+| `churn` (set of about 100,000) | clang rate | clang max | gcc rate | gcc max |
+|---|---|---|---|---|
+| `std` | 28.2k / 28.4k | 3.9 ms | 19.7k / 19.6k | 3.6 ms |
+| `absl` | 7.2k / 6.2k | 4.2 ms | 4.3k / 4.1k | 4.4 ms |
+| `convert` | 28.3k / 28.2k | 31.6 ms | 19.6k / 19.9k | 24.9 ms |
+| `dense` | 28.5k / 28.7k | 3.5 ms | 19.9k / 19.9k | 3.5 ms |
+
+Memory added by the two `SINTER` sets (RSS / `used_memory`, MiB): `std` 33.5 / 27.1, `absl` and `convert` 30.0 / 23.8,
+`dense` 27.3 / 26.0, Redis 21.0 / 19.5. `pipeline`, `keyspace`, `mset` and `mget` are the same on all four builds.
+
+**Caveats.** Two rounds per scenario. The gcc `absl` `SINTER` (17) ran the same code path as `convert` (99) on the same
+data, so a build can run 2 to 5 times slow for a reason not found (the gcc `std` row was the odd one out in run
+46808032627); gcc `absl` and `std` rows are not used, and `dense` is compared with `convert` there. Churn rates are
+bounded by one round trip per client, so that scenario shows pauses more than throughput.
+
+| Criterion | Result |
+|---|---|
+| `sinter` within 10 % of `absl` | Met: 27 % faster on clang; 8 to 14 % faster than `convert` on gcc |
+| `spop` within 2 times of `std`, round 1 max under 5 ms | Met: 1.0 times; 0.09 and 0.10 ms |
+| `churn` not below `std`, max under 50 ms | Met: 1.0 times; 3.5 ms |
+| Memory not above `absl` | **Mixed:** RSS 9 % below `absl` (27.3 against 30.0), `used_memory` 9 % above (26.0 against 23.8). Probably the member vector's doubling capacity, counted as allocated but not resident; not checked |
+
+`dense` is the first table to match `std` on `SPOP` and churn and to beat `absl` on `SINTER`. Decision in
+[ADR-0016](adr/0016-sets-use-dense-table.md).
+
+## Options C2, C4 and E (`REDIS_SET_TABLE=slots`)
+
+Written before any code, after run 46842609366.
+
+- **C2 (both tables per set): eliminated without a build.** It costs `std` plus `absl`, so at least 27.1 + 23.8 MiB of
+  `used_memory` for the two `SINTER` sets, against 27.1 for `std`; it can only fail the memory criterion.
+- **C4 (first member after a random slot): not built.** It cannot be done on `absl` (private slots), and on a table we
+  own, uniform rejection sampling costs about the same and is exact, so C4 is dominated.
+- **Option E: a flat open-addressing table of our own, sampled by random slot.** Linear probing on a power-of-two
+  array; a control byte per slot (0 empty, else a 7-bit hash fragment) next to a `String` per slot (inline up to the
+  string's small-buffer size, so a short member costs one cache line plus the control byte, as in `absl`); growth by
+  doubling at load 3/4; deletion by backward shift (no tombstones, so churn never degrades it). `SPOP` picks a random
+  slot index and retries while it is empty: with load between 3/8 and 3/4 that is 1.3 to 2.7 tries on average, and
+  exactly uniform. It exists to answer one question: can a flat table get `dense`'s `SPOP` without giving back the
+  intersection speed or the memory that `dense`'s vector costs.
+
+**Pass criteria, written before the run**, per compiler, in one job with `std`, `absl`, `convert`, `dense`, `slots`
+and Redis. `slots` must meet every row of option D (`sinter` within 10 % of `absl`; `spop` within 2 times of `std`
+and round 1 max under 5 ms; `churn` not below `std`, max under 50 ms), and memory (both RSS and `used_memory` of the two
+`SINTER` sets) within 5 % of `absl`. It must also be worth a hand-written table: `sinter` at least 10 % faster than
+`dense`, or `used_memory` at least 5 % below `dense`. Otherwise `dense` stays the candidate and `slots` is removed.
+The unit test for the table is TC-348 in the [test plan](test_plan.md).
+

@@ -1,6 +1,6 @@
 # ADR-0015: Sets use a flat hash table and convert to the node-based table on their first `SPOP`
 
-- **Status:** Proposed. C1 is measured (see Result below): three criteria met, the converting pop missed. The default stays `std`.
+- **Status:** Superseded by [ADR-0016](0016-sets-use-dense-table.md). C1 is measured (see Result below): three criteria met, the converting pop missed; run 46842609366 showed the same stall (150 ms clang, 104 ms gcc).
 - **Date:** 2026-12-02
 - **Requirements:** FR-004, NFR-001
 - **Issue / PR:** #55 (spike)
