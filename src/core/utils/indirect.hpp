@@ -14,7 +14,7 @@
 //
 // Copied from exchange_engine (src/core/util/indirect.hpp, same author, MIT).
 
-#include "attributes.hpp"
+#include "core/config.hpp"
 
 #include <compare>
 #include <initializer_list>

@@ -12,7 +12,9 @@
  * Nothing here runs unless the process is already dying, or uses a handle
  * that is not open (see below).
  */
-#ifdef _WIN32
+#include "core/config.hpp"
+
+#if REDIS_WINDOWS
 
 #include <windows.h>
 

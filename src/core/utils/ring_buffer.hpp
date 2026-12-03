@@ -1,6 +1,6 @@
 #pragma once
 
-#include "attributes.hpp"
+#include "core/config.hpp"
 
 #include <algorithm>
 #include <bit>

@@ -1,7 +1,7 @@
 // The sandbox on Linux (ADR-0014): Landlock for paths, a seccomp allow-list
 // for system calls. Compiled everywhere but POSIX-only in effect: off Linux
 // x86-64, and in sanitizer builds, sandbox.cpp has the no-op versions.
-#include "detail/sandbox_support.hpp"
+#include "core/config.hpp"
 
 #if REDIS_HAS_SANDBOX
 
@@ -9,24 +9,25 @@
 #include "core/error/try.hpp"
 #include "sandbox.hpp"
 
-#include <fcntl.h>
 #include <linux/audit.h>
 #include <linux/filter.h>
 #include <linux/landlock.h>
 #include <linux/seccomp.h>
+
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <fcntl.h>
 #include <span>
 #include <string_view>
 #include <system_error>
+#include <unistd.h>
 #include <vector>
 
 namespace redis::os {
@@ -37,7 +38,8 @@ struct Syscall {
 	std::string_view name;
 };
 
-#define REDIS_SYSCALL(name) Syscall{__NR_##name, #name}
+#define REDIS_SYSCALL(name)                                                    \
+	Syscall { __NR_##name, #name }
 
 /// Every system call the server makes once serving, its children (BGSAVE,
 /// BGREWRITEAOF) and the crash handler included. Grouped by what needs it; a
@@ -229,7 +231,8 @@ std::vector<sock_filter> build_filter() {
 	// Another architecture's system call numbers mean other calls: kill.
 	filter.push_back(
 		BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, arch)));
-	filter.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_X86_64, 1, 0));
+	filter.push_back(
+		BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_X86_64, 1, 0));
 	filter.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS));
 	filter.push_back(
 		BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, nr)));
@@ -256,14 +259,14 @@ std::error_code last_error() { return {errno, std::generic_category()}; }
 /// The file-system rights Landlock version \p abi knows: all of them are
 /// handled, so what no rule allows is refused.
 uint64_t handled_rights(long abi) {
-	uint64_t rights = LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_WRITE_FILE |
-					  LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR |
-					  LANDLOCK_ACCESS_FS_REMOVE_DIR |
-					  LANDLOCK_ACCESS_FS_REMOVE_FILE |
-					  LANDLOCK_ACCESS_FS_MAKE_CHAR | LANDLOCK_ACCESS_FS_MAKE_DIR |
-					  LANDLOCK_ACCESS_FS_MAKE_REG | LANDLOCK_ACCESS_FS_MAKE_SOCK |
-					  LANDLOCK_ACCESS_FS_MAKE_FIFO |
-					  LANDLOCK_ACCESS_FS_MAKE_BLOCK | LANDLOCK_ACCESS_FS_MAKE_SYM;
+	uint64_t rights =
+		LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_WRITE_FILE |
+		LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR |
+		LANDLOCK_ACCESS_FS_REMOVE_DIR | LANDLOCK_ACCESS_FS_REMOVE_FILE |
+		LANDLOCK_ACCESS_FS_MAKE_CHAR | LANDLOCK_ACCESS_FS_MAKE_DIR |
+		LANDLOCK_ACCESS_FS_MAKE_REG | LANDLOCK_ACCESS_FS_MAKE_SOCK |
+		LANDLOCK_ACCESS_FS_MAKE_FIFO | LANDLOCK_ACCESS_FS_MAKE_BLOCK |
+		LANDLOCK_ACCESS_FS_MAKE_SYM;
 #ifdef LANDLOCK_ACCESS_FS_REFER
 	if (abi >= 2) rights |= LANDLOCK_ACCESS_FS_REFER;
 #endif
@@ -302,11 +305,14 @@ constexpr uint64_t READ_RIGHTS =
 class Fd {
 public:
 	explicit Fd(int fd) noexcept : fd_(fd) {}
+
 	Fd(const Fd &)            = delete;
 	Fd &operator=(const Fd &) = delete;
+
 	~Fd() {
 		if (fd_ >= 0) ::close(fd_);
 	}
+
 	[[nodiscard]] int get() const noexcept { return fd_; }
 
 private:
@@ -324,7 +330,7 @@ std::expected<void, SandboxError> allow(int ruleset,
 								  .cause = last_error(),
 								  .path  = path});
 	}
-	struct stat info {};
+	struct stat info{};
 	if (::fstat(target.get(), &info) != 0)
 		REDIS_FAILED(SandboxError{.kind  = SandboxKind::CannotOpenPath,
 								  .cause = last_error(),
@@ -406,9 +412,9 @@ std::expected<Confinement, SandboxError> confine_syscalls() {
 	if (installed != 0)
 		REDIS_FAILED(SandboxError{
 			.kind  = SandboxKind::Seccomp,
-			.cause = installed > 0
-						 ? std::make_error_code(std::errc::device_or_resource_busy)
-						 : last_error()});
+			.cause = installed > 0 ? std::make_error_code(
+										 std::errc::device_or_resource_busy)
+								   : last_error()});
 	return Confinement::Applied;
 }
 

@@ -1,3 +1,4 @@
+#include "core/config.hpp"
 #include "parser.hpp"
 
 #include "core/error.hpp"
@@ -109,7 +110,7 @@ From<std::errc, resp::Parser::RespError>::convert(std::errc ec) noexcept {
 	case std::errc::result_out_of_range:
 	case std::errc::invalid_argument:
 		return resp::Parser::RespError::PARSE_NUMBER;
-	default: std::unreachable();
+	default: REDIS_UNREACHABLE();
 	}
 }
 } // namespace redis

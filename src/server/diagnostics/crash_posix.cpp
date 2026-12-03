@@ -3,7 +3,7 @@
 #include "core/os/child_process.hpp"
 #include "core/os/sandbox.hpp"
 #include "core/size_units.hpp"
-#include "core/utils/attributes.hpp"
+#include "core/config.hpp"
 #include "crash.hpp"
 #include "current_command.hpp"
 #include "detail/unwind.hpp"
@@ -15,14 +15,14 @@
 #include <signal.h> // NOLINT(modernize-deprecated-headers): sigaction
 #include <unistd.h>
 
-#if __has_include(<execinfo.h>)
+#if REDIS_HAS_EXECINFO
 #include <execinfo.h>
 #define REDIS_HAVE_BACKTRACE 1
 #endif
 
-#if defined(__linux__)
+#if REDIS_LINUX
 #include <link.h>
-#elif defined(__APPLE__)
+#elif REDIS_APPLE
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
 #include <mach/mach.h>
@@ -106,7 +106,7 @@ struct LoadedBinary {
 std::array<LoadedBinary, 256> binaries;
 std::size_t binary_count = 0;
 
-#if defined(__linux__)
+#if REDIS_LINUX
 /// The executable's path: dl_iterate_phdr gives it an empty name.
 std::array<char, 1024> executable_path{};
 
@@ -140,7 +140,7 @@ void collect_binaries() {
 	if (n > 0) executable_path[static_cast<std::size_t>(n)] = '\0';
 	::dl_iterate_phdr(collect_binary, nullptr);
 }
-#elif defined(__APPLE__)
+#elif REDIS_APPLE
 void collect_binaries() {
 	const std::uint32_t count = ::_dyld_image_count();
 	for (std::uint32_t i = 0; i < count && binary_count < binaries.size();
@@ -192,7 +192,7 @@ binary_of(std::uintptr_t address) noexcept {
 
 // ---- reading a stack that may be corrupt (DX-85) --------------------------
 
-#if defined(__linux__)
+#if REDIS_LINUX
 /// /proc/self/mem, opened at install (before the sandbox): a read of an
 /// unmapped address fails with EIO instead of faulting again.
 int memory_fd = -1;
@@ -204,14 +204,14 @@ pid_t memory_fd_owner = -1;
 REDIS_NO_SANITIZE_ADDRESS bool
 read_frame_record(std::uintptr_t address,
 				  detail::FrameRecord &record) noexcept {
-#if defined(__linux__)
+#if REDIS_LINUX
 	if (memory_fd < 0 || ::getpid() != memory_fd_owner) return false;
 	const auto n = ::pread(memory_fd,
 						   record.data(),
 						   sizeof(record),
 						   static_cast<off_t>(address));
 	return n == static_cast<ssize_t>(sizeof(record));
-#elif defined(__APPLE__)
+#elif REDIS_APPLE
 	mach_vm_size_t size = 0;
 	return ::mach_vm_read_overwrite(
 			   ::mach_task_self(),
@@ -236,16 +236,16 @@ struct Registers {
 REDIS_NO_SANITIZE_ADDRESS Registers registers_of(const void *context) noexcept {
 	if (context == nullptr) return {};
 	const auto *uc = static_cast<const ucontext_t *>(context);
-#if defined(__linux__) && defined(__x86_64__)
+#if REDIS_LINUX && REDIS_X86_64
 	return {.pc = static_cast<std::uintptr_t>(uc->uc_mcontext.gregs[REG_RIP]),
 			.fp = static_cast<std::uintptr_t>(uc->uc_mcontext.gregs[REG_RBP])};
-#elif defined(__linux__) && defined(__aarch64__)
+#elif REDIS_LINUX && REDIS_AARCH64
 	return {.pc = static_cast<std::uintptr_t>(uc->uc_mcontext.pc),
 			.fp = static_cast<std::uintptr_t>(uc->uc_mcontext.regs[29])};
-#elif defined(__APPLE__) && defined(__aarch64__)
+#elif REDIS_APPLE && REDIS_AARCH64
 	return {.pc = static_cast<std::uintptr_t>(uc->uc_mcontext->__ss.__pc),
 			.fp = static_cast<std::uintptr_t>(uc->uc_mcontext->__ss.__fp)};
-#elif defined(__APPLE__) && defined(__x86_64__)
+#elif REDIS_APPLE && REDIS_X86_64
 	return {.pc = static_cast<std::uintptr_t>(uc->uc_mcontext->__ss.__rip),
 			.fp = static_cast<std::uintptr_t>(uc->uc_mcontext->__ss.__rbp)};
 #else
@@ -258,7 +258,7 @@ REDIS_NO_SANITIZE_ADDRESS Registers registers_of(const void *context) noexcept {
 /// code on Apple silicon; strip it to get the address.
 REDIS_NO_SANITIZE_ADDRESS std::uintptr_t
 strip_pointer_auth(std::uintptr_t address) noexcept {
-#if defined(__APPLE__) && defined(__aarch64__)
+#if REDIS_APPLE && REDIS_AARCH64
 	// xpaclri strips the code from x30 only. It is a hint instruction, so it
 	// is a no-op on a CPU without pointer authentication. The value goes
 	// through x30 inside the asm, not by a `register` variable (C++17 removed
@@ -403,7 +403,7 @@ is_stack_overflow(std::uintptr_t fault_address) noexcept {
 		   fault_address + OVERFLOW_WINDOW >= stack_low;
 }
 
-#ifdef __linux__
+#if REDIS_LINUX
 /// The system call the sandbox refused, by number and, when known, name.
 REDIS_NO_SANITIZE_ADDRESS void
 report_refused_call(const siginfo_t &info) noexcept {
@@ -464,7 +464,7 @@ REDIS_NO_SANITIZE_ADDRESS void write_report(int sig, const siginfo_t *info,
 			out("Stack overflow: the fault is at the end of the main "
 				"thread's stack\n");
 	}
-#ifdef __linux__
+#if REDIS_LINUX
 	if (sig == SIGSYS && info != nullptr) report_refused_call(*info);
 #endif
 	out("Pid: ");
@@ -515,7 +515,7 @@ REDIS_NO_SANITIZE_ADDRESS void on_fatal_signal(int sig, siginfo_t *info,
 void record_stack_bounds() noexcept {
 	if (const long page = ::sysconf(_SC_PAGESIZE); page > 0)
 		guard_page_size = static_cast<std::uintptr_t>(page);
-#if defined(__linux__)
+#if REDIS_LINUX
 	pthread_attr_t attr;
 	if (::pthread_getattr_np(::pthread_self(), &attr) != 0) return;
 	void *low        = nullptr;
@@ -523,7 +523,7 @@ void record_stack_bounds() noexcept {
 	if (::pthread_attr_getstack(&attr, &low, &size) == 0)
 		stack_low = reinterpret_cast<std::uintptr_t>(low);
 	::pthread_attr_destroy(&attr);
-#elif defined(__APPLE__)
+#elif REDIS_APPLE
 	// macOS gives the top of the stack, which grows down from it.
 	const auto top = reinterpret_cast<std::uintptr_t>(
 		::pthread_get_stackaddr_np(::pthread_self()));
@@ -591,7 +591,7 @@ void install_crash_handler(const std::filesystem::path &log_file) {
 	// (the snapshot it is writing).
 	os::keep_open_in_children(log_fd);
 
-#if defined(__linux__)
+#if REDIS_LINUX
 	// Before the sandbox, which would refuse it later (ADR-0014).
 	memory_fd       = ::open("/proc/self/mem", O_RDONLY | O_CLOEXEC);
 	memory_fd_owner = ::getpid();

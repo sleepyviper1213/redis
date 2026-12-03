@@ -3,7 +3,7 @@
 // not reach the test runner.
 #include "core/os/sandbox.hpp"
 
-#include "core/os/detail/sandbox_support.hpp"
+#include "core/config.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 

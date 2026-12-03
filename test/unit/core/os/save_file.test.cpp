@@ -1,3 +1,4 @@
+#include "core/config.hpp"
 #include "core/os/save_file.hpp"
 
 #include "support/temp_file.hpp"
@@ -154,7 +155,7 @@ SCENARIO("A save that cannot start says which step failed", "[save_file]") {
 }
 
 SCENARIO("The temporary is not made through a link", "[save_file][security]") {
-#ifdef _WIN32
+#if REDIS_WINDOWS
 	SKIP("symbolic links are not what they are on POSIX");
 #else
 	GIVEN("a link planted at the temporary's name, pointing at a file") {

@@ -2,7 +2,7 @@
 
 #include "core/stdexec_ext/every.hpp"
 #include "core/stdexec_ext/pipeable.hpp"
-#include "core/utils/attributes.hpp"
+#include "core/config.hpp"
 #include "policy.hpp"
 
 #include <exec/finally.hpp>

@@ -4,7 +4,7 @@
 #include "core/chrono/date_time.hpp"
 #include "core/chrono/deadline_timer.hpp"
 #include "core/error/failed.hpp"
-#include "core/utils/attributes.hpp"
+#include "core/config.hpp"
 #include "core/utils/thread_owner.hpp"
 
 #include <cstddef>

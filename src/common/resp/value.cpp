@@ -1,3 +1,4 @@
+#include "core/config.hpp"
 #include "common/resp.hpp"
 #include "core/error.hpp"
 #include "core/utils/parse_number.hpp"
@@ -167,7 +168,7 @@ auto fmt::formatter<Value>::format(const Value &value,
 		case Double:
 			it = fmt::format_to(it, "(double) {}", value.as_double());
 			break;
-		default: std::unreachable();
+		default: REDIS_UNREACHABLE();
 		}
 		break;
 	case 'e':
@@ -198,10 +199,10 @@ auto fmt::formatter<Value>::format(const Value &value,
 		case Double:
 			it = fmt::format_to(it, FMT_COMPILE(",{}\r\n"), value.as_double());
 			break;
-		default: std::unreachable();
+		default: REDIS_UNREACHABLE();
 		}
 		break;
-	default: std::unreachable();
+	default: REDIS_UNREACHABLE();
 	}
 	return it;
 }

@@ -2,7 +2,7 @@
 // Linux implementation is sandbox_linux.cpp.
 #include "sandbox.hpp"
 
-#include "detail/sandbox_support.hpp"
+#include "core/config.hpp"
 
 #include <fmt/format.h>
 #include <fmt/std.h>

@@ -33,11 +33,12 @@ struct AbslStringHash {
 
 /// Which table a set holds, chosen at configure time (REDIS_SET_TABLE).
 enum class SetTable {
-	Node,    ///< std::unordered_set: one node per member; SPOP is O(1)
-	Flat,    ///< absl::flat_hash_set: no node per member; SPOP walks, O(size)
-	Convert, ///< flat until the first SPOP, then node-based for good
-	Dense,   ///< members in a vector, indexed by a table: SPOP is O(1)
-	Segmented, ///< Dense with the members in fixed-size segments, not one vector
+	Node,      ///< std::unordered_set: one node per member; SPOP is O(1)
+	Flat,      ///< absl::flat_hash_set: no node per member; SPOP walks, O(size)
+	Convert,   ///< flat until the first SPOP, then node-based for good
+	Dense,     ///< members in a vector, indexed by a table: SPOP is O(1)
+	Segmented, ///< Dense with the members in fixed-size segments, not one
+			   ///< vector
 };
 
 /**
@@ -65,12 +66,13 @@ class BasicSet {
 public:
 	using allocator_type = typename std::allocator_traits<
 		typename String::allocator_type>::template rebind_alloc<String>;
-	using Flat = absl::flat_hash_set<String, AbslStringHash, std::equal_to<>,
-									 allocator_type>;
+	using Flat  = absl::flat_hash_set<String, AbslStringHash, std::equal_to<>,
+									  allocator_type>;
 	using Nodes = std::unordered_set<String, TransparentStringHash,
 									 std::equal_to<>, allocator_type>;
-	/// One vector doubles, leaving up to half of it unused (counted as allocated);
-	/// segments waste under one segment and never copy the whole vector.
+	/// One vector doubles, leaving up to half of it unused (counted as
+	/// allocated); segments waste under one segment and never copy the whole
+	/// vector.
 	using Dense = std::conditional_t<
 		Table == SetTable::Segmented,
 		ankerl::unordered_dense::segmented_set<String, AbslStringHash,
@@ -99,8 +101,8 @@ public:
 	bool add(std::string_view member) {
 		// Built here, not by emplace(): emplace would give the string a
 		// default-constructed allocator instead of the set's.
-		return add(String(member,
-						  typename String::allocator_type(get_allocator())));
+		return add(
+			String(member, typename String::allocator_type(get_allocator())));
 	}
 
 	/// Adds \p member, moving it in; false if it was already in the set.
@@ -187,7 +189,8 @@ private:
 		else return Variant(std::in_place_type<Flat>, alloc);
 	}
 
-	static Variant copy_table(const Variant &other, const allocator_type &alloc) {
+	static Variant copy_table(const Variant &other,
+							  const allocator_type &alloc) {
 		return std::visit(
 			[&](const auto &table) {
 				return Variant(
@@ -261,7 +264,8 @@ private:
 	/// copied, not moved: erasing finds its bucket by hashing it.
 	static String take_random_dense(Dense &dense) {
 		std::uniform_int_distribution<size_t> pick(0, dense.size() - 1);
-		const auto it = dense.begin() + static_cast<std::ptrdiff_t>(pick(engine()));
+		const auto it =
+			dense.begin() + static_cast<std::ptrdiff_t>(pick(engine()));
 		String member(*it,
 					  typename String::allocator_type(dense.get_allocator()));
 		dense.erase(it);

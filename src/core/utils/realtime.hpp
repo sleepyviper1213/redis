@@ -1,14 +1,11 @@
 #pragma once
 
-#include "core/utils/attributes.hpp"
+#include "core/config.hpp"
 
 #include <utility>
 
-#if defined(__has_feature)
-#if __has_feature(realtime_sanitizer)
+#if REDIS_RTSAN
 #include <sanitizer/rtsan_interface.h>
-#define REDIS_HAS_RTSAN 1
-#endif
 #endif
 
 namespace redis {
@@ -26,7 +23,7 @@ public:
 	RealtimeExemption &operator=(const RealtimeExemption &) = delete;
 
 private:
-#ifdef REDIS_HAS_RTSAN
+#if REDIS_RTSAN
 	__rtsan::ScopedDisabler disabler_;
 #endif
 };

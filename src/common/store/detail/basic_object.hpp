@@ -2,7 +2,7 @@
 
 #include "basic_value_types.hpp"
 #include "object_type.hpp"
-#include "core/utils/attributes.hpp"
+#include "core/config.hpp"
 
 #include <cassert>
 #include <cstddef>
@@ -264,7 +264,7 @@ public:
 			return std::forward<F>(f)(
 				*static_cast<const Hash *>(repr_.heap.ptr));
 		}
-		std::unreachable();
+		REDIS_UNREACHABLE();
 	}
 
 private:
@@ -357,7 +357,7 @@ private:
 		case ObjectType::Hash:
 			return create<Hash>(*static_cast<const Hash *>(ptr));
 		}
-		std::unreachable();
+		REDIS_UNREACHABLE();
 	}
 
 	/// \p source's heap value, moved into storage from this allocator.
@@ -373,7 +373,7 @@ private:
 		case ObjectType::Hash:
 			return create<Hash>(std::move(*static_cast<Hash *>(ptr)));
 		}
-		std::unreachable();
+		REDIS_UNREACHABLE();
 	}
 
 	void destroy() noexcept {

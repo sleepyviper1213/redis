@@ -1,7 +1,7 @@
 // TickClock on macOS (see tick_clock.hpp): mach_absolute_time, which
 // steady_clock does not use. The other platforms build chrono/tick_clock.cpp.
 #include "core/chrono/tick_clock.hpp"
-
+#if REDIS_APPLE
 #include <mach/mach_time.h>
 
 namespace redis {
@@ -23,6 +23,8 @@ TickClock::time_point TickClock::now() noexcept REDIS_NONBLOCKING {
 	const auto ticks = static_cast<rep>(mach_absolute_time());
 	return time_point(duration(ticks * timebase.numer / timebase.denom));
 }
+
 REDIS_TRUSTED_NONBLOCKING_END
 
 } // namespace redis
+#endif

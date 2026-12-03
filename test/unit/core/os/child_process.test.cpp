@@ -1,6 +1,8 @@
 // fork_and_run() from a multithreaded process: what the child inherits, and
 // that it can allocate while other threads hold the allocator busy.
-#ifndef _WIN32
+#include "core/config.hpp"
+
+#if !REDIS_WINDOWS
 #include "core/os/child_process.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -72,12 +74,8 @@ TEST_CASE("a child allocates freely though other threads were allocating at "
 	// AddressSanitizer replaces the allocator with one that does not, and the
 	// child hangs (A-11), so the test says nothing about the allocator the
 	// server runs with there.
-#if defined(__SANITIZE_ADDRESS__)
+#if REDIS_ASAN
 	SKIP("AddressSanitizer's allocator has no fork handlers (A-11)");
-#elif defined(__has_feature)
-#if __has_feature(address_sanitizer)
-	SKIP("AddressSanitizer's allocator has no fork handlers (A-11)");
-#endif
 #endif
 	std::atomic<bool> stop{false};
 	std::vector<std::thread> busy;

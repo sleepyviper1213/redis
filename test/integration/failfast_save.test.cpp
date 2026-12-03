@@ -4,6 +4,7 @@
 // (scripts/test_server.sh sets REDIS_TEST_SERVER_BIN) and only on POSIX, which
 // has fork(). It needs no server of its own otherwise: it skips.
 
+#include "core/config.hpp"
 #include "test_client.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -17,7 +18,7 @@
 #include <string>
 #include <thread>
 
-#if !defined(_WIN32)
+#if !REDIS_WINDOWS
 #include <csignal>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -25,7 +26,7 @@
 using Catch::Matchers::ContainsSubstring;
 #endif
 
-#if !defined(_WIN32)
+#if !REDIS_WINDOWS
 namespace {
 
 namespace fs = std::filesystem;

@@ -1,3 +1,4 @@
+#include "core/config.hpp"
 #include "server/persistence/detail/snapshot.hpp"
 
 #include "../commands/commands.fixture.hpp"
@@ -194,7 +195,7 @@ SCENARIO("Saving through commands", "[persistence][commands]") {
 }
 
 SCENARIO("Saving in the background", "[persistence][commands][fork]") {
-#ifdef _WIN32
+#if REDIS_WINDOWS
 	SKIP("BGSAVE forks, and Windows cannot");
 #endif
 	GIVEN("a keyspace with data") {

@@ -1,5 +1,5 @@
 #pragma once
-#include "core/utils/attributes.hpp"
+#include "core/config.hpp"
 
 #include <algorithm>
 #include <string>

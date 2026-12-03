@@ -1,5 +1,6 @@
 // Commands that act on keys regardless of their type: DEL, EXISTS, KEYS,
 // TYPE, expiry (EXPIRE family, PERSIST, TTL, PTTL), FLUSHDB, DBSIZE.
+#include "core/config.hpp"
 #include "args.hpp"
 #include "command.hpp"
 #include "common/resp/value.hpp"
@@ -100,7 +101,7 @@ using ExpireOptionError = Failure<ExpireOptionKind>;
 	case ExpireOptionKind::GtLtConflict:
 		return "GT and LT options at the same time are not compatible";
 	}
-	std::unreachable();
+	REDIS_UNREACHABLE();
 }
 
 // Parses what follows the amount: NX, XX, GT and LT, in any case and any

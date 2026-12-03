@@ -4,7 +4,7 @@
 #include "common/resp/request.hpp"
 #include "common/store/database.hpp" // IWYU pragma: keep (db.size(), db.prefetch())
 #include "common/store/database_fwd.hpp"
-#include "core/utils/attributes.hpp"
+#include "core/config.hpp"
 #include "core/utils/realtime.hpp"
 #include "server/commands/command.hpp"
 #include "server/commands/handler.hpp"

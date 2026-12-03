@@ -1,12 +1,13 @@
 #pragma once
 
+#include "core/config.hpp"
 #include <atomic>
 #include <cassert>
 #include <thread>
 
 namespace redis {
 
-#ifdef NDEBUG
+#if !REDIS_DEBUG
 
 /// Compiles to nothing: see the debug version.
 class ThreadOwner {

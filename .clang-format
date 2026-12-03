@@ -27,7 +27,7 @@ AlwaysBreakAfterReturnType: None
 AlwaysBreakBeforeMultilineStrings: false
 AlwaysBreakTemplateDeclarations: Yes
 AttributeMacros:
-  ['__capability', '__output', '__unused']
+  ['__capability', '__output', '__unused', 'REDIS_ATTRIBUTE']
 BinPackArguments: false
 BinPackParameters: true
 BitFieldColonSpacing: Both

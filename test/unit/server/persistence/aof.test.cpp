@@ -1,3 +1,4 @@
+#include "core/config.hpp"
 #include "../commands/commands.fixture.hpp"
 #include "common/resp/value.hpp"
 #include "common/store/database.hpp"
@@ -378,7 +379,7 @@ SCENARIO("Turning the append-only file on keeps the snapshot", "[aof]") {
 }
 
 SCENARIO("Rewriting the log", "[aof][rewrite][fork]") {
-#ifdef _WIN32
+#if REDIS_WINDOWS
 	SKIP("BGREWRITEAOF forks, and Windows cannot");
 #else
 	constexpr int INCREMENTS = 100;
@@ -548,7 +549,7 @@ SCENARIO("One server at a time uses the directory", "[aof][security]") {
 	}
 }
 
-#ifndef _WIN32
+#if !REDIS_WINDOWS
 namespace {
 std::string contents_of(const fs::path &file) {
 	std::ifstream in(file, std::ios::binary);
@@ -560,7 +561,7 @@ std::string contents_of(const fs::path &file) {
 
 SCENARIO("The server's files are private, and links are not followed",
 		 "[aof][security]") {
-#ifdef _WIN32
+#if REDIS_WINDOWS
 	SKIP("file modes and symbolic links are not what they are on POSIX");
 #else
 	GIVEN("a file elsewhere that must survive") {

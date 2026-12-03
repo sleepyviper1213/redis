@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/config.hpp"
+
 #include <filesystem>
 
 // The crash report: what an operator reads after the server died.
@@ -24,7 +26,7 @@ namespace redis::diagnostics {
  * Call once, from main, after logging is set up. The forked BGSAVE child
  * inherits the handlers, which is fine: its crash gets a report too.
  */
-#ifdef _WIN32
+#if REDIS_WINDOWS
 inline void install_crash_handler(const std::filesystem::path & /*log_file*/) {}
 #else
 void install_crash_handler(const std::filesystem::path &log_file);

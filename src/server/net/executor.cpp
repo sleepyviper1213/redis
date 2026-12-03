@@ -1,3 +1,4 @@
+#include "core/config.hpp"
 #include "executor.hpp"
 
 #include <stdexec/execution.hpp>
@@ -13,7 +14,7 @@ namespace redis {
 Executor::Executor(bool is_threaded) {
 	if (!is_threaded) return;
 	pool_.emplace(1);
-#ifndef NDEBUG
+#if REDIS_DEBUG
 	// Learn the worker's id by asking it, so stop() can tell its own thread.
 	// NOLINTBEGIN(bugprone-unchecked-optional-access): pool_ was emplaced above
 	const std::optional<std::tuple<std::thread::id>> reported =

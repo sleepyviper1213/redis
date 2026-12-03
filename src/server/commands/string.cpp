@@ -1,4 +1,5 @@
 // String commands: SET, GET, INCR and friends, MSET/MGET, APPEND, STRLEN.
+#include "core/config.hpp"
 #include "command.hpp"
 #include "core/error/failed.hpp"
 #include "core/utils/parse_number.hpp"
@@ -129,7 +130,7 @@ Value set(CommandContext &ctx, Args args) {
 		case SetError::InvalidExpire:
 			return reply::error("ERR invalid expire time in 'set' command");
 		}
-		std::unreachable();
+		REDIS_UNREACHABLE();
 	}
 
 	const std::string_view key = args[1];

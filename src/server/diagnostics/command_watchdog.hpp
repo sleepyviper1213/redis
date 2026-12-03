@@ -3,7 +3,7 @@
 #include "core/chrono/tick_clock.hpp"
 #include "core/stdexec_ext/watchdog/heartbeat.hpp"
 #include "core/stdexec_ext/watchdog/policy.hpp"
-#include "core/utils/attributes.hpp"
+#include "core/config.hpp"
 #include "current_command.hpp"
 
 #include <exec/timed_thread_scheduler.hpp>

@@ -3,7 +3,7 @@
 #include "server/net/detail/sessions.hpp"
 #include "server/services.hpp"
 #include "support/loopback.hpp"
-#include "support/sanitizer.hpp"
+#include "core/config.hpp"
 #include "support/temp_file.hpp"
 
 #include <boost/asio/ip/tcp.hpp>
@@ -234,7 +234,7 @@ SCENARIO("A session closes clients whose requests are not answered in time",
 		}
 	}
 
-#ifndef _WIN32
+#if !REDIS_WINDOWS
 	// Windows loopback takes even 128 MiB in one write_some, unread, so a
 	// write never stalls there; the finite socket buffers of Linux and macOS
 	// do stall it.
@@ -278,7 +278,7 @@ SCENARIO("A session closes clients whose requests are not answered in time",
 	}
 }
 
-#ifndef _WIN32
+#if !REDIS_WINDOWS
 // As above: only where a write to a client that does not read stalls.
 SCENARIO("A session stalled on a client that does not read still stops",
 		 "[net][session][shutdown]") {

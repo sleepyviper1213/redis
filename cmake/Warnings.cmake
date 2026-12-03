@@ -37,6 +37,7 @@ set(REDIS_WARNINGS_MSVC
 set(REDIS_WARNINGS_COMMON
     -Wall
     -Wextra
+    -Wundef
     -Wconversion
     -Wshadow
     -Wcast-align

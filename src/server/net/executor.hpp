@@ -1,4 +1,6 @@
 #pragma once
+#include "core/config.hpp"
+
 #include <exec/asio/asio_thread_pool.hpp>
 #include <exec/variant_sender.hpp>
 #include <stdexec/execution.hpp>
@@ -87,7 +89,7 @@ public:
 private:
 	/// One thread: tasks run one at a time, in the order they were queued.
 	std::optional<exec::asio::asio_thread_pool> pool_;
-#ifndef NDEBUG
+#if REDIS_DEBUG
 	/// The worker's id, for the assert in stop(). Unset when not threaded.
 	std::thread::id pool_thread_;
 #endif

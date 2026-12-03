@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/stdexec_ext/every.hpp"
-#include "core/utils/attributes.hpp"
+#include "core/config.hpp"
 #include "policy.hpp"
 
 #include <stdexec/execution.hpp>

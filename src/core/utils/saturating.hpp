@@ -8,7 +8,7 @@
 //   ckd_add family, for callers that must report an overflow rather than clamp
 //   (INCR answers "increment or decrement would overflow", as Redis does).
 
-#include "core/utils/attributes.hpp"
+#include "core/config.hpp"
 
 #include <concepts>
 #include <limits>
@@ -16,7 +16,7 @@
 #include <utility>
 #include <version>
 
-#ifdef __cpp_lib_saturation_arithmetic
+#if REDIS_HAS_SATURATION_ARITHMETIC
 #include <numeric>
 #endif
 
@@ -58,7 +58,7 @@ mul_overflow(T a, T b, T *result) noexcept REDIS_NONBLOCKING {
 /// \p a + \p b, clamped to the range of \p T.
 template <SaturatingInteger T>
 [[nodiscard]] constexpr T add_sat(T a, T b) noexcept REDIS_NONBLOCKING {
-#ifdef __cpp_lib_saturation_arithmetic
+#if REDIS_HAS_SATURATION_ARITHMETIC
 	return std::add_sat(a, b);
 #else
 	T result{};
@@ -72,7 +72,7 @@ template <SaturatingInteger T>
 /// \p a - \p b, clamped to the range of \p T.
 template <SaturatingInteger T>
 [[nodiscard]] constexpr T sub_sat(T a, T b) noexcept REDIS_NONBLOCKING {
-#ifdef __cpp_lib_saturation_arithmetic
+#if REDIS_HAS_SATURATION_ARITHMETIC
 	return std::sub_sat(a, b);
 #else
 	T result{};
@@ -88,7 +88,7 @@ template <SaturatingInteger T>
 /// \p a * \p b, clamped to the range of \p T.
 template <SaturatingInteger T>
 [[nodiscard]] constexpr T mul_sat(T a, T b) noexcept REDIS_NONBLOCKING {
-#ifdef __cpp_lib_saturation_arithmetic
+#if REDIS_HAS_SATURATION_ARITHMETIC
 	return std::mul_sat(a, b);
 #else
 	T result{};
@@ -104,7 +104,7 @@ template <SaturatingInteger T>
 /// \p a / \p b, clamped to the range of \p T. \pre \p b is not 0.
 template <SaturatingInteger T>
 [[nodiscard]] constexpr T div_sat(T a, T b) noexcept REDIS_NONBLOCKING {
-#ifdef __cpp_lib_saturation_arithmetic
+#if REDIS_HAS_SATURATION_ARITHMETIC
 	return std::div_sat(a, b);
 #else
 	// The one quotient out of range: the most negative value divided by -1.
@@ -118,7 +118,7 @@ template <SaturatingInteger T>
 /// \p x converted to \p R, clamped to the range of \p R.
 template <SaturatingInteger R, SaturatingInteger T>
 [[nodiscard]] constexpr R saturate_cast(T x) noexcept REDIS_NONBLOCKING {
-#ifdef __cpp_lib_saturation_arithmetic
+#if REDIS_HAS_SATURATION_ARITHMETIC
 	return std::saturate_cast<R>(x);
 #else
 	if (std::cmp_less(x, std::numeric_limits<R>::min()))

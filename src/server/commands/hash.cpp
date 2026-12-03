@@ -1,5 +1,6 @@
 // Hash commands: HSET, HGET, HDEL, HGETALL, HLEN, HEXISTS, HMGET.
 #include "command.hpp"
+#include "core/config.hpp"
 #include "common/store/database.hpp" // IWYU pragma: keep
 #include "common/store/object.hpp"
 
@@ -76,8 +77,7 @@ Value hdel(CommandContext &ctx, Args args) {
 
 	int64_t removed = 0;
 	for (const std::string_view field : args.subspan(2))
-#if defined(__cpp_lib_associative_heterogeneous_erasure) &&                    \
-	__cpp_lib_associative_heterogeneous_erasure >= 202110L
+#if REDIS_HAS_HETEROGENEOUS_ERASE
 		removed += static_cast<int64_t>((*hash)->erase(field));
 #else
 		// Fallback find() + erase(it) idiom (works on LLVM libc++)

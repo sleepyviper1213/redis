@@ -1,4 +1,5 @@
 // List commands: LPUSH, RPUSH, LPOP, RPOP, LLEN, LRANGE, LINDEX.
+#include "core/config.hpp"
 #include "command.hpp"
 #include "core/utils/parse_number.hpp"
 #include "common/store/object.hpp"
@@ -97,8 +98,7 @@ Value llen(CommandContext &ctx, Args args) {
 }
 
 // Converts a Redis list index (negative counts from the tail) to an offset.
-REDIS_CONST_FN REDIS_HOT_FN int64_t normalize_index(int64_t index,
-													int64_t size) {
+REDIS_ATTRIBUTE(const, hot) int64_t normalize_index(int64_t index, int64_t size) {
 	return index < 0 ? index + size : index;
 }
 
