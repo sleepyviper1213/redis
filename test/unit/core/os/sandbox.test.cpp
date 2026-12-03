@@ -1,6 +1,7 @@
 // The sandbox (ADR-0014; TC-334, TC-335). Each scenario sandboxes a forked
 // child and looks at how it ends: the restrictions cannot be undone, and must
 // not reach the test runner.
+#include "core/os/fd.hpp"
 #include "core/os/sandbox.hpp"
 
 #include "core/config.hpp"
@@ -95,10 +96,9 @@ private:
 };
 
 bool can_create(const fs::path &file) {
-	const int fd = ::open(file.c_str(), O_CREAT | O_WRONLY | O_CLOEXEC, 0600);
-	if (fd < 0) return false;
-	::close(fd);
-	return true;
+	const auto fd = redis::os::Fd::adopt(
+		::open(file.c_str(), O_CREAT | O_WRONLY | O_CLOEXEC, 0600));
+	return fd.is_open();
 }
 
 /// Confines files to \p allowed, then creates a file there and one in

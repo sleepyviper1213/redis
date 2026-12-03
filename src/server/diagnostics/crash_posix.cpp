@@ -1,6 +1,7 @@
 #include "core/error/failure_note.hpp"
 #include "core/error/verify.hpp"
 #include "core/os/child_process.hpp"
+#include "core/os/fd.hpp"
 #include "core/os/sandbox.hpp"
 #include "core/size_units.hpp"
 #include "core/config.hpp"
@@ -47,9 +48,10 @@
 namespace redis::diagnostics {
 namespace {
 
-/// The log file, opened at install time: open(2) is safe in a handler, but a
+/// The log file, opened at install time (the owner; the handler only reads the
+/// number): open(2) is safe in a handler, but a
 /// path string is not something to rely on while the heap may be corrupt.
-int log_fd = -1;
+os::Fd log_fd;
 
 /// Set by the first fatal signal (DX-97): a second one on the same thread is
 /// a fault inside the report and skips straight to the default action; one on
@@ -195,7 +197,7 @@ binary_of(std::uintptr_t address) noexcept {
 #if REDIS_LINUX
 /// /proc/self/mem, opened at install (before the sandbox): a read of an
 /// unmapped address fails with EIO instead of faulting again.
-int memory_fd = -1;
+os::Fd memory_fd;
 /// The process that opened it: in a forked child the descriptor still reads
 /// the parent's memory, so it must not be used there.
 pid_t memory_fd_owner = -1;
@@ -205,8 +207,8 @@ REDIS_NO_SANITIZE_ADDRESS bool
 read_frame_record(std::uintptr_t address,
 				  detail::FrameRecord &record) noexcept {
 #if REDIS_LINUX
-	if (memory_fd < 0 || ::getpid() != memory_fd_owner) return false;
-	const auto n = ::pread(memory_fd,
+	if (!memory_fd.is_open() || ::getpid() != memory_fd_owner) return false;
+	const auto n = ::pread(memory_fd.native(),
 						   record.data(),
 						   sizeof(record),
 						   static_cast<off_t>(address));
@@ -277,18 +279,20 @@ strip_pointer_auth(std::uintptr_t address) noexcept {
 
 // ---- output ---------------------------------------------------------------
 
-REDIS_NO_SANITIZE_ADDRESS void write_fd(int fd,
+/// \p fd is a borrowed number (stderr, or an Fd's get()), never closed.
+REDIS_NO_SANITIZE_ADDRESS void write_fd(os::FdNumber fd,
 										std::string_view text) noexcept {
-	while (fd >= 0 && !text.empty()) {
-		const auto n = ::write(fd, text.data(), text.size());
+	while (os::is_valid(fd) && !text.empty()) {
+		const auto n =
+			::write(std::to_underlying(fd), text.data(), text.size());
 		if (n <= 0) return; // nothing more can be done about it
 		text.remove_prefix(static_cast<std::size_t>(n));
 	}
 }
 
 REDIS_NO_SANITIZE_ADDRESS void out(std::string_view text) noexcept {
-	write_fd(STDERR_FILENO, text);
-	write_fd(log_fd, text);
+	write_fd(os::FdNumber::standard_error, text);
+	write_fd(log_fd.get(), text);
 }
 
 /// \p value in \p base, without allocating.
@@ -492,7 +496,7 @@ REDIS_NO_SANITIZE_ADDRESS void on_fatal_signal(int sig, siginfo_t *info,
 	write_report(sig, info, context);
 	out("\n=== REDIS BUG REPORT END. Make sure to include from START "
 		"to END. ===\n\n");
-	if (log_fd >= 0) ::fsync(log_fd);
+	if (log_fd.is_open()) ::fsync(log_fd.native());
 	die_of(sig);
 }
 
@@ -543,7 +547,7 @@ void warm_up_report() {
 #endif
 	detail::FrameRecord record{};
 	(void)read_frame_record(reinterpret_cast<std::uintptr_t>(&record), record);
-	write_fd(log_fd, {});
+	write_fd(log_fd.get(), {});
 	(void)::getpid();
 }
 
@@ -583,9 +587,9 @@ void install_crash_handler(const std::filesystem::path &log_file) {
 	is_stalling_report = is_seam_set("REDIS_TEST_CRASH_REPORT_HANG");
 
 	if (!log_file.empty())
-		log_fd = ::open(log_file.c_str(),
-						O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC,
-						0644);
+		log_fd = os::Fd::adopt(::open(log_file.c_str(),
+									  O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC,
+									  0644));
 	// A BGSAVE child closes what it inherited; it must keep this one, or its
 	// crash report would go nowhere, or into whatever file reused the number
 	// (the snapshot it is writing).
@@ -593,7 +597,7 @@ void install_crash_handler(const std::filesystem::path &log_file) {
 
 #if REDIS_LINUX
 	// Before the sandbox, which would refuse it later (ADR-0014).
-	memory_fd       = ::open("/proc/self/mem", O_RDONLY | O_CLOEXEC);
+	memory_fd = os::Fd::adopt(::open("/proc/self/mem", O_RDONLY | O_CLOEXEC));
 	memory_fd_owner = ::getpid();
 #endif
 	collect_binaries();

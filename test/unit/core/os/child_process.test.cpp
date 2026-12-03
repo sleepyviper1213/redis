@@ -4,6 +4,7 @@
 
 #if !REDIS_WINDOWS
 #include "core/os/child_process.hpp"
+#include "core/os/fd.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -35,15 +36,15 @@ os::ChildResult reap_within(const os::Child &child, std::chrono::seconds limit) 
 	return {.is_successful = false, .error = "the child hung"};
 }
 
-bool is_open(int fd) { return ::fcntl(fd, F_GETFD) != -1; }
+bool is_open(const os::Fd &fd) { return ::fcntl(fd.native(), F_GETFD) != -1; }
 } // namespace
 
 TEST_CASE("a child keeps the descriptors it is told to, and no others",
 		  "[fork][os]") {
-	const int kept    = ::open("/dev/null", O_WRONLY | O_CLOEXEC);
-	const int dropped = ::open("/dev/null", O_WRONLY | O_CLOEXEC);
-	REQUIRE(kept >= 0);
-	REQUIRE(dropped >= 0);
+	const auto kept    = os::Fd::adopt(::open("/dev/null", O_WRONLY | O_CLOEXEC));
+	const auto dropped = os::Fd::adopt(::open("/dev/null", O_WRONLY | O_CLOEXEC));
+	REQUIRE(kept.is_open());
+	REQUIRE(dropped.is_open());
 	os::keep_open_in_children(kept);
 
 	auto child = os::fork_and_run([&]() -> std::expected<void, std::string> {
@@ -59,8 +60,6 @@ TEST_CASE("a child keeps the descriptors it is told to, and no others",
 	// The parent's copies are untouched.
 	CHECK(is_open(kept));
 	CHECK(is_open(dropped));
-	::close(kept);
-	::close(dropped);
 }
 
 TEST_CASE("a child allocates freely though other threads were allocating at "

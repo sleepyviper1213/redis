@@ -7,6 +7,7 @@
 
 #include "core/error/failed.hpp"
 #include "core/error/try.hpp"
+#include "core/os/fd.hpp"
 #include "sandbox.hpp"
 
 #include <linux/audit.h>
@@ -301,37 +302,19 @@ constexpr uint64_t READ_WRITE_RIGHTS =
 constexpr uint64_t READ_RIGHTS =
 	LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR;
 
-/// A descriptor closed when it goes out of scope.
-class Fd {
-public:
-	explicit Fd(int fd) noexcept : fd_(fd) {}
-
-	Fd(const Fd &)            = delete;
-	Fd &operator=(const Fd &) = delete;
-
-	~Fd() {
-		if (fd_ >= 0) ::close(fd_);
-	}
-
-	[[nodiscard]] int get() const noexcept { return fd_; }
-
-private:
-	int fd_;
-};
-
 /// Allow \p rights (within \p handled) beneath \p path in \p ruleset.
-std::expected<void, SandboxError> allow(int ruleset,
+std::expected<void, SandboxError> allow(const Fd &ruleset,
 										const std::filesystem::path &path,
 										uint64_t rights, uint64_t handled) {
-	const Fd target(::open(path.c_str(), O_PATH | O_CLOEXEC));
-	if (target.get() < 0) {
+	const Fd target = Fd::adopt(::open(path.c_str(), O_PATH | O_CLOEXEC));
+	if (!target.is_open()) {
 		if (errno == ENOENT) return {}; // nothing there to allow
 		REDIS_FAILED(SandboxError{.kind  = SandboxKind::CannotOpenPath,
 								  .cause = last_error(),
 								  .path  = path});
 	}
 	struct stat info{};
-	if (::fstat(target.get(), &info) != 0)
+	if (::fstat(target.native(), &info) != 0)
 		REDIS_FAILED(SandboxError{.kind  = SandboxKind::CannotOpenPath,
 								  .cause = last_error(),
 								  .path  = path});
@@ -339,9 +322,9 @@ std::expected<void, SandboxError> allow(int ruleset,
 
 	landlock_path_beneath_attr rule{};
 	rule.allowed_access = rights & handled;
-	rule.parent_fd      = target.get();
+	rule.parent_fd      = target.native();
 	if (::syscall(__NR_landlock_add_rule,
-				  ruleset,
+				  ruleset.native(),
 				  LANDLOCK_RULE_PATH_BENEATH,
 				  &rule,
 				  0) != 0)
@@ -373,22 +356,20 @@ confine_paths(const SandboxPaths &paths) {
 	const uint64_t handled = handled_rights(abi);
 	landlock_ruleset_attr attributes{};
 	attributes.handled_access_fs = handled;
-	const Fd ruleset(static_cast<int>(::syscall(__NR_landlock_create_ruleset,
-												&attributes,
-												sizeof attributes,
-												0)));
-	if (ruleset.get() < 0)
+	const Fd ruleset = Fd::adopt(static_cast<int>(::syscall(
+		__NR_landlock_create_ruleset, &attributes, sizeof attributes, 0)));
+	if (!ruleset.is_open())
 		REDIS_FAILED(
 			SandboxError{.kind = SandboxKind::Landlock, .cause = last_error()});
 
 	for (const auto &path : paths.read_write)
-		REDIS_TRY(allow(ruleset.get(), path, READ_WRITE_RIGHTS, handled));
+		REDIS_TRY(allow(ruleset, path, READ_WRITE_RIGHTS, handled));
 	for (const auto &path : paths.read_only)
-		REDIS_TRY(allow(ruleset.get(), path, READ_RIGHTS, handled));
+		REDIS_TRY(allow(ruleset, path, READ_RIGHTS, handled));
 
 	// Required to restrict oneself without CAP_SYS_ADMIN; never undone.
 	if (::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 ||
-		::syscall(__NR_landlock_restrict_self, ruleset.get(), 0) != 0)
+		::syscall(__NR_landlock_restrict_self, ruleset.native(), 0) != 0)
 		REDIS_FAILED(
 			SandboxError{.kind = SandboxKind::Landlock, .cause = last_error()});
 	return Confinement::Applied;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/os/fd.hpp"
+
 #include <fmt/format.h>
 
 #include <exception>
@@ -18,11 +20,6 @@ namespace redis::os {
 /// Process id of a child created by fork_and_run().
 using pid_type = int;
 
-namespace detail {
-/// Close \p fd, the report descriptor of a Child. Does nothing for -1.
-void close_fd(int fd) noexcept;
-} // namespace detail
-
 /**
  * \brief A child created by fork_and_run(), and the read end of the pipe on
  * which it reports why it failed.
@@ -34,35 +31,34 @@ void close_fd(int fd) noexcept;
 class Child {
 public:
 	Child() = default;
-	Child(pid_type pid, int report_fd) noexcept
+	Child(pid_type pid, Fd report_fd) noexcept
 		: pid_(pid),
-		  report_fd_(report_fd) {}
+		  report_fd_(std::move(report_fd)) {}
 
 	Child(const Child &)            = delete;
 	Child &operator=(const Child &) = delete;
 
 	Child(Child &&other) noexcept
 		: pid_(other.pid_),
-		  report_fd_(std::exchange(other.report_fd_, -1)) {}
+		  report_fd_(std::move(other.report_fd_)) {}
 
 	Child &operator=(Child &&other) noexcept {
 		if (this != &other) {
-			detail::close_fd(report_fd_);
 			pid_       = other.pid_;
-			report_fd_ = std::exchange(other.report_fd_, -1);
+			report_fd_ = std::move(other.report_fd_);
 		}
 		return *this;
 	}
 
-	~Child() { detail::close_fd(report_fd_); }
+	~Child() = default;
 
 	[[nodiscard]] pid_type pid() const noexcept { return pid_; }
 	/// In the parent the pipe's read end; in the child its write end.
-	[[nodiscard]] int report_fd() const noexcept { return report_fd_; }
+	[[nodiscard]] const Fd &report_fd() const noexcept { return report_fd_; }
 
 private:
 	pid_type pid_ = -1;
-	int report_fd_ = -1;
+	Fd report_fd_;
 };
 
 /// How a child ended.
@@ -118,7 +114,7 @@ void kill_child(pid_type child) noexcept;
  * Call before the first fork, from one thread (at startup). At most a few
  * descriptors; further ones are ignored. Does nothing on Windows.
  */
-void keep_open_in_children(int fd) noexcept;
+void keep_open_in_children(const Fd &fd) noexcept;
 
 /// The calling process' id.
 [[nodiscard]] pid_type current_pid() noexcept;
@@ -137,7 +133,7 @@ namespace detail {
 [[nodiscard]] std::expected<Child, std::error_code> fork_process();
 /// Send \p error (cut to fit the pipe) on \p report_fd, then end the process
 /// without running anything of the parent's.
-[[noreturn]] void exit_child(int report_fd, bool is_successful,
+[[noreturn]] void exit_child(const Fd &report_fd, bool is_successful,
 							 std::string_view error) noexcept;
 } // namespace detail
 

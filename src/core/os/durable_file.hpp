@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/os/fd.hpp"
+
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -47,17 +49,9 @@ public:
 	DurableFile(const DurableFile &)            = delete;
 	DurableFile &operator=(const DurableFile &) = delete;
 
-	DurableFile(DurableFile &&other) noexcept : fd_(std::exchange(other.fd_, -1)) {}
-
-	DurableFile &operator=(DurableFile &&other) noexcept {
-		if (this != &other) {
-			close();
-			fd_ = std::exchange(other.fd_, -1);
-		}
-		return *this;
-	}
-
-	~DurableFile() { close(); }
+	DurableFile(DurableFile &&) noexcept            = default;
+	DurableFile &operator=(DurableFile &&) noexcept = default;
+	~DurableFile()                                  = default;
 
 	/// Open \p path for appending (every write goes to the end), creating it if
 	/// it is not there.
@@ -72,7 +66,7 @@ public:
 	[[nodiscard]] static std::expected<DurableFile, std::error_code>
 	open_existing(const std::filesystem::path &path, Access access);
 
-	[[nodiscard]] bool is_open() const noexcept { return fd_ >= 0; }
+	[[nodiscard]] bool is_open() const noexcept { return fd_.is_open(); }
 
 	/// Close it now. Does nothing if it is not open.
 	void close() noexcept;
@@ -104,9 +98,9 @@ public:
 	[[nodiscard]] std::error_code try_lock();
 
 private:
-	explicit DurableFile(int fd) noexcept : fd_(fd) {}
+	explicit DurableFile(Fd fd) noexcept : fd_(std::move(fd)) {}
 
-	int fd_ = -1;
+	Fd fd_;
 };
 
 } // namespace redis::os

@@ -17,10 +17,12 @@
 #include <cstdlib>
 #include <dirent.h>
 #include <fcntl.h>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace redis::os {
@@ -37,21 +39,23 @@ constexpr size_t MAX_REPORT_SIZE = 1024;
 // What the child wrote before it ended. Called after waitpid() reported it
 // gone and the parent closed its copy of the write end, so nothing can still be
 // writing: this returns what is in the pipe, or nothing, without blocking.
-std::string read_report(int fd) {
+std::string read_report(const Fd &fd) {
 	std::string text(MAX_REPORT_SIZE, '\0');
-	ssize_t got = ::read(fd, text.data(), text.size());
+	ssize_t got = ::read(fd.native(), text.data(), text.size());
 	while (got == -1 && errno == EINTR)
-		got = ::read(fd, text.data(), text.size());
+		got = ::read(fd.native(), text.data(), text.size());
 	text.resize(got > 0 ? static_cast<size_t>(got) : 0);
 	return text;
 }
 
-// Descriptors a child keeps (keep_open_in_children). Written once at startup,
+// Descriptor numbers a child keeps (keep_open_in_children). Only numbers: the
+// owners are elsewhere (the crash handler's log file). Written once at startup,
 // before any fork, so the child reads a settled copy.
 constexpr size_t MAX_KEPT_FDS = 4;
-std::array<int, MAX_KEPT_FDS> kept_fds{-1, -1, -1, -1};
+std::array<FdNumber, MAX_KEPT_FDS> kept_fds{FdNumber::none, FdNumber::none,
+											FdNumber::none, FdNumber::none};
 
-bool is_kept_open(int fd) { return std::ranges::contains(kept_fds, fd); }
+bool is_kept_open(FdNumber fd) { return std::ranges::contains(kept_fds, fd); }
 
 // Close every descriptor but stdio, \p keep and the kept ones. The child needs
 // none of the rest of what it inherited, and holding the server's sockets is
@@ -61,92 +65,88 @@ bool is_kept_open(int fd) { return std::ranges::contains(kept_fds, fd); }
 // descriptors, and what is registered with an epoll set the two share, stay as
 // they are (asio's own close() would deregister the socket from that set, for
 // the parent too).
-void close_inherited_descriptors(int keep) {
+void close_inherited_descriptors(const Fd &keep) {
 	constexpr int FIRST_NON_STDIO_FD = 3;
-	constexpr long MAX_FALLBACK_FDS  = 65536;
+	constexpr int MAX_FALLBACK_FDS   = 65536;
 
-	std::vector<int> fds;
+	std::vector<FdNumber> fds;
+	const auto is_to_close = [&](FdNumber number) {
+		return std::to_underlying(number) >= FIRST_NON_STDIO_FD &&
+			   number != keep.get() && !is_kept_open(number);
+	};
 	if (DIR *dir = ::opendir("/dev/fd")) {
-		const int dir_fd = ::dirfd(dir);
+		const FdNumber dir_fd{::dirfd(dir)};
 		while (const dirent *entry = ::readdir(dir)) {
 			// "." and ".." are not numbers, and the whole name must be one; the
 			// directory's own descriptor is in its own listing.
 			const auto parsed = parse_integer(entry->d_name);
-			const int64_t fd  = parsed.value_or(-1);
-			if (parsed.has_value() &&
-				fd >= FIRST_NON_STDIO_FD && fd != keep && fd != dir_fd &&
-				!is_kept_open(static_cast<int>(fd)))
-				fds.push_back(static_cast<int>(fd));
+			if (!parsed || *parsed < FIRST_NON_STDIO_FD ||
+				*parsed > std::numeric_limits<int>::max())
+				continue;
+			const FdNumber number{static_cast<int>(*parsed)};
+			if (number != dir_fd && is_to_close(number)) fds.push_back(number);
 		}
 		::closedir(dir);
 	} else {
 		// No /dev/fd to list: try everything that could be open.
 		const long open_max = ::sysconf(_SC_OPEN_MAX);
-		const long limit = open_max > 0 ? std::min(open_max, MAX_FALLBACK_FDS)
-										: MAX_FALLBACK_FDS;
-		for (int fd = FIRST_NON_STDIO_FD; fd < limit; ++fd)
-			if (fd != keep && !is_kept_open(fd)) fds.push_back(fd);
+		const int limit     = open_max > 0
+								  ? static_cast<int>(std::min<long>(open_max, MAX_FALLBACK_FDS))
+								  : MAX_FALLBACK_FDS;
+		for (int n = FIRST_NON_STDIO_FD; n < limit; ++n)
+			if (is_to_close(FdNumber{n})) fds.push_back(FdNumber{n});
 	}
-	for (const int fd : fds) ::close(fd);
+	// Numbers listed by the system, not owned descriptors: closed by number.
+	for (const FdNumber fd : fds) ::close(std::to_underlying(fd));
 }
 
 // Flush fd's data to stable storage.
-int durable_sync(int fd) {
+int durable_sync(const Fd &fd) {
 #ifdef F_FULLFSYNC
 	// On macOS fsync() only hands the data to the drive, which may keep it in
 	// a volatile cache; F_FULLFSYNC asks the drive to flush that cache too.
 	// Some filesystems (e.g. network mounts) reject it, so fall back.
-	if (::fcntl(fd, F_FULLFSYNC) == 0) return 0;
+	if (::fcntl(fd.native(), F_FULLFSYNC) == 0) return 0;
 #endif
-	return ::fsync(fd);
+	return ::fsync(fd.native());
 }
 
 std::error_code fsync_path(const std::filesystem::path &path, int flags) {
-	const int fd = ::open(path.c_str(), flags);
-	if (fd == -1) return last_error();
-	std::error_code ec;
-	if (durable_sync(fd) == -1) ec = last_error();
-	::close(fd);
-	return ec;
+	const Fd fd = Fd::adopt(::open(path.c_str(), flags));
+	if (!fd.is_open()) return last_error();
+	if (durable_sync(fd) == -1) return last_error();
+	return {};
 }
 } // namespace
 
 namespace detail {
-void close_fd(int fd) noexcept {
-	if (fd >= 0) ::close(fd);
-}
-
 std::expected<Child, std::error_code> fork_process() {
 	std::array<int, 2> pipe_fds{-1, -1};
 	if (::pipe(pipe_fds.data()) == -1) REDIS_FAILED(last_error());
-	const auto [read_fd, write_fd] = pipe_fds;
+	Fd read_end  = Fd::adopt(pipe_fds[0]);
+	Fd write_end = Fd::adopt(pipe_fds[1]);
 	// The parent only polls it: reading must never block it.
-	(void)::fcntl(read_fd, F_SETFL, O_NONBLOCK);
+	(void)::fcntl(read_end.native(), F_SETFL, O_NONBLOCK);
 
 	const pid_t pid = ::fork();
-	if (pid == -1) {
-		const std::error_code ec = last_error();
-		::close(read_fd);
-		::close(write_fd);
-		REDIS_FAILED(ec);
-	}
+	if (pid == -1) REDIS_FAILED(last_error()); // both ends close on return
 	if (pid == 0) {
-		::close(read_fd); // the child only writes
-		close_inherited_descriptors(write_fd);
-		return Child(0, write_fd);
+		read_end.reset(); // the child only writes
+		close_inherited_descriptors(write_end);
+		return Child(0, std::move(write_end));
 	}
 	// The parent only reads. With its copy of the write end closed, end of
 	// file on the read end means the child is gone.
-	::close(write_fd);
-	return Child(pid, read_fd);
+	write_end.reset();
+	return Child(pid, std::move(read_end));
 }
 
-void exit_child(int report_fd, bool is_successful,
+void exit_child(const Fd &report_fd, bool is_successful,
 				std::string_view error) noexcept {
 	if (!is_successful && !error.empty()) {
 		// Best effort: if this fails there is nobody left to tell.
 		[[maybe_unused]] const ssize_t written =
-			::write(report_fd,
+			::write(report_fd.native(),
 					error.data(),
 					std::min(error.size(), MAX_REPORT_SIZE));
 	}
@@ -159,11 +159,11 @@ void exit_child(int report_fd, bool is_successful,
 
 pid_type current_pid() noexcept { return ::getpid(); }
 
-void keep_open_in_children(int fd) noexcept {
-	if (fd < 0 || is_kept_open(fd)) return;
-	if (const auto free_slot = std::ranges::find(kept_fds, -1);
+void keep_open_in_children(const Fd &fd) noexcept {
+	if (!fd.is_open() || is_kept_open(fd.get())) return;
+	if (const auto free_slot = std::ranges::find(kept_fds, FdNumber::none);
 		free_slot != kept_fds.end())
-		*free_slot = fd;
+		*free_slot = fd.get();
 }
 
 std::optional<ChildResult> reap(const Child &child, bool is_waiting) {
@@ -217,29 +217,29 @@ constexpr mode_t PRIVATE_FILE_MODE = S_IRUSR | S_IWUSR;
 // O_CLOEXEC: no program the server starts inherits the descriptor.
 // O_NOFOLLOW: a link at the last component fails (ELOOP) instead of being
 // followed.
-std::expected<int, std::error_code> open_fd(const std::filesystem::path &path,
-											int flags) {
+std::expected<Fd, std::error_code> open_fd(const std::filesystem::path &path,
+										  int flags) {
 	int fd = -1;
 	do {
 		fd = ::open(path.c_str(), flags | O_CLOEXEC, PRIVATE_FILE_MODE);
 	} while (fd == -1 && errno == EINTR);
 	if (fd == -1) REDIS_FAILED(last_error());
-	return fd;
+	return Fd::adopt(fd);
 }
 } // namespace
 
 std::expected<DurableFile, std::error_code>
 DurableFile::open_append(const std::filesystem::path &path) {
-	const auto fd = open_fd(path, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW);
+	auto fd = open_fd(path, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW);
 	if (!fd) REDIS_FAILED(fd.error());
-	return DurableFile(*fd);
+	return DurableFile(std::move(*fd));
 }
 
 std::expected<DurableFile, std::error_code>
 DurableFile::create_new(const std::filesystem::path &path) {
-	const auto fd = open_fd(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW);
+	auto fd = open_fd(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW);
 	if (!fd) REDIS_FAILED(fd.error());
-	return DurableFile(*fd);
+	return DurableFile(std::move(*fd));
 }
 
 std::expected<DurableFile, std::error_code>
@@ -247,19 +247,16 @@ DurableFile::open_existing(const std::filesystem::path &path, Access access) {
 	// Reading follows a link (a log kept on another disk is legitimate);
 	// anything that may cut the file does not.
 	const int flags = access == Access::read ? O_RDONLY : O_RDWR | O_NOFOLLOW;
-	const auto fd   = open_fd(path, flags);
+	auto fd         = open_fd(path, flags);
 	if (!fd) REDIS_FAILED(fd.error());
-	return DurableFile(*fd);
+	return DurableFile(std::move(*fd));
 }
 
-void DurableFile::close() noexcept {
-	if (fd_ >= 0) ::close(fd_);
-	fd_ = -1;
-}
+void DurableFile::close() noexcept { fd_.reset(); }
 
 std::error_code DurableFile::write_all(std::string_view data) {
 	while (!data.empty()) {
-		const ssize_t wrote = ::write(fd_, data.data(), data.size());
+		const ssize_t wrote = ::write(fd_.native(), data.data(), data.size());
 		if (wrote == -1) {
 			if (errno == EINTR) continue;
 			return last_error();
@@ -273,7 +270,7 @@ std::expected<std::string, std::error_code> DurableFile::read_all() const {
 	std::string content;
 	std::array<char, 64 * KiB> chunk{};
 	for (;;) {
-		const ssize_t got = ::read(fd_, chunk.data(), chunk.size());
+		const ssize_t got = ::read(fd_.native(), chunk.data(), chunk.size());
 		if (got == -1) {
 			if (errno == EINTR) continue;
 			REDIS_FAILED(last_error());
@@ -285,12 +282,12 @@ std::expected<std::string, std::error_code> DurableFile::read_all() const {
 
 std::expected<std::uintmax_t, std::error_code> DurableFile::size() const {
 	struct stat info{};
-	if (::fstat(fd_, &info) == -1) REDIS_FAILED(last_error());
+	if (::fstat(fd_.native(), &info) == -1) REDIS_FAILED(last_error());
 	return static_cast<std::uintmax_t>(info.st_size);
 }
 
 std::error_code DurableFile::truncate(std::uintmax_t size) {
-	if (::ftruncate(fd_, static_cast<off_t>(size)) == -1) return last_error();
+	if (::ftruncate(fd_.native(), static_cast<off_t>(size)) == -1) return last_error();
 	return {};
 }
 
@@ -302,7 +299,7 @@ std::error_code DurableFile::sync() {
 std::error_code DurableFile::try_lock() {
 	int locked = -1;
 	do {
-		locked = ::flock(fd_, LOCK_EX | LOCK_NB);
+		locked = ::flock(fd_.native(), LOCK_EX | LOCK_NB);
 	} while (locked == -1 && errno == EINTR);
 	// EWOULDBLOCK: someone else holds it.
 	return locked == -1 ? last_error() : std::error_code{};
