@@ -69,13 +69,12 @@ elseif(NOT REDIS_KEYSPACE_MAP STREQUAL "boost")
     message(FATAL_ERROR "REDIS_KEYSPACE_MAP must be boost, absl or std")
 endif()
 
-# Set table: std (default, node-based), absl (flat, SPOP walks), convert (flat
-# until the first SPOP, then node-based) dense (member vector plus index) or
-# segmented (dense with segmented storage). The std table stays the default until
-# the experiment in docs/features/data_types/flat_hash_set_experiment.md and
-# ADR-0015 have been read. The wrapper is the same for all three, so absl is
-# always linked.
-set(REDIS_SET_TABLE "std" CACHE STRING "Set table: std, absl, convert, dense or segmented")
+# Set table: segmented (default, ADR-0016: member segments plus an index table),
+# dense (the same on one vector), std (node-based), absl (flat, SPOP walks) or
+# convert (flat until the first SPOP, then node-based). The experiment is in
+# docs/features/data_types/flat_hash_set_experiment.md. The wrapper is the same
+# for all of them, so absl and unordered_dense are always linked.
+set(REDIS_SET_TABLE "segmented" CACHE STRING "Set table: std, absl, convert, dense or segmented")
 set_property(CACHE REDIS_SET_TABLE PROPERTY STRINGS std absl convert dense segmented)
 find_package(absl CONFIG REQUIRED)
 find_package(unordered_dense CONFIG REQUIRED)
@@ -85,11 +84,11 @@ if(REDIS_SET_TABLE STREQUAL "absl")
     target_compile_definitions(redis_server_lib PUBLIC REDIS_SET_TABLE_ABSL)
 elseif(REDIS_SET_TABLE STREQUAL "convert")
     target_compile_definitions(redis_server_lib PUBLIC REDIS_SET_TABLE_CONVERT)
-elseif(REDIS_SET_TABLE STREQUAL "segmented")
-    target_compile_definitions(redis_server_lib PUBLIC REDIS_SET_TABLE_SEGMENTED)
 elseif(REDIS_SET_TABLE STREQUAL "dense")
     target_compile_definitions(redis_server_lib PUBLIC REDIS_SET_TABLE_DENSE)
-elseif(NOT REDIS_SET_TABLE STREQUAL "std")
+elseif(REDIS_SET_TABLE STREQUAL "std")
+    target_compile_definitions(redis_server_lib PUBLIC REDIS_SET_TABLE_STD)
+elseif(NOT REDIS_SET_TABLE STREQUAL "segmented")
     message(FATAL_ERROR "REDIS_SET_TABLE must be std, absl, convert, dense or segmented")
 endif()
 

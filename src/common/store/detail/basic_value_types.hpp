@@ -18,17 +18,18 @@
 
 namespace redis::detail {
 
-/// Which table a set holds: REDIS_SET_TABLE=std|absl|convert|dense|segmented (default std).
+/// Which table a set holds: REDIS_SET_TABLE=std|absl|convert|dense|segmented
+/// (default segmented, ADR-0016).
 #if defined(REDIS_SET_TABLE_ABSL)
 inline constexpr SetTable SET_TABLE = SetTable::Flat;
-#elif defined(REDIS_SET_TABLE_SEGMENTED)
-inline constexpr SetTable SET_TABLE = SetTable::Segmented;
 #elif defined(REDIS_SET_TABLE_DENSE)
 inline constexpr SetTable SET_TABLE = SetTable::Dense;
 #elif defined(REDIS_SET_TABLE_CONVERT)
 inline constexpr SetTable SET_TABLE = SetTable::Convert;
-#else
+#elif defined(REDIS_SET_TABLE_STD)
 inline constexpr SetTable SET_TABLE = SetTable::Node;
+#else
+inline constexpr SetTable SET_TABLE = SetTable::Segmented;
 #endif
 
 /**
@@ -42,8 +43,7 @@ inline constexpr SetTable SET_TABLE = SetTable::Node;
 template <typename Allocator>
 struct BasicValueTypes {
 	template <typename T>
-	using rebound =
-		std::allocator_traits<Allocator>::template rebind_alloc<T>;
+	using rebound = std::allocator_traits<Allocator>::template rebind_alloc<T>;
 
 	using String =
 		std::basic_string<char, std::char_traits<char>, rebound<char>>;

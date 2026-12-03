@@ -1,6 +1,6 @@
-# ADR-0016: Sets use a dense member vector with an index table
+# ADR-0016: Sets use a dense member table with segmented storage
 
-- **Status:** Proposed (the default is not switched yet)
+- **Status:** Accepted (default `REDIS_SET_TABLE=segmented`, 2026-12-03)
 - **Date:** 2026-12-03
 - **Requirements:** FR-004, NFR-001
 - **Supersedes:** [ADR-0015](0015-set-table-converts-on-first-spop.md)
@@ -13,17 +13,22 @@ thread for 104 to 150 ms on a 360,000-member set.
 
 ## Decision
 
-`Set` uses `ankerl::unordered_dense::set<String>` (`REDIS_SET_TABLE=dense`): the members live in a vector, and the hash
-table holds only a distance, a hash fingerprint and an index. `SPOP` picks a random vector index and swap-removes: O(1),
-uniform, no conversion. Switching the default from `std` to `dense` is the proposal; this ADR is Accepted when the memory
-question below is settled.
+`Set` uses `ankerl::unordered_dense::segmented_set<String>` (`REDIS_SET_TABLE=segmented`, now the default): the members
+live in fixed-size segments, and the hash table holds only a distance, a hash fingerprint and an index. `SPOP` picks a
+random index and swap-removes: O(1), uniform, no conversion. Segments instead of one vector remove the unused capacity
+of a doubling vector (the memory row `dense` missed) and the whole-vector copy on growth.
 
-## Evidence (run 46842609366, [experiment](../flat_hash_set_experiment.md#option-d-measured-benchmark-run-46842609366-commit-b2f5d0b-2026-12-02))
+## Evidence
 
-- `SINTER`: 27 % faster than `absl` on clang, 8 to 14 % faster than the flat `convert` table on gcc, about 3.8 times `std` on clang.
-- `SPOP`: 1.0 times `std`, round 1 max latency 0.09 ms (no stall).
-- Churn (`SADD` with `SPOP`): 1.0 times `std`, max latency 3.5 ms.
-- Memory: RSS 27.3 MiB (`absl` 30.0, `std` 33.5); `used_memory` 26.0 MiB (`absl` 23.8, `std` 27.1).
+Runs 46842609366, 47027215963 and 47033502284 ([experiment](../flat_hash_set_experiment.md)). `segmented` against `absl`
+and `std`, per run 47033502284:
+
+- `SINTER`: 5 to 8 % above `absl` on clang, 25 to 29 % above the flat `convert` on gcc, about 2.6 times `std` on clang;
+  within 5 % of `dense` (4 to 5 % slower on clang, 7 % faster on gcc).
+- `SPOP`: round 1 max latency 0.17 and 0.11 ms (no stall).
+- Churn (`SADD` with `SPOP`): matches `std`, max latency 2.8 ms.
+- Memory: RSS 25.1 MiB (`absl` 30.0, `std` 33.5) and `used_memory` 21.7 MiB (`absl` 23.8, `std` 27.1), 16 % and 9 %
+  below `absl`.
 
 ## Consequences
 
@@ -31,8 +36,8 @@ question below is settled.
 - `SPOP` copies the member out before erasing it (erasing hashes the key), one string copy per pop.
 - The vector and the bucket array grow by doubling: an amortised pause on a growing set (churn showed none above 3.5 ms).
 - `ankerl` iterates the vector, so `SMEMBERS`, `SINTER` and the snapshot walk memory in order.
-- `REDIS_SET_TABLE` keeps `std`, `absl`, `convert` and `dense` until the default is switched, then `absl` and `convert`
-  are removed (they have no case `dense` does not cover).
+- `REDIS_SET_TABLE` keeps `std`, `absl`, `convert` and `dense` as opt-in builds for comparison. `convert` and `dense` have
+  no case `segmented` does not cover and can be removed in a follow-up.
 
 ## Alternatives measured
 
@@ -44,8 +49,15 @@ question below is settled.
 Run 47027215963 repeated the `dense` figures: `SINTER` 20 to 27 % above `absl` on both compilers, `SPOP` with no stall,
 churn max under 4.2 ms, memory 27.3 / 26.0 MiB.
 
-## Open before Accepted
+## Done before Accepted
 
-1. ~~`used_memory` above `absl`~~ explained: the member vector doubles, leaving 2.18 MiB unused per 190,000-member set (4.36 MiB of the 26.0 MiB), counted as allocated but mostly untouched; reproduced to 0.1 MiB with a counting allocator ([experiment](../flat_hash_set_experiment.md#why-dense-shows-more-used_memory-than-absl-memory-check-2026-12-03)). `segmented_set` should remove it; to be measured.
-2. ~~Repeat the run~~ done (run 47027215963, same result). The `spop` scenario is too short (about 0.3 s) to rank the O(1) tables; lengthen it before using its rates.
-3. Run the unit tests, the differential run and the append-only-file and snapshot tests with the default switched.
+1. `used_memory` above `absl`: the doubling vector's unused capacity (2.18 MiB per 190,000-member set), reproduced to
+   0.1 MiB with a counting allocator; `segmented` removes it (21.7 MiB measured).
+2. The run was repeated twice (46842609366, 47027215963 for `dense`; 47033502284 for `segmented`).
+3. The unit tests (set, snapshot and append-only-file scenarios included) pass with the new default; the differential
+   run is a Linux job and runs in CI.
+
+## Still open
+
+The `spop` benchmark scenario lasts about 0.3 s, too short to rank the O(1) tables by rate; lengthen it before
+quoting its rates.

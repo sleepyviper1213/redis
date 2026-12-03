@@ -378,3 +378,35 @@ Local check before the CI run (same counting program, `segmented_set`): the two 
 (`dense` 26.01, `absl` 23.76), and `begin() + n` is random access, so `SPOP` is unchanged. Built as
 `REDIS_SET_TABLE=segmented` and benchmarked next to `dense`; the criteria are those of option D, and `segmented` must
 not lose more than 10 % of `dense`'s `SINTER` (segment indexing costs a shift and a mask per access).
+
+### `segmented` measured (Benchmark run 47033502284, commit `c395233`, 2026-12-03)
+
+Rates are requests per second, rounds 1 and 2.
+
+| `SINTER` | clang | gcc |
+|---|---|---|
+| `std` | 57.2 / 58.1 | 25.5 / 25.3 |
+| `absl` | 141.7 / 139.4 | 16.1 / 15.9 (unreliable) |
+| `convert` | 139.1 / 138.5 | 68.4 / 73.4 |
+| `dense` | 156.8 / 157.2 | 82.6 / 85.6 |
+| `segmented` | 149.2 / 151.2 | 88.3 / 91.9 |
+| Redis | 54.9 / 55.2 | 40.7 / 39.8 |
+
+`SPOP` round 1 max latency, clang / gcc: `std` 0.18 / 1.4 ms, `dense` 0.07 / 0.24, `segmented` 0.17 / 0.11, `convert` 77 /
+132, `absl` 1.8 / 3.0 (rate 1.0k to 1.4k). The rates of the O(1) tables swing too much to rank (the scenario lasts about
+0.3 s). Churn: `segmented` matches `std` and `dense` (about 55k to 65k on clang, 19.4k on gcc), max 2.8 ms; `convert`
+stalled 22.8 and 21.6 ms; `absl` 2.5k to 4.3k.
+
+Memory added by the two `SINTER` sets (RSS / `used_memory`, MiB): `std` 33.5 / 27.1, `absl` and `convert` 30.0 / 23.8,
+`dense` 27.3 / 26.0, **`segmented` 25.1 / 21.7** (the local counting program predicted 21.67), Redis 21.0 / 19.5.
+
+| Criterion | `segmented` |
+|---|---|
+| `sinter` within 10 % of `absl` | Met: 5 to 8 % above on clang; 25 to 29 % above `convert` on gcc (gcc `absl` row unreliable, as in earlier runs) |
+| `spop` within 2 times of `std`, round 1 max under 5 ms | Met: 0.17 and 0.11 ms |
+| `churn` not below `std`, max under 50 ms | Met: 2.8 ms |
+| Memory not above `absl` | **Met on both measures:** RSS 16 % below, `used_memory` 9 % below |
+| `sinter` within 10 % of `dense` | Met: 4 to 5 % slower on clang, 7 % faster on gcc |
+
+`segmented` is the first table to meet every criterion. Decision in [ADR-0016](adr/0016-sets-use-dense-table.md): the
+default becomes `segmented`.
