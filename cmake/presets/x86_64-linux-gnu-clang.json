@@ -9,7 +9,7 @@
         {
             "name": "x86_64-linux-gnu-clang",
             "displayName": "Linux Clang",
-            "description": "One Ninja Multi-Config tree: Debug, Release, RelWithDebInfo, ThreadSanitizer, UndefinedSanitizer and RealtimeSanitizer. Only the sanitizer configurations are instrumented.",
+            "description": "One Ninja Multi-Config tree: Release, ThreadSanitizer, UndefinedSanitizer and RealtimeSanitizer. Only the sanitizer configurations are instrumented. Debug and RelWithDebInfo exist here uninstrumented, for profiling; the development builds are in the -asan tree.",
             "inherits": [
                 "dev-options",
                 "x86_64-linux-gnu-clang-toolchain"
@@ -20,15 +20,16 @@
         },
         {
             "name": "x86_64-linux-gnu-clang-asan",
-            "displayName": "Linux Clang / AddressSanitizer",
-            "description": "A tree of its own: the dependencies are built with AddressSanitizer too (see asan-deps-*), which a shared tree cannot do for one configuration only. Build only the AddressSanitizer configuration here.",
+            "displayName": "Linux Clang / development (ASan+UBSan)",
+            "description": "The development tree: Debug and RelWithDebInfo build with ASan and UBSan (REDIS_SANITIZER=AUTO), and the dependencies are built with AddressSanitizer too (see asan-deps-*), which a shared tree cannot do for one configuration only. Release and the other sanitizers live in the plain tree, whose dependencies are not instrumented.",
             "inherits": [
                 "asan-deps-clang",
                 "dev-options",
                 "x86_64-linux-gnu-clang-toolchain"
             ],
             "cacheVariables": {
-                "REDIS_SANITIZER": "Address"
+                "REDIS_SANITIZER": "AUTO",
+                "CMAKE_CONFIGURATION_TYPES": "Debug;RelWithDebInfo"
             }
         },
         {
@@ -66,7 +67,7 @@
     "buildPresets": [
         {
             "name": "x86_64-linux-gnu-clang-debug",
-            "configurePreset": "x86_64-linux-gnu-clang",
+            "configurePreset": "x86_64-linux-gnu-clang-asan",
             "configuration": "Debug"
         },
         {
@@ -76,7 +77,7 @@
         },
         {
             "name": "x86_64-linux-gnu-clang-relwithdebinfo",
-            "configurePreset": "x86_64-linux-gnu-clang",
+            "configurePreset": "x86_64-linux-gnu-clang-asan",
             "configuration": "RelWithDebInfo"
         },
         {
@@ -88,11 +89,6 @@
             "name": "x86_64-linux-gnu-clang-analysis",
             "configurePreset": "x86_64-linux-gnu-clang-analysis",
             "configuration": "Debug"
-        },
-        {
-            "name": "x86_64-linux-gnu-clang-asan",
-            "configurePreset": "x86_64-linux-gnu-clang-asan",
-            "configuration": "AddressSanitizer"
         },
         {
             "name": "x86_64-linux-gnu-clang-fuzz",
@@ -125,8 +121,8 @@
     "testPresets": [
         {
             "name": "x86_64-linux-gnu-clang-debug",
-            "inherits": "test-base",
-            "configurePreset": "x86_64-linux-gnu-clang",
+            "inherits": "asan-test-base",
+            "configurePreset": "x86_64-linux-gnu-clang-asan",
             "configuration": "Debug"
         },
         {
@@ -136,16 +132,16 @@
             "configuration": "Release"
         },
         {
+            "name": "x86_64-linux-gnu-clang-relwithdebinfo",
+            "inherits": "asan-test-base",
+            "configurePreset": "x86_64-linux-gnu-clang-asan",
+            "configuration": "RelWithDebInfo"
+        },
+        {
             "name": "x86_64-linux-gnu-clang-coverage",
             "inherits": "test-base",
             "configurePreset": "x86_64-linux-gnu-clang-coverage",
             "configuration": "Debug"
-        },
-        {
-            "name": "x86_64-linux-gnu-clang-asan",
-            "inherits": "asan-test-base",
-            "configurePreset": "x86_64-linux-gnu-clang-asan",
-            "configuration": "AddressSanitizer"
         },
         {
             "name": "x86_64-linux-gnu-clang-fuzz",
@@ -184,7 +180,7 @@
             "steps": [
                 {
                     "type": "configure",
-                    "name": "x86_64-linux-gnu-clang"
+                    "name": "x86_64-linux-gnu-clang-asan"
                 },
                 {
                     "type": "build",
@@ -210,6 +206,23 @@
                 {
                     "type": "test",
                     "name": "x86_64-linux-gnu-clang-release"
+                }
+            ]
+        },
+        {
+            "name": "x86_64-linux-gnu-clang-relwithdebinfo",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "x86_64-linux-gnu-clang-asan"
+                },
+                {
+                    "type": "build",
+                    "name": "x86_64-linux-gnu-clang-relwithdebinfo"
+                },
+                {
+                    "type": "test",
+                    "name": "x86_64-linux-gnu-clang-relwithdebinfo"
                 }
             ]
         },
@@ -240,23 +253,6 @@
                 {
                     "type": "build",
                     "name": "x86_64-linux-gnu-clang-analysis"
-                }
-            ]
-        },
-        {
-            "name": "x86_64-linux-gnu-clang-asan",
-            "steps": [
-                {
-                    "type": "configure",
-                    "name": "x86_64-linux-gnu-clang-asan"
-                },
-                {
-                    "type": "build",
-                    "name": "x86_64-linux-gnu-clang-asan"
-                },
-                {
-                    "type": "test",
-                    "name": "x86_64-linux-gnu-clang-asan"
                 }
             ]
         },

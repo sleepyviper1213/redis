@@ -48,18 +48,16 @@ jobs:
       matrix:
         include:
           # Every sanitizer, on both compilers; coverage is left out.
-          - { preset: x86_64-linux-gnu-gcc-debug, configure: x86_64-linux-gnu-gcc, config: Debug, image: "gcc:16.2",        cc: gcc,   cxx: g++ }
-          - { preset: x86_64-linux-gnu-gcc-release, configure: x86_64-linux-gnu-gcc, config: Release, image: "gcc:16.2",        cc: gcc,   cxx: g++ }
-          - { preset: x86_64-linux-gnu-clang-debug, configure: x86_64-linux-gnu-clang, config: Debug, image: "silkeh/clang:22", cc: clang, cxx: clang++ }
-          - { preset: x86_64-linux-gnu-gcc-asan, configure: x86_64-linux-gnu-gcc-asan, config: AddressSanitizer, image: "gcc:16.2",        cc: gcc,   cxx: g++ }
-          - { preset: x86_64-linux-gnu-gcc-ubsan, configure: x86_64-linux-gnu-gcc, config: UndefinedSanitizer, image: "gcc:16.2",        cc: gcc,   cxx: g++ }
-          - { preset: x86_64-linux-gnu-gcc-tsan, configure: x86_64-linux-gnu-gcc, config: ThreadSanitizer, image: "gcc:16.2",        cc: gcc,   cxx: g++, options: --privileged }
-          - { preset: x86_64-linux-gnu-clang-asan, configure: x86_64-linux-gnu-clang-asan, config: AddressSanitizer, image: "silkeh/clang:22", cc: clang, cxx: clang++ }
-          - { preset: x86_64-linux-gnu-clang-ubsan, configure: x86_64-linux-gnu-clang, config: UndefinedSanitizer, image: "silkeh/clang:22", cc: clang, cxx: clang++ }
-          - { preset: x86_64-linux-gnu-clang-tsan, configure: x86_64-linux-gnu-clang, config: ThreadSanitizer, image: "silkeh/clang:22", cc: clang, cxx: clang++, options: --privileged }
+          - { preset: x86_64-linux-gnu-gcc-relwithdebinfo, configure: x86_64-linux-gnu-gcc-asan, image: "gcc:16.2",        cc: gcc,   cxx: g++ }
+          - { preset: x86_64-linux-gnu-gcc-release, configure: x86_64-linux-gnu-gcc, image: "gcc:16.2",        cc: gcc,   cxx: g++ }
+          - { preset: x86_64-linux-gnu-clang-relwithdebinfo, configure: x86_64-linux-gnu-clang-asan, image: "silkeh/clang:22", cc: clang, cxx: clang++ }
+          - { preset: x86_64-linux-gnu-gcc-ubsan, configure: x86_64-linux-gnu-gcc, image: "gcc:16.2",        cc: gcc,   cxx: g++ }
+          - { preset: x86_64-linux-gnu-gcc-tsan, configure: x86_64-linux-gnu-gcc, image: "gcc:16.2",        cc: gcc,   cxx: g++, options: --privileged }
+          - { preset: x86_64-linux-gnu-clang-ubsan, configure: x86_64-linux-gnu-clang, image: "silkeh/clang:22", cc: clang, cxx: clang++ }
+          - { preset: x86_64-linux-gnu-clang-tsan, configure: x86_64-linux-gnu-clang, image: "silkeh/clang:22", cc: clang, cxx: clang++, options: --privileged }
           # RealtimeSanitizer aborts when a [[clang::nonblocking]] region (the
           # request parser) allocates, frees or blocks. Clang only.
-          - { preset: x86_64-linux-gnu-clang-rtsan, configure: x86_64-linux-gnu-clang, config: RealtimeSanitizer, image: "silkeh/clang:22", cc: clang, cxx: clang++ }
+          - { preset: x86_64-linux-gnu-clang-rtsan, configure: x86_64-linux-gnu-clang, image: "silkeh/clang:22", cc: clang, cxx: clang++ }
     env:
       # vcpkg builds the dependencies with the same compiler as the project.
       CC: ${{ matrix.cc }}
@@ -79,7 +77,7 @@ jobs:
       - name: Allow ThreadSanitizer's memory layout
         # The default mmap ASLR entropy collides with TSan's shadow memory and
         # every instrumented binary aborts at startup.
-        if: matrix.config == 'ThreadSanitizer'
+        if: endsWith(matrix.preset, '-tsan')
         run: sysctl vm.mmap_rnd_bits=28
       - name: Install the latest CMake
         # The pinned vcpkg's scripts need a newer CMake than Debian has, and
@@ -126,29 +124,29 @@ jobs:
       # every reply was right. The suppressions are the unit tests' (see
       # cmake/presets/testing.json).
       - name: Sanitizer options for the server
-        if: matrix.config == 'ThreadSanitizer'
+        if: endsWith(matrix.preset, '-tsan')
         run: echo "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=$GITHUB_WORKSPACE/test/tsan.supp" >> "$GITHUB_ENV"
       - name: Integration test
-        run: scripts/test_server.sh ${{ matrix.configure }} ${{ matrix.config }}
+        run: scripts/test_server.sh ${{ matrix.preset }}
       - name: Integration test, 4 I/O threads
         env:
           SERVER_ARGS: --io-threads 4
-        run: scripts/test_server.sh ${{ matrix.configure }} ${{ matrix.config }} 6382
+        run: scripts/test_server.sh ${{ matrix.preset }} 6382
       # Key expiry across a restart: two servers over one snapshot, and the
       # trace log of the sweep.
       - name: Key expiry restart test
-        run: scripts/test_expiry_server.sh ${{ matrix.configure }} ${{ matrix.config }} 6385
+        run: scripts/test_expiry_server.sh ${{ matrix.preset }} 6385
       # Every reply checked against a model, then the same-key
       # linearizability race. Smaller under TSan, which is ~10x slower.
       - name: Stress test
         env:
-          STRESS_ARGS: ${{ matrix.config == 'ThreadSanitizer' && '--clients 8 --ops 4000 --race-rounds 500' || '--clients 16 --ops 20000' }}
-        run: scripts/stress_server.sh ${{ matrix.configure }} ${{ matrix.config }} 6383
+          STRESS_ARGS: ${{ endsWith(matrix.preset, '-tsan') && '--clients 8 --ops 4000 --race-rounds 500' || '--clients 16 --ops 20000' }}
+        run: scripts/stress_server.sh ${{ matrix.preset }} 6383
       - name: Stress test, 4 I/O threads
         env:
           SERVER_ARGS: --io-threads 4
-          STRESS_ARGS: ${{ matrix.config == 'ThreadSanitizer' && '--clients 8 --ops 4000 --race-rounds 500' || '--clients 16 --ops 20000' }}
-        run: scripts/stress_server.sh ${{ matrix.configure }} ${{ matrix.config }} 6384
+          STRESS_ARGS: ${{ endsWith(matrix.preset, '-tsan') && '--clients 8 --ops 4000 --race-rounds 500' || '--clients 16 --ops 20000' }}
+        run: scripts/stress_server.sh ${{ matrix.preset }} 6384
       # Real Redis (Debian's, as in bench.yml) as the specification: the same
       # command stream to both, every reply byte compared. Once is enough, on
       # the Release build. Any divergence fails the job.
@@ -161,14 +159,14 @@ jobs:
         if: matrix.preset == 'x86_64-linux-gnu-gcc-release'
         env:
           DIFF_ARGS: --keep-going --max-report 0 --ops 200000
-        run: bash scripts/diff_server.sh ${{ matrix.configure }} ${{ matrix.config }}
+        run: bash scripts/diff_server.sh ${{ matrix.preset }}
       # The expiry commands (deadlines far ahead, past or invalid; TTL by sign).
       # Gating since run 59, the first with no divergence (issue #43).
       - name: Differential test against Redis, expiry commands
         if: matrix.preset == 'x86_64-linux-gnu-gcc-release'
         env:
           DIFF_ARGS: --expiry --keep-going --max-report 0 --ops 100000
-        run: bash scripts/diff_server.sh ${{ matrix.configure }} ${{ matrix.config }} 6387 6388
+        run: bash scripts/diff_server.sh ${{ matrix.preset }} 6387 6388
 
   # libFuzzer (DX-86): the parsers of client input (#51), the glob matcher,
   # number parsing and AOF replay. The corpus replay, then a fixed budget per
@@ -244,14 +242,14 @@ jobs:
       fail-fast: false
       matrix:
         # Every workflow preset of aarch64-apple-darwin-llvm. configure is the tree the
-        # preset builds in; the sanitizers and Release share one.
+        # preset builds in (it keys the vcpkg cache); the scripts derive tree and
+        # configuration from the workflow preset name.
         include:
-          - { preset: aarch64-apple-darwin-llvm-debug,    configure: aarch64-apple-darwin-llvm,          config: Debug }
-          - { preset: aarch64-apple-darwin-llvm-release,  configure: aarch64-apple-darwin-llvm,          config: Release }
-          - { preset: aarch64-apple-darwin-llvm-asan,     configure: aarch64-apple-darwin-llvm-asan,          config: AddressSanitizer }
-          - { preset: aarch64-apple-darwin-llvm-tsan,     configure: aarch64-apple-darwin-llvm,          config: ThreadSanitizer }
-          - { preset: aarch64-apple-darwin-llvm-ubsan,    configure: aarch64-apple-darwin-llvm,          config: UndefinedSanitizer }
-          - { preset: aarch64-apple-darwin-llvm-rtsan,    configure: aarch64-apple-darwin-llvm,          config: RealtimeSanitizer }
+          - { preset: aarch64-apple-darwin-llvm-relwithdebinfo, configure: aarch64-apple-darwin-llvm-asan }
+          - { preset: aarch64-apple-darwin-llvm-release,  configure: aarch64-apple-darwin-llvm }
+          - { preset: aarch64-apple-darwin-llvm-tsan,     configure: aarch64-apple-darwin-llvm }
+          - { preset: aarch64-apple-darwin-llvm-ubsan,    configure: aarch64-apple-darwin-llvm }
+          - { preset: aarch64-apple-darwin-llvm-rtsan,    configure: aarch64-apple-darwin-llvm }
     env:
       # TSan's shadow memory leaves the nano allocator no room; it warns at
       # every start otherwise.
@@ -289,11 +287,11 @@ jobs:
         if: always()
         run: ccache --show-stats
       - name: Sanitizer options for the server
-        if: matrix.config == 'ThreadSanitizer'
+        if: endsWith(matrix.preset, '-tsan')
         run: echo "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=$GITHUB_WORKSPACE/test/tsan.supp" >> "$GITHUB_ENV"
       - name: Integration test
         if: ${{ !matrix.analysis }}
-        run: scripts/test_server.sh ${{ matrix.configure }} ${{ matrix.config }}
+        run: scripts/test_server.sh ${{ matrix.preset }}
 
   analysis:
     name: Static analysis (clang-tidy, cppcheck)

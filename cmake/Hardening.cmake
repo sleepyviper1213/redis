@@ -106,6 +106,18 @@ foreach(_cfg IN LISTS REDIS_SANITIZER_CONFIGS)
     endif()
 endforeach()
 
+# Debug and RelWithDebInfo carry ASan and UBSan by default (Sanitizers.cmake):
+# fortify and the UBSan trap treat them like the sanitizer configurations.
+if(REDIS_SANITIZE_AUTO_ACTIVE)
+    foreach(_cfg Debug RelWithDebInfo)
+        if(_rd_san_cfg_genex STREQUAL "")
+            set(_rd_san_cfg_genex "$<CONFIG:${_cfg}>")
+        else()
+            set(_rd_san_cfg_genex "$<OR:${_rd_san_cfg_genex},$<CONFIG:${_cfg}>>")
+        endif()
+    endforeach()
+endif()
+
 # ---------------------------------------------------------------------------
 # Stdlib detection (compiler ID is not the stdlib)
 # ---------------------------------------------------------------------------
@@ -313,11 +325,15 @@ set_property(GLOBAL PROPERTY REDIS_HARDENING_ENABLED ${_enable_hardening})
 # Public helper
 # ---------------------------------------------------------------------------
 
-# Release is the configuration that is benchmarked, so it is not hardened:
-# every option below applies to the other configurations only (Debug,
-# RelWithDebInfo and the sanitizer ones). A generator expression, because the
-# configuration is not known when CMake runs under a multi-config generator.
-function(_redis_except_in_release out_var)
+# Release is hardened only with REDIS_HARDENING_RELEASE: fortify, library
+# assertions, stack protector and trap-mode UBSan cost 40-50 % of GCC's pipelined
+# and random-key throughput, and Release is the benchmarked build. Every other
+# configuration is hardened. Kept as a function so the call sites stay one line.
+function(_redis_harden_all out_var)
+    if(REDIS_HARDENING_RELEASE)
+        set(${out_var} "${ARGN}" PARENT_SCOPE)
+        return()
+    endif()
     set(_wrapped "")
     foreach(_item IN LISTS ARGN)
         list(APPEND _wrapped "$<$<NOT:$<CONFIG:Release>>:${_item}>")
@@ -349,19 +365,19 @@ function(enable_hardening target)
     endif()
 
     if(REDIS_HARDENING_COMPILE_OPTIONS)
-        _redis_except_in_release(_options ${REDIS_HARDENING_COMPILE_OPTIONS})
+        _redis_harden_all(_options ${REDIS_HARDENING_COMPILE_OPTIONS})
         target_compile_options(${target} ${_priv} ${_options})
     endif()
 
     if(REDIS_HARDENING_PUBLIC_COMPILE_OPTIONS)
-        _redis_except_in_release(_options
+        _redis_harden_all(_options
                                  ${REDIS_HARDENING_PUBLIC_COMPILE_OPTIONS})
         target_compile_options(${target} ${_pub} ${_options})
     endif()
 
     if(REDIS_HARDENING_C_COMPILE_OPTIONS)
         foreach(_flag IN LISTS REDIS_HARDENING_C_COMPILE_OPTIONS)
-            _redis_except_in_release(_options
+            _redis_harden_all(_options
                                      "$<$<COMPILE_LANGUAGE:C>:${_flag}>")
             target_compile_options(${target} ${_priv} ${_options})
         endforeach()
@@ -369,12 +385,12 @@ function(enable_hardening target)
 
     # PUBLIC: header-inline checks must agree across TUs (ODR).
     if(REDIS_HARDENING_DEFINITIONS)
-        _redis_except_in_release(_options ${REDIS_HARDENING_DEFINITIONS})
+        _redis_harden_all(_options ${REDIS_HARDENING_DEFINITIONS})
         target_compile_definitions(${target} ${_pub} ${_options})
     endif()
 
     if(REDIS_HARDENING_LINK_OPTIONS)
-        _redis_except_in_release(_options ${REDIS_HARDENING_LINK_OPTIONS})
+        _redis_harden_all(_options ${REDIS_HARDENING_LINK_OPTIONS})
         if(_type STREQUAL "STATIC_LIBRARY" OR _type STREQUAL "INTERFACE_LIBRARY")
             target_link_options(${target} INTERFACE ${_options})
         else()
@@ -383,7 +399,7 @@ function(enable_hardening target)
     endif()
 
     if(REDIS_HARDENING_EXE_LINK_OPTIONS AND _type STREQUAL "EXECUTABLE")
-        _redis_except_in_release(_options ${REDIS_HARDENING_EXE_LINK_OPTIONS})
+        _redis_harden_all(_options ${REDIS_HARDENING_EXE_LINK_OPTIONS})
         target_link_options(${target} PRIVATE ${_options})
     endif()
 

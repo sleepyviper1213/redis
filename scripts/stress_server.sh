@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the verifying stress test against a freshly started server.
 #
-#   scripts/stress_server.sh [configure-preset] [configuration] [port]
+#   scripts/stress_server.sh [workflow-preset] [port]
 #
 # Server options go in SERVER_ARGS, stress options in STRESS_ARGS, e.g. to
 # stress several I/O threads:
@@ -17,9 +17,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/common.sh
 
-PRESET="${1:-x86_64-linux-gnu-gcc}"
-CONFIG="${2:-Debug}"
-PORT="${3:-6381}"
+resolve_preset "${1:-x86_64-linux-gnu-gcc-relwithdebinfo}" || exit 1
+PRESET="$CONFIGURE_PRESET"
+PORT="${2:-6381}"
 
 SERVER="$(locate_binary "$PRESET" "$CONFIG" redis_server)"
 STRESS="$(locate_binary "$PRESET" "$CONFIG" redis_stress_test)"

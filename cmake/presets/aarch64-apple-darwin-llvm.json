@@ -9,7 +9,7 @@
         {
             "name": "aarch64-apple-darwin-llvm",
             "displayName": "macOS arm64 Homebrew LLVM",
-            "description": "One Ninja Multi-Config tree: Debug, Release, RelWithDebInfo, ThreadSanitizer, UndefinedSanitizer and RealtimeSanitizer. Only the sanitizer configurations are instrumented.",
+            "description": "One Ninja Multi-Config tree: Release, ThreadSanitizer, UndefinedSanitizer and RealtimeSanitizer. Only the sanitizer configurations are instrumented. Debug and RelWithDebInfo exist here uninstrumented, for profiling; the development builds are in the -asan tree.",
             "inherits": [
                 "dev-options",
                 "aarch64-apple-darwin-llvm-toolchain"
@@ -21,16 +21,17 @@
         },
         {
             "name": "aarch64-apple-darwin-llvm-asan",
-            "displayName": "macOS arm64 Homebrew LLVM / AddressSanitizer",
-            "description": "A tree of its own: the dependencies are built with AddressSanitizer too (see asan-deps-*), which a shared tree cannot do for one configuration only. Build only the AddressSanitizer configuration here.",
+            "displayName": "macOS arm64 Homebrew LLVM / development (ASan+UBSan)",
+            "description": "The development tree: Debug and RelWithDebInfo build with ASan and UBSan (REDIS_SANITIZER=AUTO), and the dependencies are built with AddressSanitizer too (see asan-deps-*), which a shared tree cannot do for one configuration only. Release and the other sanitizers live in the plain tree, whose dependencies are not instrumented.",
             "inherits": [
                 "asan-deps-macos",
                 "dev-options",
                 "aarch64-apple-darwin-llvm-toolchain"
             ],
             "cacheVariables": {
-                "REDIS_SANITIZER": "Address",
-                "CMAKE_MAKE_PROGRAM": "/opt/homebrew/bin/ninja"
+                "REDIS_SANITIZER": "AUTO",
+                "CMAKE_MAKE_PROGRAM": "/opt/homebrew/bin/ninja",
+                "CMAKE_CONFIGURATION_TYPES": "Debug;RelWithDebInfo"
             }
         },
         {
@@ -53,7 +54,7 @@
     "buildPresets": [
         {
             "name": "aarch64-apple-darwin-llvm-debug",
-            "configurePreset": "aarch64-apple-darwin-llvm",
+            "configurePreset": "aarch64-apple-darwin-llvm-asan",
             "configuration": "Debug"
         },
         {
@@ -63,7 +64,7 @@
         },
         {
             "name": "aarch64-apple-darwin-llvm-relwithdebinfo",
-            "configurePreset": "aarch64-apple-darwin-llvm",
+            "configurePreset": "aarch64-apple-darwin-llvm-asan",
             "configuration": "RelWithDebInfo"
         },
         {
@@ -75,11 +76,6 @@
             "name": "aarch64-apple-darwin-llvm-analysis",
             "configurePreset": "aarch64-apple-darwin-llvm-analysis",
             "configuration": "Debug"
-        },
-        {
-            "name": "aarch64-apple-darwin-llvm-asan",
-            "configurePreset": "aarch64-apple-darwin-llvm-asan",
-            "configuration": "AddressSanitizer"
         },
         {
             "name": "aarch64-apple-darwin-llvm-tsan",
@@ -100,8 +96,8 @@
     "testPresets": [
         {
             "name": "aarch64-apple-darwin-llvm-debug",
-            "inherits": "test-base",
-            "configurePreset": "aarch64-apple-darwin-llvm",
+            "inherits": "asan-test-base",
+            "configurePreset": "aarch64-apple-darwin-llvm-asan",
             "configuration": "Debug"
         },
         {
@@ -111,16 +107,16 @@
             "configuration": "Release"
         },
         {
+            "name": "aarch64-apple-darwin-llvm-relwithdebinfo",
+            "inherits": "asan-test-base",
+            "configurePreset": "aarch64-apple-darwin-llvm-asan",
+            "configuration": "RelWithDebInfo"
+        },
+        {
             "name": "aarch64-apple-darwin-llvm-coverage",
             "inherits": "test-base",
             "configurePreset": "aarch64-apple-darwin-llvm-coverage",
             "configuration": "Debug"
-        },
-        {
-            "name": "aarch64-apple-darwin-llvm-asan",
-            "inherits": "asan-test-base",
-            "configurePreset": "aarch64-apple-darwin-llvm-asan",
-            "configuration": "AddressSanitizer"
         },
         {
             "name": "aarch64-apple-darwin-llvm-tsan",
@@ -147,7 +143,7 @@
             "steps": [
                 {
                     "type": "configure",
-                    "name": "aarch64-apple-darwin-llvm"
+                    "name": "aarch64-apple-darwin-llvm-asan"
                 },
                 {
                     "type": "build",
@@ -173,6 +169,23 @@
                 {
                     "type": "test",
                     "name": "aarch64-apple-darwin-llvm-release"
+                }
+            ]
+        },
+        {
+            "name": "aarch64-apple-darwin-llvm-relwithdebinfo",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "aarch64-apple-darwin-llvm-asan"
+                },
+                {
+                    "type": "build",
+                    "name": "aarch64-apple-darwin-llvm-relwithdebinfo"
+                },
+                {
+                    "type": "test",
+                    "name": "aarch64-apple-darwin-llvm-relwithdebinfo"
                 }
             ]
         },
@@ -203,23 +216,6 @@
                 {
                     "type": "build",
                     "name": "aarch64-apple-darwin-llvm-analysis"
-                }
-            ]
-        },
-        {
-            "name": "aarch64-apple-darwin-llvm-asan",
-            "steps": [
-                {
-                    "type": "configure",
-                    "name": "aarch64-apple-darwin-llvm-asan"
-                },
-                {
-                    "type": "build",
-                    "name": "aarch64-apple-darwin-llvm-asan"
-                },
-                {
-                    "type": "test",
-                    "name": "aarch64-apple-darwin-llvm-asan"
                 }
             ]
         },

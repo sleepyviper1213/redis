@@ -96,7 +96,7 @@ The server binary is in the build tree for the preset; `scripts/run.sh` finds it
 ### 2.4 Check the installation
 
 ```sh
-$ scripts/run.sh x86_64-linux-gnu-gcc Release -- --port 6379
+$ scripts/run.sh x86_64-linux-gnu-gcc-release -- --port 6379
 $ redis-cli -p 6379 PING
 PONG
 ```

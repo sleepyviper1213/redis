@@ -91,6 +91,20 @@ scenarios fork a child, sandbox it, and look at how it ends, so a failure cannot
 | TC-336 | Everything the server does still works under the sandbox | The integration, stress and persistence suites against a server started with the default (`--sandbox` on), `BGSAVE` and `BGREWRITEAOF` included | Every suite passes; no `SIGSYS` report in the log | Integration | Every CI suite on the Linux debug and release builds, which start the server with its defaults | none | Gap |
 | TC-337 | The sandbox can be turned off, and is a no-op off Linux | `--sandbox no` on Linux; the default on Windows and macOS | Startup logs that the sandbox is off (or unavailable on this platform), and nothing is restricted | Integration | None found | none | Gap |
 
+## 5. Build safety defaults (DX-82)
+
+Checked by configuring in CI (Linux GCC and Clang), not by unit tests.
+
+| ID | Scenario | Input | Expected |
+|----|----------|-------|----------|
+| TC-338 | AUTO instruments Debug and RelWithDebInfo | `cmake -S . -B b` on GCC/Clang, no preset | Log: `sanitizers: Debug and RelWithDebInfo build with ASan+UBSan`; no extra configuration types registered |
+| TC-339 | AUTO does nothing when the probe fails or on Windows | A toolchain without libasan, or MinGW | Log says the probe failed or AUTO needs GCC/Clang; Debug and RelWithDebInfo are uninstrumented; configure succeeds |
+| TC-340 | Release is unhardened unless `REDIS_HARDENING_RELEASE=ON` | Release compile commands, default and with the option | Default: no `_FORTIFY_SOURCE`, `-fstack-protector-strong`, `-fsanitize-trap=undefined`; with the option all present (GCC 12+/Clang 16+); RelWithDebInfo carries them either way |
+| TC-341 | Debug and sanitizer configurations skip fortify | Debug and AddressSanitizer compile commands | No `_FORTIFY_SOURCE`; sanitizer configurations have no trap flags |
+| TC-342 | LTO applies to Release only | Release and Debug link lines | `-flto` in Release, absent in Debug and RelWithDebInfo |
+| TC-343 | The coverage and analysis presets turn the sanitizers off | `x86_64-linux-gnu-gcc-coverage` configure | `REDIS_SANITIZER` is `OFF`; Debug is uninstrumented |
+| TC-344 | Debug and RelWithDebInfo carry ASan and UBSan | Debug and RelWithDebInfo compile and link commands on GCC/Clang | `-fsanitize=address,undefined` and `NDEBUG_SANITIZER` (non-asan deps) present; Release has neither; the plain tree has neither |
+
 ## Entry and exit criteria
 
 * **Entry**: the server builds; the unit suite runs in the chosen preset; for the Integration scenarios, a Linux or

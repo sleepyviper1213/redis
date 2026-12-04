@@ -9,7 +9,8 @@ option(REDIS_INSTALL "Generate the install target" ${PROJECT_IS_TOP_LEVEL})
 option(REDIS_ENABLE_CCACHE
        "Use ccache as the compiler launcher when found" ${PROJECT_IS_TOP_LEVEL})
 option(REDIS_ENABLE_IPO
-       "Enable IPO/LTO on the Release and RelWithDebInfo configurations" OFF)
+       "Enable IPO/LTO on the Release configuration (still gated by check_ipo_supported)"
+       ${PROJECT_IS_TOP_LEVEL})
 option(REDIS_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(REDIS_ENABLE_COVERAGE "Instrument for coverage reporting" OFF)
 option(REDIS_ENABLE_STATIC_ANALYZERS "Run clang-tidy and cppcheck" OFF)
@@ -36,8 +37,9 @@ endif()
 
 # ON / fast    → enable with libc++ fast mode (recommended default)
 #
-# Every level leaves the Release configuration unhardened (it is the one that
-# is benchmarked); all other configurations are hardened.
+# Every configuration except Release is hardened by default: hardening Release
+# measured 40-50 % slower on GCC's pipelined and random-key benchmarks, so it
+# is opt-in with REDIS_HARDENING_RELEASE.
 #
 # Hardening does NOT undefine NDEBUG: a raw assert() stays compiled out of a
 # configuration that defines it. The checks that remain come from the standard
@@ -48,14 +50,25 @@ set(REDIS_HARDENING
     CACHE STRING "Hardening level: OFF | ON | none | fast | extensive | debug")
 set_property(CACHE REDIS_HARDENING PROPERTY STRINGS OFF ON none fast extensive debug)
 
-option(REDIS_HARDENING_UBSAN_TRAP
-       "Trap on undefined behaviour instead of continuing (Clang/GCC)" OFF)
+option(REDIS_HARDENING_RELEASE
+       "Harden the Release configuration too (costs throughput; see docs/build.md)"
+       OFF)
 
+option(REDIS_HARDENING_UBSAN_TRAP
+       "Layer UBSan in trap mode over configurations that run no full sanitizer (Clang/GCC)"
+       ${PROJECT_IS_TOP_LEVEL})
+
+# AUTO builds Debug and RelWithDebInfo with ASan+UBSan, for top-level GCC/Clang
+# builds when a link probe shows them working (cmake/sanitizers/Auto.cmake).
+# OFF turns it off, for profiling. The other values register configurations of
+# their own and can follow AUTO in a list (AUTO;Thread). TSan cannot share a
+# binary with ASan. LSan comes with ASan on Linux; MSan is not offered (it needs
+# an instrumented standard library).
 set(REDIS_SANITIZER
-    "OFF"
+    "AUTO"
     CACHE STRING
-          "Which sanitizer configs to register (one or more, ';'-separated): Address | Thread | Undefined | Realtime")
-set_property(CACHE REDIS_SANITIZER PROPERTY STRINGS OFF Address Thread Undefined Realtime)
+          "Which sanitizer configs to register (one or more, ';'-separated): AUTO | OFF | Address | Thread | Undefined | Realtime")
+set_property(CACHE REDIS_SANITIZER PROPERTY STRINGS AUTO OFF Address Thread Undefined Realtime)
 
 # ---------------------------------------------------------------------------
 # Language / visibility / build type
@@ -103,12 +116,13 @@ include(${CMAKE_CURRENT_LIST_DIR}/Sanitizers.cmake)
 
 if(REDIS_HARDENING_UBSAN_TRAP AND REDIS_SANITIZER)
     message(
-        WARNING
-            "REDIS_HARDENING_UBSAN_TRAP plus sanitizer configs both enable UBSan. "
-            "Trap flags are suppressed under sanitizer configs.")
+        STATUS
+            "UBSan trap flags apply to the configurations that run no sanitizer; "
+            "the sanitizer configurations carry full UBSan instead.")
 endif()
 
 include(${CMAKE_CURRENT_LIST_DIR}/StaticAnalyzers.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/Warnings.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/Hardening.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/Coverage.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/Fuzzing.cmake)

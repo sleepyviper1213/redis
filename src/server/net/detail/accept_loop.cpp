@@ -26,26 +26,32 @@ stdexec_ext::InlineTask<void> accept_loop(AcceptSource &source) {
 		return source.attempt();
 	};
 
-	// Transient failures (e.g. EMFILE when out of descriptors) must not kill
-	// the loop, and the failed socket is unusable: log, wait, try again, each
-	// wait longer than the last up to the cap (DX-89). Once the acceptor is
-	// closed there is nothing to retry, and that is not a failure to report.
+	// The only place the loop asks whether the acceptor is open, once per
+	// failure. Closing it (stop()) fails the accept that is pending, so every
+	// way the loop ends comes through here:
+	//   * closed: give up without a word, which is not a failure to report;
+	//   * open: a transient failure (e.g. EMFILE when out of descriptors) must
+	//     not kill the loop, and the failed socket is unusable: log, wait, try
+	//     again, each wait longer than the last up to the cap (DX-89). The wait
+	//     itself says whether the acceptor is still open when it is over.
 	// Not retry_policy::exponential_backoff(): this policy also logs, and gives
 	// up on the acceptor closing rather than on a count.
 	stdexec_ext::RetryFunc auto after_failure =
 		[&source](size_t failures, const std::exception_ptr &error) {
-			if (source.is_open()) log_accept_failure(error);
-			return source.pause(stdexec_ext::retry_policy::backoff_delay(
-				ACCEPT_BACKOFF_INITIAL, ACCEPT_BACKOFF_CAP, failures));
+			if (!source.is_open()) return AcceptPause(stdexec::just(false));
+			log_accept_failure(error);
+			return source.pause(
+				stdexec_ext::retry_policy::backoff_delay(ACCEPT_BACKOFF_INITIAL,
+														 ACCEPT_BACKOFF_CAP,
+														 failures));
 		};
 
-	while (source.is_open()) {
-		try {
-			co_await stdexec_ext::retry(accept_one, after_failure);
-		} catch (...) {
-			co_return; // retry gives up only once the acceptor is closed
-		}
-	}
+	// retry() completes after one client is accepted, and starts again; it
+	// gives up only through after_failure, that is, once the acceptor is
+	// closed. Every other error is retried, so nothing else reaches the catch.
+	try {
+		for (;;) co_await stdexec_ext::retry(accept_one, after_failure);
+	} catch (...) { co_return; }
 }
 
 } // namespace redis::detail

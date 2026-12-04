@@ -71,14 +71,17 @@ TEST_CASE_METHOD(RedisTestFixture,
 				 "TC-107: Keys nobody reads are removed by the sweep",
 				 "[expiry]") {
 	constexpr int KEYS = 100;
+	// Read the counter before the first deadline is set: on a slow runner the
+	// loop below outlasts 50 ms, and keys that expire while it still runs
+	// would otherwise be counted in `before`.
+	const auto before = info_number(client, "stats", "expired_keys");
+	REQUIRE(before >= 0);
 	for (int i = 0; i < KEYS; ++i) {
 		const auto key = fmt::format("sweep:{}", i);
 		REQUIRE(client.send("SET %s v", key.c_str()).ok);
 		REQUIRE(client.send("PEXPIRE %s 50", key.c_str()).value == "1");
 	}
 	REQUIRE(client.send("SET persistent v").ok);
-	const auto before = info_number(client, "stats", "expired_keys");
-	REQUIRE(before >= 0);
 
 	// DBSIZE does not look keys up, so only the sweep can bring it down.
 	REQUIRE(wait_for([&] { return integer(client, "DBSIZE") == 1; }));

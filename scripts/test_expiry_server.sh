@@ -3,7 +3,7 @@
 # and another to start over its files (docs/features/key_expiry/test_plan.md,
 # TC-117, TC-118, TC-122; issue #43).
 #
-#   scripts/test_expiry_server.sh [configure-preset] [configuration] [port]
+#   scripts/test_expiry_server.sh [workflow-preset] [port]
 #
 # 1. A server at trace level: the write phase of redis_integration_test lets keys
 #    expire by the sweep, then saves keys with deadlines.
@@ -14,9 +14,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/common.sh
 
-PRESET="${1:-x86_64-linux-gnu-gcc}"
-CONFIG="${2:-Debug}"
-PORT="${3:-6385}"
+resolve_preset "${1:-x86_64-linux-gnu-gcc-relwithdebinfo}" || exit 1
+PRESET="$CONFIGURE_PRESET"
+PORT="${2:-6385}"
 
 SERVER="$(locate_binary "$PRESET" "$CONFIG" redis_server)"
 TESTS="$(locate_binary "$PRESET" "$CONFIG" redis_integration_test)"

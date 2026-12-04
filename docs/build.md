@@ -1,0 +1,93 @@
+# Building for developers
+
+The README has the three-command quick start. This page is for developers:
+platforms, toolchains, presets and the safety defaults.
+
+## Requirements and platforms
+
+Requires Linux or macOS (on Windows, use WSL), CMake 3.28+ with Ninja, and
+[vcpkg](https://learn.microsoft.com/vcpkg/get_started/get-started) with
+`VCPKG_ROOT` pointing at its checkout. GNU statement expressions are used, so
+the compiler must be GCC or Clang:
+
+| Platform    | Compiler | Preset prefix |
+|-------------|----------|---------------|
+| Linux       | GCC 14+  | `x86_64-linux-gnu-gcc` |
+| Linux       | Clang 18+ | `x86_64-linux-gnu-clang` |
+| macOS (Apple Silicon) | Homebrew LLVM (`brew install llvm ninja`) | `aarch64-apple-darwin-llvm` |
+
+On macOS the presets use Homebrew's LLVM and libc++ rather than AppleClang,
+whose standard library lags behind on C++23. Every vcpkg dependency is built
+with the same toolchain (see
+[cmake/toolchains/homebrew-llvm.cmake](../cmake/toolchains/homebrew-llvm.cmake));
+set `HOMEBREW_LLVM_PREFIX` if LLVM is not at `/opt/homebrew/opt/llvm`.
+
+Dependencies (Boost.Asio, spdlog, fmt, CLI11, reflect-cpp, Catch2, hiredis, ...)
+are declared in [vcpkg.json](vcpkg.json) and installed by the configure step.
+
+```sh
+git clone https://github.com/sleepyviper1213/redis.git && cd redis
+
+# Configure, build and run the unit tests in one step
+# (macOS: use the aarch64-apple-darwin-llvm prefix instead of x86_64-linux-gnu-gcc)
+cmake --workflow --preset x86_64-linux-gnu-gcc-relwithdebinfo
+
+# Integration tests: start a server and drive it through hiredis
+scripts/test_server.sh x86_64-linux-gnu-gcc-relwithdebinfo
+
+# Run the server
+scripts/run.sh x86_64-linux-gnu-gcc-release -- --port 6379 --dump ./dump.snap
+```
+
+
+## Presets
+
+Two trees per toolchain. The **development tree** (`x86_64-linux-gnu-gcc-asan`,
+`-clang-asan`, `aarch64-apple-darwin-llvm-asan`) holds Debug and RelWithDebInfo,
+built with ASan and UBSan, and its vcpkg dependencies are built with ASan too:
+instrumented code and uninstrumented dependencies do not mix (Abseil's poisoning,
+libstdc++ string annotations, linker errors). Release, TSan, UBSan and RTSan
+cannot link ASan-built dependencies, so they live in the **plain tree**
+(`x86_64-linux-gnu-gcc`, ...), whose dependencies are not instrumented. The
+workflow presets pick the right tree: `-debug` and `-relwithdebinfo` use the
+development tree; `-release`, `-tsan`, `-ubsan` and `-rtsan` the plain one.
+
+`cmake --list-presets=all` shows every configuration. The ones CI runs:
+
+| Preset                   | What it checks |
+|--------------------------|----------------|
+| `x86_64-linux-gnu-gcc-relwithdebinfo`        | Default development build (ASan + UBSan): GCC, unit + integration tests |
+| `x86_64-linux-gnu-gcc-release`      | Optimised build with LTO |
+| `x86_64-linux-gnu-clang-relwithdebinfo`      | Clang build, same role |
+| `x86_64-linux-gnu-gcc-tsan`         | ThreadSanitizer |
+| `aarch64-apple-darwin-llvm-relwithdebinfo` | macOS build with Homebrew LLVM, unit + integration tests |
+| `x86_64-linux-gnu-clang-analysis`   | clang-tidy and cppcheck over every file |
+
+## Build safety defaults
+
+For a top-level build, the CMake options default to:
+
+| Option | Default | Effect |
+|--------|---------|--------|
+| `REDIS_SANITIZER` | `AUTO` | GCC/Clang outside Windows: if a link probe shows ASan and UBSan working, Debug and RelWithDebInfo build with ASan+UBSan. Release is never instrumented. `Address`, `Thread`, `Undefined` and `Realtime` register configurations of their own and can follow `AUTO` in a list (`AUTO;Thread`); there is no MSan. `OFF` turns all of it off |
+| `REDIS_HARDENING_RELEASE` | `OFF` | Release is not hardened unless this is `ON`: on CI runners hardening cost GCC 40-50 % of pipelined and random-key throughput. Benchmarks use the unhardened Release |
+| `REDIS_HARDENING` | `ON` | Every configuration except Release (unless `REDIS_HARDENING_RELEASE`): `_FORTIFY_SOURCE` (3 on GCC 12+/Clang 16+, not in Debug or sanitizer configurations), `_GLIBCXX_ASSERTIONS` or `_LIBCPP_HARDENING_MODE`, stack protector and clash protection, CET; MSVC gets `/sdl /GS /guard:cf` and linker flags |
+| `REDIS_HARDENING_UBSAN_TRAP` | `ON` | UBSan in trap mode on configurations that run no sanitizer |
+| `REDIS_ENABLE_IPO` | `ON` | LTO for Release only (RelWithDebInfo is the instrumented development build), when `check_ipo_supported` passes |
+| `REDIS_BUILD_FUZZERS` | `OFF` | Clang only; instruments the whole tree, so it is never automatic |
+
+The development trees set `REDIS_SANITIZER=AUTO`; the plain trees list their own families (`Thread;Undefined`, plus `Realtime` on Clang and macOS); the fuzz tree says `Address`; the coverage, analysis and jemalloc presets say `OFF`.
+
+## Profiling
+
+RelWithDebInfo in the development tree carries ASan and UBSan, so it is the wrong
+build to profile: the sanitizer runtime dominates the samples. The plain tree has
+an uninstrumented RelWithDebInfo, and the `-profile` name selects it:
+
+```sh
+cmake --preset x86_64-linux-gnu-gcc -DCMAKE_CXX_FLAGS=-fno-omit-frame-pointer
+cmake --build build/x86_64-linux-gnu-gcc --config RelWithDebInfo --target redis_server
+scripts/profile_server_linux.sh x86_64-linux-gnu-gcc-profile
+```
+
+`profile.yml` does the same. Benchmarks use Release, never instrumented.

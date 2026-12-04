@@ -116,9 +116,9 @@ Each feature is identified by its requirement in the SRS and its use case [5]. S
 | Level           | Location                  | Runs against                  | Command                                      |
 |-----------------|---------------------------|-------------------------------|----------------------------------------------|
 | Unit            | `test/unit/`              | The code in-process           | `ctest --preset <preset>`                    |
-| Integration     | `test/integration/`       | A running server, via hiredis | `scripts/test_server.sh <preset> <config>`   |
-| Stress          | `test/stress/`            | A running server              | `scripts/stress_server.sh <preset> <config>` |
-| Differential    | `scripts/diff_test.py`    | This server and real Redis    | `scripts/diff_server.sh <preset> <config>`   |
+| Integration     | `test/integration/`       | A running server, via hiredis | `scripts/test_server.sh <workflow-preset>`   |
+| Stress          | `test/stress/`            | A running server              | `scripts/stress_server.sh <workflow-preset>` |
+| Differential    | `scripts/diff_test.py`    | This server and real Redis    | `scripts/diff_server.sh <workflow-preset>`   |
 | Fuzz            | `test/fuzz/`              | Parsers and log replay in-process | `cmake --workflow --preset x86_64-linux-gnu-clang-fuzz`; CI job `fuzz` |
 | Static analysis | clang-tidy, cppcheck      | The source                    | CI job `x86_64-linux-gnu-clang-analysis`                |
 | Performance     | `scripts/bench_server.sh` | This server and real Redis    | See [4]                                      |

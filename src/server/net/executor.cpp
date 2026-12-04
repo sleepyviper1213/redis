@@ -33,9 +33,11 @@ void Executor::stop() {
 	// Called on the worker itself, this would wait for a task that only that
 	// worker can run. It also ends ~Executor, so the last owner of the Services
 	// must never be released from a task running on the keyspace thread.
+#if REDIS_DEBUG
 	REDIS_VERIFY(
 		std::this_thread::get_id() != pool_thread_,
 		"Executor::stop() on the keyspace thread would wait for itself");
+#endif
 	// The pool runs tasks in order on one thread, so once an empty task has
 	// run, every earlier one has too. The pool itself is joined on destruction.
 	if (pool_) stdexec::sync_wait(stdexec::schedule(pool_->get_scheduler()));
