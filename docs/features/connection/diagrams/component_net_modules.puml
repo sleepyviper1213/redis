@@ -1,0 +1,70 @@
+@startuml
+title Network Module (src/server/net) - Structure and Ownership
+
+' Who owns whom, and which thread runs what. Public headers are in
+' src/server/net/, internals in src/server/net/detail/.
+
+package "public" {
+  class BasicListener<A> {
+    create(), run(), stop(), drained()
+  }
+  class Executor {
+    run_on(fn, back)
+    stop()
+  }
+  class NetGuard {
+    admit(), check_input(), check_output()
+    record(Violation)
+  }
+  class "NetLimits" as Limits
+  class "Failure<ConnectionKind>" as Err
+}
+
+package "detail" {
+  class accept_loop <<function>>
+  interface AcceptSource {
+    is_open(), attempt(), pause()
+  }
+  class Sessions {
+    serve(), stop(), drained()
+  }
+  class Session {
+    run(), round_chain()
+  }
+  class Conversation <<socket-free>> {
+    ingest_read_bytes()
+    execute_ingested_requests()
+    is_over()
+  }
+  class "pipeline\n(parse_pending, execute_batch)" as Pipeline <<functions>>
+  class CloseSocketOnStop
+  class AsioContext
+  class TimerScheduler
+  class "admission\n(reject_over_capacity)" as Admission <<functions>>
+}
+
+BasicListener *-- Sessions : owns (counting_scope)
+BasicListener ..> accept_loop : run() delegates
+accept_loop --> AcceptSource : asks
+BasicListener +-- AcceptSource : local Source implements
+Sessions ..> Session : spawn(serve(socket))
+Session *-- Conversation
+Session *-- CloseSocketOnStop
+Session *-- AsioContext : strand (when concurrent)
+Session ..> TimerScheduler : idle, request timers
+Session ..> Admission : over --maxclients
+Session ..> Executor : keyspace.run_on()
+Conversation ..> Pipeline : parse, execute
+Conversation --> NetGuard : limits, Violation
+NetGuard o-- Limits
+Session ..> Err : fail_io()
+
+note right of Executor
+  one thread, owns the keyspace;
+  inline when --io-threads 1
+end note
+note right of Conversation
+  no socket, no clock:
+  decisions only (ADR-0012)
+end note
+@enduml

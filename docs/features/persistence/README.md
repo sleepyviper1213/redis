@@ -20,6 +20,7 @@ Snapshots and the append-only file.
 
 * Atomic replacement of a snapshot file, and what a reader sees at each step: [state_snapshot_file_replacement.puml](diagrams/state_snapshot_file_replacement.puml)
 * `BGSAVE` and `BGREWRITEAOF`: forked child, housekeeping, new incremental file: [sequence_background_save_and_rewrite.puml](diagrams/sequence_background_save_and_rewrite.puml)
+* Append-only file write and the three `appendfsync` policies: [sequence_aof_append_and_fsync.puml](diagrams/sequence_aof_append_and_fsync.puml)
 
 ## Documents in this folder
 

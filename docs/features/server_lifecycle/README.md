@@ -20,6 +20,7 @@ Configuring, starting and stopping the server.
 
 * Startup and shutdown: [activity_startup.puml](diagrams/activity_startup.puml)
 * Stop on a signal: drain sessions, final save, exit status: [sequence_shutdown.puml](diagrams/sequence_shutdown.puml)
+* Sandbox: Landlock for paths, seccomp for system calls, a refused call, builds without it: [sequence_sandbox_confinement.puml](diagrams/sequence_sandbox_confinement.puml)
 
 ## Documents in this folder
 

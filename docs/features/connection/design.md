@@ -31,7 +31,8 @@ Choices specific to this feature. System-wide design stays in the
 * `src/server/net/net_error.hpp`: `ConnectionKind`, `ListenKind`.
 * `src/common/resp/parser.cpp`, `src/common/resp/request.cpp`: RESP and inline framing.
 * `src/server/commands/server.cpp`: `PING`, `ECHO`.
-* Diagrams: [state_connection_lifecycle.puml](diagrams/state_connection_lifecycle.puml), [concurrency_threads.puml](diagrams/concurrency_threads.puml).
+* Internals guide: [net_internals.md](net_internals.md).
+* Diagrams: [state_connection_lifecycle.puml](diagrams/state_connection_lifecycle.puml), [concurrency_threads.puml](diagrams/concurrency_threads.puml), [component_net_modules.puml](diagrams/component_net_modules.puml), [sequence_accept_and_admission.puml](diagrams/sequence_accept_and_admission.puml), [activity_session_round.puml](diagrams/activity_session_round.puml), [sequence_net_shutdown.puml](diagrams/sequence_net_shutdown.puml).
 
 ## Open questions
 

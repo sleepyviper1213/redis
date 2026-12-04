@@ -20,6 +20,7 @@ Inspecting the server and its logs at run time.
 ## Diagrams
 
 * From a log call to the sinks, level change at run time, watchdog and crash report: [activity_logging_pipeline.puml](diagrams/activity_logging_pipeline.puml)
+* Crash report: handler install, the fatal signal, the report, the end of the process: [sequence_crash_report.puml](diagrams/sequence_crash_report.puml)
 
 ## Documents in this folder
 

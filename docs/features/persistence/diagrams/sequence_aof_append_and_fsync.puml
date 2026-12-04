@@ -1,0 +1,59 @@
+@startuml
+title Append-Only File Append and Fsync Policy - Redis-like Server
+
+' AOF logging (SDD 11.1 step 6, 13.6). One batch of commands: each command is
+' encoded into the file's buffer as it runs; after the batch the buffer is
+' written, and only then do the replies go out. Scope: --appendonly on, the
+' keyspace thread; the fsync thread is the one used by everysec.
+
+actor Client
+participant "Session\n(execute_batch)" as Pipe
+participant "CommandHandler" as Handler
+participant "AppendOnlyFile" as Aof
+participant "Fsync thread\n(sync_loop)" as Sync
+database "Incremental file\n(DurableFile)" as Disk
+
+Client -> Pipe : batch of requests
+loop each request in the batch
+  Pipe -> Handler : execute(ctx, request, replies)
+  Handler -> Aof : command_ran(db, is_logged, args)
+  Aof -> Aof : log keys that expired meanwhile as DEL
+  alt the command changed nothing, or called discard()
+    Aof -> Aof : log nothing
+  else
+    Aof -> Aof : append the command (or what replace() set)\nto the in-memory buffer
+  end
+end
+Pipe -> Aof : after_batch(), before any reply is sent
+Aof -> Disk : write_all(buffer)
+alt the write fails
+  Aof -> Aof : log error "AOF write ... failed"
+  Aof -> Disk : truncate to the last whole command
+  Aof -> Aof : keep the buffer for the next batch;\nover 64 MiB it is discarded, with a critical log
+else written
+  Aof -> Aof : clear the buffer, mark the file dirty
+end
+
+alt appendfsync always
+  Aof -> Disk : sync()
+  alt sync fails, or the buffer is still not written
+    Aof -> Aof : log critical "Can't persist the AOF with\nappendfsync always: exiting"
+    Aof -> Aof : flush the logger, std::abort()\n(no reply is sent)
+  end
+else appendfsync everysec (default)
+  Aof --> Pipe : returns, nothing synced yet
+  loop once a second
+    Sync -> Aof : dirty?
+    opt dirty
+      Sync -> Disk : sync()
+      opt sync fails
+        Sync -> Sync : log error "AOF fsync failed",\nmark dirty again: retried next second
+      end
+    end
+  end
+else appendfsync no
+  Aof --> Pipe : returns, the OS decides when to write to disk
+end
+
+Pipe -> Client : replies, sent with one write
+@enduml

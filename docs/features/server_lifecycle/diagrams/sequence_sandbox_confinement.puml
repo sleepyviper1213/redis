@@ -1,0 +1,75 @@
+@startuml
+title Sandbox Confinement - Redis-like Server
+
+' Least privilege (ADR-0014, SDD 11.2). Shows when the process is confined:
+' paths (Landlock) in main() before any thread starts, system calls (seccomp)
+' in RedisServer::run() once data is loaded and the port bound. Scope: Linux
+' x86-64 builds without a sanitizer runtime (REDIS_HAS_SANDBOX).
+
+participant "main()" as Main
+participant "os::confine_paths\n(Landlock)" as Land
+participant "RedisServer::run()" as Run
+participant "os::confine_syscalls\n(seccomp)" as Sec
+participant "Crash handler" as Crash
+database "Files and kernel" as K
+
+Main -> Crash : install_crash_handler\n(log file, /proc/self/mem opened here)
+alt --sandbox no
+  Main -> Main : log warning "Sandbox off (--sandbox no)"
+else --sandbox yes (default)
+  Main -> K : create the append-only directory if it is missing
+  alt REDIS_HAS_SANDBOX
+    Main -> Land : confine_paths(read-write: dump, log and\nappend-only directories; read-only: /etc/localtime,\n/usr/share/zoneinfo)
+    Land -> K : landlock_create_ruleset (ABI version, then the ruleset)
+    alt kernel without Landlock (ENOSYS, EOPNOTSUPP, EPERM)
+      Land --> Main : NotSupported
+    else available
+      loop each path
+        Land -> K : open O_PATH, landlock_add_rule\n(a missing path is skipped)
+      end
+      Land -> K : prctl(PR_SET_NO_NEW_PRIVS), landlock_restrict_self
+      Land --> Main : Applied
+    end
+  else no sandbox in this build
+    Main -> Land : confine_paths(...)
+    Land --> Main : NotSupported, restricts nothing
+  end
+  alt an error
+    Main -> Main : log critical "... (--sandbox no to start without it)"\nexit with failure
+  else
+    Main -> Main : log "Sandbox: files <applied | not supported>"
+  end
+end
+
+Main -> Run : RedisServer::create, run()
+Run -> K : load the append-only files or the snapshot
+Run -> K : Listener::create (bind and listen)
+opt is_sandboxed
+  Run -> Sec : confine_syscalls()
+  alt REDIS_HAS_SANDBOX
+    Sec -> K : prctl(PR_SET_NO_NEW_PRIVS)
+    Sec -> K : seccomp(SET_MODE_FILTER, TSYNC): every thread at once
+    alt install fails
+      Sec --> Run : Seccomp error
+      Run --> Main : ServerKind::SandboxFailed, the server does not start
+    else
+      Sec --> Run : Applied
+    end
+  else no sandbox in this build
+    Sec --> Run : NotSupported, restricts nothing
+  end
+  Run -> Run : log "Sandbox: system calls <applied | not supported>"
+end
+Run -> Run : log "Ready to accept connections", serve
+
+== Serving: a call the filter does not allow ==
+Run -> K : system call not in the allow-list
+K -> Crash : SIGSYS (SECCOMP_RET_TRAP)
+Crash -> Crash : report: "Refused system call: <name> (<number>)"\nthrough os::syscall_name
+Crash -> K : die with SIGSYS's default action
+note right of K
+  A call from another architecture or the x32 ABI is
+  killed by the filter (SECCOMP_RET_KILL_PROCESS),
+  with no report.
+end note
+@enduml

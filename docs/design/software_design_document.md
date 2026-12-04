@@ -271,7 +271,7 @@ the connection is closed.
 * **Signals:** `SIGINT` and `SIGTERM` stop the server gracefully.
 * **Files:** the snapshot, the append-only directory and the log (section 4).
 * **Logs:** one line per message with time, channel and level; a crash report between `REDIS BUG REPORT START` and
-  `END` markers.
+  `END` markers. Diagram: [sequence_crash_report.puml](../features/observability/diagrams/sequence_crash_report.puml).
 
 ### 10.3 Internal interfaces
 
@@ -288,6 +288,9 @@ the connection is closed.
 
 Diagrams: [sequence_client_server_interaction.puml](../features/connection/diagrams/sequence_client_server_interaction.puml),
 [activity_command_execution_pipeline.puml](../analysis/diagrams/activity_command_execution_pipeline.puml).
+Network module internals: [net_internals.md](../features/connection/net_internals.md), with
+[activity_session_round.puml](../features/connection/diagrams/activity_session_round.puml) and
+[sequence_accept_and_admission.puml](../features/connection/diagrams/sequence_accept_and_admission.puml).
 
 1. The listener accepts a connection, admits it against `--maxclients`, and starts a session on its own strand.
 2. The session reads into its buffer; `parse_pending` cuts out every complete request. A frame split across reads
@@ -304,6 +307,8 @@ Diagrams: [sequence_client_server_interaction.puml](../features/connection/diagr
 Startup: [activity_startup.puml](../features/server_lifecycle/diagrams/activity_startup.puml). Load the append-only files, or else the
 snapshot; bind the port; start the I/O threads, the keyspace thread and housekeeping; log "Ready to accept
 connections". Failure to read data or to bind stops the server (FR-018).
+
+Sandbox: [sequence_sandbox_confinement.puml](../features/server_lifecycle/diagrams/sequence_sandbox_confinement.puml).
 
 Shutdown: [sequence_threads_request_and_shutdown.puml](../features/connection/diagrams/sequence_threads_request_and_shutdown.puml).
 On a signal: stop accepting and housekeeping; drain sessions; wait for the executing batch; cancel `BGSAVE` and an
@@ -366,6 +371,8 @@ blocks other clients for the time that takes.
 
 `always`: before the reply. `everysec`: a thread forces the log to disk once a second (default). `no`: left to the
 operating system. Data-loss bound: under `always` no acknowledged write is lost; under `everysec` a crash loses at most the writes of the last second.
+
+Diagrams: [sequence_aof_append_and_fsync.puml](../features/persistence/diagrams/sequence_aof_append_and_fsync.puml).
 
 ## 14. Resource viewpoint
 

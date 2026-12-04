@@ -1,0 +1,61 @@
+@startuml
+title Crash Report - Redis-like Server
+
+' Crash report (SDD 10.2, DX-55, DX-81, DX-96, DX-97). Shows install_crash_handler
+' at startup, then a fatal signal, with a failed REDIS_VERIFY as one way to
+' reach SIGABRT. POSIX only; Windows builds have no handler. The handler
+' writes with write(2) only, not through the logger.
+
+participant "main()" as Main
+participant "Code under run\n(REDIS_VERIFY, fault)" as Code
+participant "Failure note" as Note
+participant "Signal handler\n(on_fatal_signal)" as Handler
+database "stderr and\nlog file" as Out
+
+== Startup: install_crash_handler(log_file) ==
+Main -> Out : open the log file (append), keep the descriptor\nkeep it open in BGSAVE children
+Main -> Main : Linux: open /proc/self/mem, before the sandbox
+Main -> Main : list the loaded binaries, warm up the calls\nthe report makes, record the stack bounds
+Main -> Main : alternate stack for this thread only\nhandler for SEGV, BUS, FPE, ILL, ABRT, SYS, TRAP\nSIGALRM handler, std::set_terminate
+
+== A fatal signal ==
+alt a failed REDIS_VERIFY
+  Code -> Note : record_failure(condition, file, line, message)\nfirst failure only, no allocation
+  Code -> Out : print "VERIFY failed: ..." to stderr
+  Code -> Code : std::abort() raises SIGABRT
+else a fault or trap
+  Code -> Code : SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGTRAP\nor SIGSYS (a refused system call)
+end
+Code -> Handler : signal
+
+alt a report is already being written
+  alt it is this thread (a fault inside the report)
+    Handler -> Handler : die_of(sig)
+  else another thread
+    Handler -> Handler : pause() until the first thread ends the process
+  end
+else first fatal signal
+  Handler -> Handler : alarm(3)
+  Handler -> Out : "=== REDIS BUG REPORT START ..."
+  Handler -> Out : signal name and number
+  opt a failure note was recorded
+    Handler -> Note : failure_note()
+    Handler -> Out : "Assertion failed: ..."
+  end
+  opt SIGSEGV or SIGBUS
+    Handler -> Out : fault address, and "Stack overflow" when it is at the end of the stack
+  end
+  opt SIGSYS on Linux
+    Handler -> Out : "Refused system call: <name> (<number>)"
+  end
+  Handler -> Out : pid, current command (name and argument count, or none)
+  Handler -> Out : "STACK TRACE": frame-pointer walk through /proc/self/mem,\nelse backtrace()
+  Handler -> Out : "=== REDIS BUG REPORT END ..."
+  Handler -> Out : fsync the log file
+  Handler -> Handler : die_of(sig): default action, unblock, raise(sig)\n(core dump where enabled), else _exit(128 + sig)
+end
+
+opt the report stalls past 3 seconds
+  Handler -> Handler : SIGALRM: SIGABRT to default, abort()\nno report beyond what was written
+end
+@enduml

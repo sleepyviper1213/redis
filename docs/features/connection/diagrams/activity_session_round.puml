@@ -1,0 +1,68 @@
+@startuml
+title Session Round - read, parse, execute, write
+
+' src/server/net/detail/session.cpp (round_chain), conversation.cpp, pipeline.cpp.
+' Repeats until Conversation::is_over(). Threaded (--io-threads > 1): parse on the
+' session's strand, execute on the keyspace thread. Inline: parse and execute in one
+' step on the one thread.
+
+start
+repeat
+  partition "read (strand)" {
+    :async_read_some into the conversation's chunk;
+    note right: raced against --idle-timeout\n(0 = no limit)
+  }
+  if (idle limit ran out?) then (yes)
+    :record IdleTimeout;
+    :end;
+  elseif (read failed or client left?) then (yes)
+    :fail_io(ReadFailed), logged unless the client left;
+    :end;
+  elseif (0 bytes read?) then (yes)
+    :spurious wakeup, nothing to do;
+  else (bytes)
+    partition "ingest (Conversation)" {
+      :append to the pending bytes;
+    }
+    if (pending past the query buffer limit?) then (yes)
+      :record QueryBufferFull;
+      :end;
+    else (no)
+      if (threaded?) then (yes)
+        :parse_pending on the strand\n(other sessions parse meanwhile);
+      else (inline)
+      endif
+      if (threaded and no request and no protocol error yet?) then (yes)
+        :wait for more bytes;
+      else (something to run)
+        partition "respond (raced against --request-timeout)" {
+          if (threaded?) then (yes)
+            :hop to the keyspace thread;
+          else (inline)
+          endif
+          :execute the batch in order\n(prefetch keys, handler.execute per request,\nstop early past the output limit);
+          :aof->after_batch(), before any reply goes out;
+          :continue on the strand;
+          if (replies past the output limit?) then (yes)
+            :record OutputBufferFull, drop replies;
+            :end;
+          elseif (replies empty?) then (yes)
+            :incomplete request: no reply;
+          else (replies)
+            :write_some at once, async_write the rest;
+            :discard the sent replies;
+            if (request limit ran out first?) then (yes)
+              :record RequestTimeout, close the socket,\ndrop replies;
+              :end;
+            elseif (protocol error or batch over the output limit?) then (yes)
+              :end after the reply;
+            endif
+          endif
+        }
+      endif
+    endif
+  endif
+repeat while (not over?) is (next round)
+->over;
+stop
+@enduml

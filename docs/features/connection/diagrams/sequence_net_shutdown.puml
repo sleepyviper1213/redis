@@ -1,0 +1,36 @@
+@startuml
+title Network Stop and Drain - Listener and Sessions
+
+' BasicListener::stop(), Sessions::stop(), CloseSocketOnStop, Executor::stop().
+' Why the sockets are closed, not only cancelled: on Windows a cancelled send to a peer
+' that is not reading never completes, and drained() would wait forever.
+
+participant "Caller\n(RedisServer)" as Srv
+participant BasicListener as L
+participant "Acceptor strand" as AS
+participant "accept_loop" as Loop
+participant Sessions as S
+participant "Session i" as Ses
+participant CloseSocketOnStop as C
+participant "Socket strand i" as SS
+participant Executor as E
+
+Srv -> L : stop()   (any thread)
+L -> AS : post(close acceptor)
+AS -> Loop : acceptor closed, loop returns
+L -> S : stop() = scope.request_stop()
+S -> Ses : stop token fires
+Ses -> C : stop callback
+C -> SS : post(close socket)  (under the session's strand)
+SS -> Ses : socket closed, every pending read/write completes
+Ses -> Ses : fail_io: AfterServerClose, debug log only
+Ses --> S : session ends, Ticket frees its slot,\nCloseSocketOnStop forgets the socket
+
+Srv -> L : drained()
+S --> Srv : scope.join() done (all sessions finished)
+
+note over Srv, E : only once no session can call run_on():
+Srv -> E : stop()   (never from the keyspace thread)
+E -> E : an empty task runs after every queued one
+E --> Srv : keyspace is quiet, the caller may touch it
+@enduml

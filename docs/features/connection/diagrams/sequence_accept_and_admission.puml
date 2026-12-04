@@ -1,0 +1,48 @@
+@startuml
+title Accept Loop, Backoff and Admission - Redis-like Server
+
+' src/server/net/detail/accept_loop.cpp, listener_impl.tpp, session.cpp, admission.cpp.
+' Runs on the acceptor's strand. DX-41, DX-42, DX-89.
+
+participant "accept_loop\n(coroutine)" as Loop
+participant "Source\n(in BasicListener::run)" as Src
+participant "tcp::acceptor" as Acc
+participant "Sessions" as Sess
+participant "Session::serve" as Serve
+participant NetGuard as Guard
+actor Client
+
+== Accepting ==
+loop while acceptor is open
+  Loop -> Src : attempt()
+  Src -> Acc : async_accept(new strand if --io-threads > 1)
+  Acc --> Src : socket
+  Src -> Sess : serve(socket, services)
+  note right: spawned into the counting scope;\nthe loop does not wait for the session
+  Sess -> Serve : start sender
+  Serve -> Guard : admit()
+  alt over --maxclients
+    Guard --> Serve : no ticket
+    Serve -> Guard : record(TooManyClients)
+    Serve -> Client : "-ERR max number of clients reached"\n(non-blocking write_some, best effort)
+    Serve -> Serve : drop the socket
+  else admitted
+    Guard --> Serve : Ticket (slot freed when the session ends)
+    Serve -> Serve : build Session, run rounds
+  end
+end
+
+== A failed accept (e.g. out of descriptors) ==
+Acc --> Src : error
+Loop -> Loop : retry(): failures = n
+alt acceptor still open
+  Loop -> Loop : log AcceptFailed
+end
+Loop -> Src : pause(backoff_delay(100 ms, 1 s, n))
+note right: 100, 200, 400, 800 ms, then 1 s;\nnever gives up on a count
+Src --> Loop : timer done, is_open()
+Loop -> Loop : accept again (a served client resets n to 0)
+
+== Stop ==
+note over Loop, Acc : acceptor closed by BasicListener::stop():\nis_open() is false, the loop returns without an error.\nA stop request reaching the co_await unwinds as set_stopped.
+@enduml

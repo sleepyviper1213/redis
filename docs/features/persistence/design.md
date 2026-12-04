@@ -24,6 +24,7 @@ Choices specific to this feature. System-wide design stays in the
 * `src/server/persistence/` : `snapshot_manager.hpp`, `snapshot_manager.cpp`, `append_only_file.hpp`, `append_only_file.cpp`, `aof_config.hpp`, `persist_error.hpp`, `persist_error.cpp`, `detail/snapshot.hpp`, `detail/snapshot.cpp`.
 * `src/core/os/` : `save_file.hpp`, `save_file.cpp` (atomic replace), `durable_file.hpp`, `child_process.hpp`, `posix.cpp`, `windows.cpp` (no `fork`).
 * `src/server/commands/server.cpp` : `SAVE`, `BGSAVE`, `LASTSAVE`, `BGREWRITEAOF`.
+* Diagrams: [sequence_background_save_and_rewrite.puml](diagrams/sequence_background_save_and_rewrite.puml), [sequence_aof_append_and_fsync.puml](diagrams/sequence_aof_append_and_fsync.puml), [state_snapshot_file_replacement.puml](diagrams/state_snapshot_file_replacement.puml).
 
 ## Open questions
 

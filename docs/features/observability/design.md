@@ -35,6 +35,7 @@ Choices specific to this feature. System-wide design stays in the
 * `src/server/diagnostics/command_watchdog.cpp`, `src/server/diagnostics/current_command.cpp`, `src/server/diagnostics/crash.hpp`, `src/server/diagnostics/crash_posix.cpp`: watchdog, running-command record, crash report.
 * `src/core/stdexec_ext/watchdog/`: the generic stall detection the command watchdog uses.
 * `src/server/net/guard.hpp`: connection counters reported by `INFO`.
+* Diagrams: [activity_logging_pipeline.puml](diagrams/activity_logging_pipeline.puml), [sequence_crash_report.puml](diagrams/sequence_crash_report.puml).
 
 ## Open questions
 
