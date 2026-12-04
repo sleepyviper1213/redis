@@ -172,8 +172,8 @@ and exits with `_exit`; the parent keeps serving. All POSIX calls live in
 | Kind          | Location                         | Runs with                                  |
 |---------------|----------------------------------|--------------------------------------------|
 | Unit          | `test/core`, `test/server`       | `ctest --preset <preset>`                  |
-| Integration   | `test/integration`               | `scripts/test_server.sh <preset> <config>` |
-| Stress        | `test/stress`                    | `scripts/stress_server.sh <preset> <config>` |
+| Integration   | `test/integration`               | `scripts/test_server.sh <workflow-preset>` |
+| Stress        | `test/stress`                    | `scripts/stress_server.sh <workflow-preset>` |
 | Fuzz          | `test/fuzz`                      | corpus replay: `ctest --preset <preset>`; fuzzing: `cmake --workflow --preset x86_64-linux-gnu-clang-fuzz`, then the binaries |
 
 The stress test (`redis_stress_test`) is not a benchmark. Many clients work on

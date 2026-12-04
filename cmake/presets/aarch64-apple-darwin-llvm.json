@@ -15,7 +15,7 @@
                 "aarch64-apple-darwin-llvm-toolchain"
             ],
             "cacheVariables": {
-                "REDIS_SANITIZER": "Thread;Undefined;Realtime",
+                "REDIS_SANITIZER": "AUTO;Thread;Undefined;Realtime",
                 "CMAKE_MAKE_PROGRAM": "/opt/homebrew/bin/ninja"
             }
         },
@@ -111,6 +111,12 @@
             "configuration": "Release"
         },
         {
+            "name": "aarch64-apple-darwin-llvm-relwithdebinfo",
+            "inherits": "test-base",
+            "configurePreset": "aarch64-apple-darwin-llvm",
+            "configuration": "RelWithDebInfo"
+        },
+        {
             "name": "aarch64-apple-darwin-llvm-coverage",
             "inherits": "test-base",
             "configurePreset": "aarch64-apple-darwin-llvm-coverage",
@@ -173,6 +179,23 @@
                 {
                     "type": "test",
                     "name": "aarch64-apple-darwin-llvm-release"
+                }
+            ]
+        },
+        {
+            "name": "aarch64-apple-darwin-llvm-relwithdebinfo",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "aarch64-apple-darwin-llvm"
+                },
+                {
+                    "type": "build",
+                    "name": "aarch64-apple-darwin-llvm-relwithdebinfo"
+                },
+                {
+                    "type": "test",
+                    "name": "aarch64-apple-darwin-llvm-relwithdebinfo"
                 }
             ]
         },

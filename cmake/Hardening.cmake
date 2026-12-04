@@ -106,6 +106,18 @@ foreach(_cfg IN LISTS REDIS_SANITIZER_CONFIGS)
     endif()
 endforeach()
 
+# Debug and RelWithDebInfo carry ASan and UBSan by default (Sanitizers.cmake):
+# fortify and the UBSan trap treat them like the sanitizer configurations.
+if(REDIS_SANITIZE_AUTO_ACTIVE)
+    foreach(_cfg Debug RelWithDebInfo)
+        if(_rd_san_cfg_genex STREQUAL "")
+            set(_rd_san_cfg_genex "$<CONFIG:${_cfg}>")
+        else()
+            set(_rd_san_cfg_genex "$<OR:${_rd_san_cfg_genex},$<CONFIG:${_cfg}>>")
+        endif()
+    endforeach()
+endif()
+
 # ---------------------------------------------------------------------------
 # Stdlib detection (compiler ID is not the stdlib)
 # ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the integration suite against a freshly started server.
 #
-#   scripts/test_server.sh [configure-preset] [configuration] [port]
+#   scripts/test_server.sh [workflow-preset] [port]
 #
 # Extra server options can be passed in SERVER_ARGS, e.g. to run the same suite
 # with several I/O threads:
@@ -12,14 +12,14 @@
 # the server fails the run.
 #
 # Unit tests need no server and run through CTest instead:
-#   ctest --preset x86_64-linux-gnu-gcc-debug
+#   ctest --preset x86_64-linux-gnu-gcc-relwithdebinfo
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/common.sh
 
-PRESET="${1:-x86_64-linux-gnu-gcc}"
-CONFIG="${2:-Debug}"
-PORT="${3:-6380}"
+resolve_preset "${1:-x86_64-linux-gnu-gcc-relwithdebinfo}" || exit 1
+PRESET="$CONFIGURE_PRESET"
+PORT="${2:-6380}"
 
 SERVER="$(locate_binary "$PRESET" "$CONFIG" redis_server)"
 TESTS="$(locate_binary "$PRESET" "$CONFIG" redis_integration_test)"

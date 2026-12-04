@@ -3,7 +3,7 @@
 # against a fresh server. The Linux counterpart of profile_server.sh (macOS
 # `sample`).
 #
-#   scripts/profile_server_linux.sh [configure-preset] [configuration] [scenario]
+#   scripts/profile_server_linux.sh [workflow-preset] [scenario]
 #
 # Scenarios (as in bench_server.sh): clients (50 clients, no pipelining),
 # pipeline (-P 16) and bigget (GET over KEYSPACE random keys, -P 16; the
@@ -27,9 +27,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/common.sh
 
-PRESET="${1:-x86_64-linux-gnu-gcc}"
-CONFIG="${2:-RelWithDebInfo}"
-SCENARIO="${3:-bigget}"
+resolve_preset "${1:-x86_64-linux-gnu-gcc-relwithdebinfo}" || exit 1
+PRESET="$CONFIGURE_PRESET"
+SCENARIO="${2:-bigget}"
 PORT="${PORT:-6381}"
 DURATION="${DURATION:-10}"
 WARMUP="${WARMUP:-3}"

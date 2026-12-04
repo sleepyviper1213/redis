@@ -6,7 +6,7 @@
 #   clients   50 parallel clients, no pipelining
 #   pipeline  50 clients, 16 commands per batch
 #
-#   scripts/profile_server.sh [configure-preset] [configuration] [clients|pipeline|all]
+#   scripts/profile_server.sh [workflow-preset] [clients|pipeline|all]
 #
 # Profile a build with symbols (RelWithDebInfo), or the frames are unnamed.
 # Knobs: PORT (default 6381), DURATION (seconds sampled, default 10), WARMUP
@@ -20,9 +20,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/common.sh
 
-PRESET="${1:-aarch64-apple-darwin-llvm}"
-CONFIG="${2:-RelWithDebInfo}"
-WHICH="${3:-all}"
+resolve_preset "${1:-aarch64-apple-darwin-llvm-relwithdebinfo}" || exit 1
+PRESET="$CONFIGURE_PRESET"
+WHICH="${2:-all}"
 PORT="${PORT:-6381}"
 DURATION="${DURATION:-10}"
 WARMUP="${WARMUP:-2}"

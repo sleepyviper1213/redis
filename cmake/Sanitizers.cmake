@@ -35,26 +35,8 @@ function(_redis_sanitizer_uninstrumented config reason)
     message(STATUS "${reason}; '${config}' builds WITHOUT instrumentation.")
 endfunction()
 
-# AUTO resolves here, into a normal variable that shadows the cache entry.
-if(REDIS_SANITIZER STREQUAL "AUTO")
-    set(_rd_san_auto OFF)
-    if(PROJECT_IS_TOP_LEVEL
-       AND NOT WIN32
-       AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-        include(CheckCXXSourceCompiles)
-        set(CMAKE_REQUIRED_FLAGS "-fsanitize=address,undefined")
-        set(CMAKE_REQUIRED_LINK_OPTIONS "-fsanitize=address,undefined")
-        check_cxx_source_compiles("int main() { return 0; }" REDIS_HAS_ASAN_UBSAN)
-        unset(CMAKE_REQUIRED_FLAGS)
-        unset(CMAKE_REQUIRED_LINK_OPTIONS)
-        if(REDIS_HAS_ASAN_UBSAN)
-            set(_rd_san_auto "Address;Undefined")
-        endif()
-    endif()
-    set(REDIS_SANITIZER "${_rd_san_auto}")
-    message(STATUS "sanitizers: AUTO resolved to '${REDIS_SANITIZER}'")
-    unset(_rd_san_auto)
-endif()
+# Set by sanitizers/Auto.cmake; Hardening.cmake reads it.
+set(REDIS_SANITIZE_AUTO_ACTIVE FALSE)
 
 if(NOT REDIS_SANITIZER)
     set(REDIS_SANITIZER_CONFIGS
@@ -126,6 +108,10 @@ function(_redis_normalize_sanitizer_token token out_var)
         set(${out_var}
             Undefined
             PARENT_SCOPE)
+    elseif(_u STREQUAL "AUTO")
+        set(${out_var}
+            Auto
+            PARENT_SCOPE)
     elseif(_u STREQUAL "REALTIME" OR _u STREQUAL "RTSAN")
         set(${out_var}
             Realtime
@@ -145,7 +131,7 @@ foreach(_rd_san_token IN LISTS _rd_san_tokens)
         message(
             FATAL_ERROR
                 "REDIS_SANITIZER='${REDIS_SANITIZER}' has '${_rd_san_token}', "
-                "which is not one of: Address, Thread, Undefined, Realtime.")
+                "which is not one of: AUTO, Address, Thread, Undefined, Realtime.")
     endif()
     list(APPEND _rd_san_families "${_rd_san_family}")
 endforeach()
@@ -171,16 +157,18 @@ if(CMAKE_BUILD_TYPE)
 endif()
 
 
-list(GET REDIS_SANITIZER_CONFIGS 0 _rd_san_cfg)
-message(STATUS "sanitizers: extra build type: ${_rd_san_cfg}")
-if(NOT CMAKE_CONFIGURATION_TYPES)
-    message(
-        STATUS
-            "sanitizers: single-config — cmake -DCMAKE_BUILD_TYPE=${_rd_san_cfg}"
-    )
-else()
-    message(
-        STATUS
-            "sanitizers: multi-config  — cmake --build --config ${_rd_san_cfg}")
+if(REDIS_SANITIZER_CONFIGS)
+    list(GET REDIS_SANITIZER_CONFIGS 0 _rd_san_cfg)
+    message(STATUS "sanitizers: extra build type: ${_rd_san_cfg}")
+    if(NOT CMAKE_CONFIGURATION_TYPES)
+        message(
+            STATUS
+                "sanitizers: single-config — cmake -DCMAKE_BUILD_TYPE=${_rd_san_cfg}"
+        )
+    else()
+        message(
+            STATUS
+                "sanitizers: multi-config  — cmake --build --config ${_rd_san_cfg}")
+    endif()
+    unset(_rd_san_cfg)
 endif()
-unset(_rd_san_cfg)

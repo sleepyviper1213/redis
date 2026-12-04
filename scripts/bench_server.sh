@@ -4,7 +4,7 @@
 # rate and the latency (avg, min, p50, p95, p99, max) of each test. Nothing is
 # parsed or aggregated here.
 #
-#   scripts/bench_server.sh [configure-preset] [configuration] [port]
+#   scripts/bench_server.sh [workflow-preset] [port]
 #
 # What the script adds to a bare redis-benchmark:
 #   * it starts the servers, with the same conditions (the reference runs on
@@ -53,9 +53,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/common.sh
 
-PRESET="${1:-x86_64-linux-gnu-gcc}"
-CONFIG="${2:-Release}"
-PORT="${3:-6381}"
+resolve_preset "${1:-x86_64-linux-gnu-gcc-release}" || exit 1
+PRESET="$CONFIGURE_PRESET"
+PORT="${2:-6381}"
 RUNS="${RUNS:-2}"
 REQUESTS="${REQUESTS:-200000}"
 PIPE_REQUESTS="${PIPE_REQUESTS:-8000000}"

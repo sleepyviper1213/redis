@@ -15,7 +15,7 @@
                 "x86_64-linux-gnu-clang-toolchain"
             ],
             "cacheVariables": {
-                "REDIS_SANITIZER": "Thread;Undefined;Realtime"
+                "REDIS_SANITIZER": "AUTO;Thread;Undefined;Realtime"
             }
         },
         {
@@ -136,6 +136,12 @@
             "configuration": "Release"
         },
         {
+            "name": "x86_64-linux-gnu-clang-relwithdebinfo",
+            "inherits": "test-base",
+            "configurePreset": "x86_64-linux-gnu-clang",
+            "configuration": "RelWithDebInfo"
+        },
+        {
             "name": "x86_64-linux-gnu-clang-coverage",
             "inherits": "test-base",
             "configurePreset": "x86_64-linux-gnu-clang-coverage",
@@ -210,6 +216,23 @@
                 {
                     "type": "test",
                     "name": "x86_64-linux-gnu-clang-release"
+                }
+            ]
+        },
+        {
+            "name": "x86_64-linux-gnu-clang-relwithdebinfo",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "x86_64-linux-gnu-clang"
+                },
+                {
+                    "type": "build",
+                    "name": "x86_64-linux-gnu-clang-relwithdebinfo"
+                },
+                {
+                    "type": "test",
+                    "name": "x86_64-linux-gnu-clang-relwithdebinfo"
                 }
             ]
         },

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="340" viewBox="0 0 720 340" font-family="Segoe UI,Helvetica,Arial,sans-serif" role="img" aria-label="Requests per second of this server and Redis on Linux CI runners, four benchmark scenarios">
+<rect width="100%" height="100%" fill="#ffffff" rx="8"/>
+<text x="360.0" y="26" text-anchor="middle" font-size="16" font-weight="600" fill="#1f2328">Requests per second, this server vs Redis 8.0.2 (higher is better)</text>
+<text x="360.0" y="46" text-anchor="middle" font-size="11" fill="#57606a">Linux CI runner, GCC build, best of 2 rounds. Each panel has its own scale.</text>
+<line x1="24" x2="184" y1="270" y2="270" stroke="#d0d7de"/>
+<rect x="46" y="92.0" width="50" height="178.0" fill="#8c959f" rx="2"/>
+<text x="71" y="86.0" text-anchor="middle" font-size="12" font-weight="600" fill="#1f2328">161k</text>
+<rect x="106" y="91.4" width="50" height="178.6" fill="#0969da" rx="2"/>
+<text x="131" y="85.4" text-anchor="middle" font-size="12" font-weight="600" fill="#1f2328">161k</text>
+<text x="104.0" y="290" text-anchor="middle" font-size="12" fill="#1f2328">50 clients, SET</text>
+<line x1="202" x2="362" y1="270" y2="270" stroke="#d0d7de"/>
+<rect x="224" y="116.8" width="50" height="153.2" fill="#8c959f" rx="2"/>
+<text x="249" y="110.8" text-anchor="middle" font-size="12" font-weight="600" fill="#1f2328">72k</text>
+<rect x="284" y="91.4" width="50" height="178.6" fill="#0969da" rx="2"/>
+<text x="309" y="85.4" text-anchor="middle" font-size="12" font-weight="600" fill="#1f2328">84k</text>
+<text x="282.0" y="290" text-anchor="middle" font-size="12" fill="#1f2328">1 client, serial SET</text>
+<line x1="380" x2="540" y1="270" y2="270" stroke="#d0d7de"/>
+<rect x="402" y="109.3" width="50" height="160.7" fill="#8c959f" rx="2"/>
+<text x="427" y="103.3" text-anchor="middle" font-size="12" font-weight="600" fill="#1f2328">1.60M</text>
+<rect x="462" y="91.4" width="50" height="178.6" fill="#0969da" rx="2"/>
+<text x="487" y="85.4" text-anchor="middle" font-size="12" font-weight="600" fill="#1f2328">1.78M</text>
+<text x="460.0" y="290" text-anchor="middle" font-size="12" fill="#1f2328">Pipelined SET, 16 per batch</text>
+<line x1="558" x2="718" y1="270" y2="270" stroke="#d0d7de"/>
+<rect x="580" y="128.3" width="50" height="141.7" fill="#8c959f" rx="2"/>
+<text x="605" y="122.3" text-anchor="middle" font-size="12" font-weight="600" fill="#1f2328">941k</text>
+<rect x="640" y="91.4" width="50" height="178.6" fill="#0969da" rx="2"/>
+<text x="665" y="85.4" text-anchor="middle" font-size="12" font-weight="600" fill="#1f2328">1.19M</text>
+<text x="638.0" y="290" text-anchor="middle" font-size="12" fill="#1f2328">GET, 2M random keys</text>
+<rect x="250" y="312" width="10" height="10" fill="#8c959f"/><text x="265" y="321" font-size="12" fill="#1f2328">Redis</text>
+<rect x="330" y="312" width="10" height="10" fill="#0969da"/><text x="345" y="321" font-size="12" fill="#1f2328">This server</text>
+</svg>

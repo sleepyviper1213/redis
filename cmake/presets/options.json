@@ -26,6 +26,7 @@
             "cacheVariables": {
                 "CMAKE_CONFIGURATION_TYPES": "Debug",
                 "REDIS_ENABLE_COVERAGE": "ON",
+                "REDIS_SANITIZER": "OFF",
                 "REDIS_ENABLE_CCACHE": "OFF",
                 "REDIS_ENABLE_IPO": "OFF"
             }
@@ -38,6 +39,7 @@
             "cacheVariables": {
                 "CMAKE_CONFIGURATION_TYPES": "Debug",
                 "REDIS_ENABLE_STATIC_ANALYZERS": "ON",
+                "REDIS_SANITIZER": "OFF",
                 "REDIS_ENABLE_IPO": "OFF",
                 "REDIS_ENABLE_CCACHE": "ON"
             }

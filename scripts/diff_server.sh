@@ -3,7 +3,7 @@
 # scripts/diff_test.py against both: the same deterministic command stream,
 # failing on the first reply that differs.
 #
-#   scripts/diff_server.sh [configure-preset] [configuration] [port] [reference-port]
+#   scripts/diff_server.sh [workflow-preset] [port] [reference-port]
 #
 # The reference is $REF_SERVER (default: redis-server on PATH). Options for the
 # test go in DIFF_ARGS, e.g. to compare error replies by code only and list
@@ -16,10 +16,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/common.sh
 
-PRESET="${1:-x86_64-linux-gnu-gcc}"
-CONFIG="${2:-Release}"
-PORT="${3:-6385}"
-REF_PORT="${4:-6386}"
+resolve_preset "${1:-x86_64-linux-gnu-gcc-release}" || exit 1
+PRESET="$CONFIGURE_PRESET"
+PORT="${2:-6385}"
+REF_PORT="${3:-6386}"
 REF_SERVER="${REF_SERVER:-redis-server}"
 
 SERVER="$(locate_binary "$PRESET" "$CONFIG" redis_server)"

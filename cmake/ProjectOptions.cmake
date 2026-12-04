@@ -53,10 +53,12 @@ option(REDIS_HARDENING_UBSAN_TRAP
        "Layer UBSan in trap mode over configurations that run no full sanitizer (Clang/GCC)"
        ${PROJECT_IS_TOP_LEVEL})
 
-# AUTO: top-level GCC/Clang builds register Address and Undefined when a link
-# probe shows them working (cmake/Sanitizers.cmake). Thread and Realtime are
-# opt-in: TSan cannot share a binary with ASan. LSan comes with ASan on Linux;
-# MSan is not offered (it needs an instrumented standard library).
+# AUTO builds Debug and RelWithDebInfo with ASan+UBSan, for top-level GCC/Clang
+# builds when a link probe shows them working (cmake/sanitizers/Auto.cmake).
+# OFF turns it off, for profiling. The other values register configurations of
+# their own and can follow AUTO in a list (AUTO;Thread). TSan cannot share a
+# binary with ASan. LSan comes with ASan on Linux; MSan is not offered (it needs
+# an instrumented standard library).
 set(REDIS_SANITIZER
     "AUTO"
     CACHE STRING

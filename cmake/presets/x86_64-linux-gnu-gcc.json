@@ -15,7 +15,7 @@
                 "x86_64-linux-gnu-gcc-toolchain"
             ],
             "cacheVariables": {
-                "REDIS_SANITIZER": "Thread;Undefined"
+                "REDIS_SANITIZER": "AUTO;Thread;Undefined"
             }
         },
         {
@@ -128,6 +128,12 @@
             "configuration": "Release"
         },
         {
+            "name": "x86_64-linux-gnu-gcc-relwithdebinfo",
+            "inherits": "test-base",
+            "configurePreset": "x86_64-linux-gnu-gcc",
+            "configuration": "RelWithDebInfo"
+        },
+        {
             "name": "x86_64-linux-gnu-gcc-coverage",
             "inherits": "test-base",
             "configurePreset": "x86_64-linux-gnu-gcc-coverage",
@@ -196,6 +202,23 @@
                 {
                     "type": "test",
                     "name": "x86_64-linux-gnu-gcc-release"
+                }
+            ]
+        },
+        {
+            "name": "x86_64-linux-gnu-gcc-relwithdebinfo",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "x86_64-linux-gnu-gcc"
+                },
+                {
+                    "type": "build",
+                    "name": "x86_64-linux-gnu-gcc-relwithdebinfo"
+                },
+                {
+                    "type": "test",
+                    "name": "x86_64-linux-gnu-gcc-relwithdebinfo"
                 }
             ]
         },

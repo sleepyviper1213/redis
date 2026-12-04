@@ -97,12 +97,13 @@ Checked by configuring in CI (Linux GCC and Clang), not by unit tests.
 
 | ID | Scenario | Input | Expected |
 |----|----------|-------|----------|
-| TC-338 | AUTO registers the sanitizer configurations | `cmake -S . -B b` on GCC/Clang, no preset | Log: `sanitizers: AUTO resolved to 'Address;Undefined'`; configurations include `AddressSanitizer` |
-| TC-339 | AUTO falls back to OFF when the probe fails | A toolchain without libasan, or MinGW | Log: resolved to `''`; no sanitizer configuration; configure succeeds |
+| TC-338 | AUTO instruments Debug and RelWithDebInfo | `cmake -S . -B b` on GCC/Clang, no preset | Log: `sanitizers: Debug and RelWithDebInfo build with ASan+UBSan`; no extra configuration types registered |
+| TC-339 | AUTO does nothing when the probe fails or on Windows | A toolchain without libasan, or MinGW | Log says the probe failed or AUTO needs GCC/Clang; Debug and RelWithDebInfo are uninstrumented; configure succeeds |
 | TC-340 | Release is hardened | Release compile commands | `-D_FORTIFY_SOURCE=3` (GCC 12+/Clang 16+), `-fstack-protector-strong`, `-fstack-clash-protection`, `-fsanitize-trap=undefined` present |
 | TC-341 | Debug and sanitizer configurations skip fortify | Debug and AddressSanitizer compile commands | No `_FORTIFY_SOURCE`; sanitizer configurations have no trap flags |
 | TC-342 | LTO applies to Release only among the dev configurations | Release and Debug link lines | `-flto` in Release and RelWithDebInfo, absent in Debug |
-| TC-343 | Presets are unaffected by AUTO | `x86_64-linux-gnu-gcc-release` configure | `REDIS_SANITIZER` is `OFF`; no sanitizer configuration registered |
+| TC-343 | The coverage and analysis presets turn the sanitizers off | `x86_64-linux-gnu-gcc-coverage` configure | `REDIS_SANITIZER` is `OFF`; Debug is uninstrumented |
+| TC-344 | Debug and RelWithDebInfo carry ASan and UBSan | Debug and RelWithDebInfo compile and link commands on GCC/Clang | `-fsanitize=address,undefined` and `NDEBUG_SANITIZER` (non-asan deps) present; Release has neither; `-DREDIS_SANITIZER=OFF` removes them |
 
 ## Entry and exit criteria
 

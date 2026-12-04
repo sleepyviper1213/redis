@@ -3,7 +3,7 @@
 # through a fill, a mass delete and a refill with a different value size, the
 # pattern that fragments a C library heap (TC-276, ADR-0011).
 #
-#   scripts/bench_memory.sh [configure-preset] [configuration] [port]
+#   scripts/bench_memory.sh [workflow-preset] [port]
 #
 #   fill    KEYS random keys each of 16, 200 and 2000-byte values
 #   delete  most of the 2000-byte keys, half of the 200-byte ones
@@ -23,9 +23,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/common.sh
 
-PRESET="${1:-x86_64-linux-gnu-gcc}"
-CONFIG="${2:-Release}"
-PORT="${3:-6381}"
+resolve_preset "${1:-x86_64-linux-gnu-gcc-release}" || exit 1
+PRESET="$CONFIGURE_PRESET"
+PORT="${2:-6381}"
 KEYS="${KEYS:-200000}"
 REF_SERVER="${REF_SERVER:-}"
 REF_PORT="${REF_PORT:-6382}"
