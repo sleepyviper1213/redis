@@ -91,6 +91,19 @@ scenarios fork a child, sandbox it, and look at how it ends, so a failure cannot
 | TC-336 | Everything the server does still works under the sandbox | The integration, stress and persistence suites against a server started with the default (`--sandbox` on), `BGSAVE` and `BGREWRITEAOF` included | Every suite passes; no `SIGSYS` report in the log | Integration | Every CI suite on the Linux debug and release builds, which start the server with its defaults | none | Gap |
 | TC-337 | The sandbox can be turned off, and is a no-op off Linux | `--sandbox no` on Linux; the default on Windows and macOS | Startup logs that the sandbox is off (or unavailable on this platform), and nothing is restricted | Integration | None found | none | Gap |
 
+## 5. Build safety defaults (DX-82)
+
+Checked by configuring in CI (Linux GCC and Clang), not by unit tests.
+
+| ID | Scenario | Input | Expected |
+|----|----------|-------|----------|
+| TC-338 | AUTO registers the sanitizer configurations | `cmake -S . -B b` on GCC/Clang, no preset | Log: `sanitizers: AUTO resolved to 'Address;Undefined'`; configurations include `AddressSanitizer` |
+| TC-339 | AUTO falls back to OFF when the probe fails | A toolchain without libasan, or MinGW | Log: resolved to `''`; no sanitizer configuration; configure succeeds |
+| TC-340 | Release is hardened | Release compile commands | `-D_FORTIFY_SOURCE=3` (GCC 12+/Clang 16+), `-fstack-protector-strong`, `-fstack-clash-protection`, `-fsanitize-trap=undefined` present |
+| TC-341 | Debug and sanitizer configurations skip fortify | Debug and AddressSanitizer compile commands | No `_FORTIFY_SOURCE`; sanitizer configurations have no trap flags |
+| TC-342 | LTO applies to Release only among the dev configurations | Release and Debug link lines | `-flto` in Release and RelWithDebInfo, absent in Debug |
+| TC-343 | Presets are unaffected by AUTO | `x86_64-linux-gnu-gcc-release` configure | `REDIS_SANITIZER` is `OFF`; no sanitizer configuration registered |
+
 ## Entry and exit criteria
 
 * **Entry**: the server builds; the unit suite runs in the chosen preset; for the Integration scenarios, a Linux or
