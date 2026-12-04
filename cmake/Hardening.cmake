@@ -325,10 +325,20 @@ set_property(GLOBAL PROPERTY REDIS_HARDENING_ENABLED ${_enable_hardening})
 # Public helper
 # ---------------------------------------------------------------------------
 
-# Every configuration is hardened, Release included. Kept as a function so the
-# call sites below stay one line each.
+# Release is hardened only with REDIS_HARDENING_RELEASE: fortify, library
+# assertions, stack protector and trap-mode UBSan cost 40-50 % of GCC's pipelined
+# and random-key throughput, and Release is the benchmarked build. Every other
+# configuration is hardened. Kept as a function so the call sites stay one line.
 function(_redis_harden_all out_var)
-    set(${out_var} "${ARGN}" PARENT_SCOPE)
+    if(REDIS_HARDENING_RELEASE)
+        set(${out_var} "${ARGN}" PARENT_SCOPE)
+        return()
+    endif()
+    set(_wrapped "")
+    foreach(_item IN LISTS ARGN)
+        list(APPEND _wrapped "$<$<NOT:$<CONFIG:Release>>:${_item}>")
+    endforeach()
+    set(${out_var} "${_wrapped}" PARENT_SCOPE)
 endfunction()
 
 function(enable_hardening target)

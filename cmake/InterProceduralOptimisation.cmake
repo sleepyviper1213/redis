@@ -24,15 +24,17 @@ if(NOT _rd_has_ipo)
 endif()
 
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
-set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO ON)
+# Not RelWithDebInfo: it is the instrumented development build (ASan+UBSan), and
+# ThinLTO with it failed to link a libFuzzer replay harness on Clang (an
+# undefined std::string::swap that the sanitizer-only configurations never hit).
 
 if(_rd_link_lto STREQUAL _rd_link_default)
-    message(STATUS "IPO/LTO: on for Release and RelWithDebInfo")
+    message(STATUS "IPO/LTO: on for Release")
 else()
     set(CMAKE_LINKER_TYPE
-        "$<IF:$<CONFIG:Release,RelWithDebInfo>,${_rd_link_lto},${_rd_link_default}>")
+        "$<IF:$<CONFIG:Release>,${_rd_link_lto},${_rd_link_default}>")
     message(STATUS
-            "IPO/LTO: on for Release and RelWithDebInfo, which link with "
+            "IPO/LTO: on for Release, which links with "
             "${_rd_link_lto} — ${_rd_link_default} cannot read this compiler's "
             "LTO objects. Other configurations keep ${_rd_link_default}.")
 endif()

@@ -7,11 +7,11 @@
 A Redis-compatible in-memory key-value server written from scratch in C++23.  
 Point `redis-cli`, `redis-benchmark`, or any Redis client library at it — no client changes required.
 
-On Linux CI runners it matches real Redis on simple writes and is up to **26–30 % faster** on pipelined and random-key reads.
+On Linux CI runners it is level with real Redis on single-key writes and **11–27 % faster** on pipelined and random-key work, with both GCC and Clang. Numbers and method are under [Performance](#performance).
 
 ![Throughput relative to Redis 8.0.2](docs/images/perf_vs_redis.svg)
 
-*Requests per second on a Linux CI runner (GCC build). Full method and caveats are in the [Benchmark report](docs/evaluation/benchmark_report.md).*
+*Requests per second on Linux CI runners, Release build, Redis in the same job. Runner noise is large, so treat small gaps as ties. Full method and caveats are in the [Benchmark report](docs/evaluation/benchmark_report.md).*
 
 ```console
 $ redis-cli -p 6379 SET greeting hello EX 60
@@ -76,16 +76,18 @@ All options can also be set via the corresponding environment variables.
 
 ## Performance
 
-Summary of results from the CI benchmark workflow (shared `ubuntu-24.04` runner, Redis 8.0.2 as reference):
+Best of 2 rounds from the CI benchmark workflow (run 47279113646, branch `bench/no-hardening`, commit `fb1cbd4`): shared 4-CPU `ubuntu-24.04` runner, server on CPUs 0-1, 2 client threads on CPUs 2-3, Redis 8.0.2 as reference, Release build with LTO. Shared runners are noisy, so read gaps under about 5 % as ties.
 
-| Scenario | This server (GCC) | Redis | Relative |
-|----------|------------------:|------:|---------:|
-| 50 clients, `SET` | 161 k rps | 161 k rps | ≈ 1× |
-| 1 client, serial `SET` | 84 k rps | 72 k rps | **+17 %** |
-| Pipelined (`-P 16`) `SET` | **1.78 M rps** | 1.60 M rps | **+11 %** |
-| `GET` over 2 M random keys (pipelined) | **1.19 M rps** | 0.94 M rps | **+26 %** |
+| Scenario | GCC | Redis | | Clang | Redis | |
+|----------|----:|------:|-|------:|------:|-|
+| 50 clients, `SET` | 78,462 rps | 80,386 rps | 98 % | 100,100 rps | 104,112 rps | 96 % |
+| 1 client, serial `SET` | 23,838 rps | 22,371 rps | +7 % | 39,968 rps | 38,052 rps | +5 % |
+| Pipelined (`-P 16`) `SET` | **1,142,694 rps** | 1,031,859 rps | **+11 %** | **1,683,856 rps** | 1,523,229 rps | **+11 %** |
+| `GET`, 2 M random keys, pipelined | **914,077 rps** | 761,615 rps | **+20 %** | **1,230,580 rps** | 969,110 rps | **+27 %** |
+| `MSET`, 10 keys | **347,645 rps** | 145,127 rps | **+140 %** | **420,787 rps** | 169,895 rps | **+148 %** |
+| `MGET`, 10 keys | **222,148 rps** | 173,641 rps | **+28 %** | **380,735 rps** | 185,770 rps | **+105 %** |
 
-Clang builds show similar or slightly higher gains on the pipelined and random-key workloads.
+Release is built without hardening (`_FORTIFY_SOURCE`, library assertions, stack protector, trap-mode UBSan); with it, GCC reached only 58 % of Redis on pipelined `SET` and 65 % on random-key `GET`. Set `REDIS_HARDENING_RELEASE=ON` to harden Release; see [docs/build.md](docs/build.md). Absolute rates differ between runs because the runners differ, so only the gap to Redis in the same job means anything.
 
 The large-value / random-key advantage comes mainly from zero-copy argument parsing (`string_view` into the read buffer) and writing replies directly into the output buffer. The keyspace uses `absl::flat_hash_map` by default (configurable to `boost::unordered_flat_map` or `std::unordered_map`).
 

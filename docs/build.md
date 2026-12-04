@@ -70,9 +70,10 @@ For a top-level build, the CMake options default to:
 | Option | Default | Effect |
 |--------|---------|--------|
 | `REDIS_SANITIZER` | `AUTO` | GCC/Clang outside Windows: if a link probe shows ASan and UBSan working, Debug and RelWithDebInfo build with ASan+UBSan. Release is never instrumented. `Address`, `Thread`, `Undefined` and `Realtime` register configurations of their own and can follow `AUTO` in a list (`AUTO;Thread`); there is no MSan. `OFF` turns all of it off |
-| `REDIS_HARDENING` | `ON` | Release included: `_FORTIFY_SOURCE` (3 on GCC 12+/Clang 16+, not in Debug or sanitizer configurations), `_GLIBCXX_ASSERTIONS` or `_LIBCPP_HARDENING_MODE`, stack protector and clash protection, CET; MSVC gets `/sdl /GS /guard:cf` and linker flags |
+| `REDIS_HARDENING_RELEASE` | `OFF` | Release is not hardened unless this is `ON`: on CI runners hardening cost GCC 40-50 % of pipelined and random-key throughput. Benchmarks use the unhardened Release |
+| `REDIS_HARDENING` | `ON` | Every configuration except Release (unless `REDIS_HARDENING_RELEASE`): `_FORTIFY_SOURCE` (3 on GCC 12+/Clang 16+, not in Debug or sanitizer configurations), `_GLIBCXX_ASSERTIONS` or `_LIBCPP_HARDENING_MODE`, stack protector and clash protection, CET; MSVC gets `/sdl /GS /guard:cf` and linker flags |
 | `REDIS_HARDENING_UBSAN_TRAP` | `ON` | UBSan in trap mode on configurations that run no sanitizer |
-| `REDIS_ENABLE_IPO` | `ON` | LTO for Release and RelWithDebInfo, when `check_ipo_supported` passes |
+| `REDIS_ENABLE_IPO` | `ON` | LTO for Release only (RelWithDebInfo is the instrumented development build), when `check_ipo_supported` passes |
 | `REDIS_BUILD_FUZZERS` | `OFF` | Clang only; instruments the whole tree, so it is never automatic |
 
 The development trees set `REDIS_SANITIZER=AUTO`; the plain trees list their own families (`Thread;Undefined`, plus `Realtime` on Clang and macOS); the fuzz tree says `Address`; the coverage, analysis and jemalloc presets say `OFF`.

@@ -9,7 +9,7 @@ option(REDIS_INSTALL "Generate the install target" ${PROJECT_IS_TOP_LEVEL})
 option(REDIS_ENABLE_CCACHE
        "Use ccache as the compiler launcher when found" ${PROJECT_IS_TOP_LEVEL})
 option(REDIS_ENABLE_IPO
-       "Enable IPO/LTO on the Release and RelWithDebInfo configurations (still gated by check_ipo_supported)"
+       "Enable IPO/LTO on the Release configuration (still gated by check_ipo_supported)"
        ${PROJECT_IS_TOP_LEVEL})
 option(REDIS_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(REDIS_ENABLE_COVERAGE "Instrument for coverage reporting" OFF)
@@ -37,8 +37,9 @@ endif()
 
 # ON / fast    → enable with libc++ fast mode (recommended default)
 #
-# Every configuration is hardened, Release included (_FORTIFY_SOURCE needs
-# optimisation, so it is Release and RelWithDebInfo that benefit from it).
+# Every configuration except Release is hardened by default: hardening Release
+# measured 40-50 % slower on GCC's pipelined and random-key benchmarks, so it
+# is opt-in with REDIS_HARDENING_RELEASE.
 #
 # Hardening does NOT undefine NDEBUG: a raw assert() stays compiled out of a
 # configuration that defines it. The checks that remain come from the standard
@@ -48,6 +49,10 @@ set(REDIS_HARDENING
     "ON"
     CACHE STRING "Hardening level: OFF | ON | none | fast | extensive | debug")
 set_property(CACHE REDIS_HARDENING PROPERTY STRINGS OFF ON none fast extensive debug)
+
+option(REDIS_HARDENING_RELEASE
+       "Harden the Release configuration too (costs throughput; see docs/build.md)"
+       OFF)
 
 option(REDIS_HARDENING_UBSAN_TRAP
        "Layer UBSan in trap mode over configurations that run no full sanitizer (Clang/GCC)"
