@@ -41,9 +41,9 @@ if ! REDIS_TEST_PORT="$PORT" "$TESTS" --order rand; then
         echo "The server has exited." >&2
     fi
     echo "--- server stderr ---" >&2
-    tail -n 80 "$WORKDIR/server.stderr" >&2 || true
+    symbolize_file "$WORKDIR/server.stderr" 80 >&2
     echo "--- server log ---" >&2
-    tail -n 30 "$WORKDIR/redis_server.log" >&2 || true
+    symbolize_file "$WORKDIR/redis_server.log" 30 >&2
     exit 1
 fi
 stop_server "$WORKDIR"

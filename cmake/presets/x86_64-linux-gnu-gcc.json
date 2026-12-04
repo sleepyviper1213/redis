@@ -9,26 +9,27 @@
         {
             "name": "x86_64-linux-gnu-gcc",
             "displayName": "Linux GCC",
-            "description": "One Ninja Multi-Config tree: Debug, Release, RelWithDebInfo, ThreadSanitizer and UndefinedSanitizer. Only the sanitizer configurations are instrumented.",
+            "description": "One Ninja Multi-Config tree: Release, ThreadSanitizer and UndefinedSanitizer. Only the sanitizer configurations are instrumented. Debug and RelWithDebInfo exist here uninstrumented, for profiling; the development builds are in the -asan tree.",
             "inherits": [
                 "dev-options",
                 "x86_64-linux-gnu-gcc-toolchain"
             ],
             "cacheVariables": {
-                "REDIS_SANITIZER": "AUTO;Thread;Undefined"
+                "REDIS_SANITIZER": "Thread;Undefined"
             }
         },
         {
             "name": "x86_64-linux-gnu-gcc-asan",
-            "displayName": "Linux GCC / AddressSanitizer",
-            "description": "A tree of its own: the dependencies are built with AddressSanitizer too (see asan-deps-*), which a shared tree cannot do for one configuration only. Build only the AddressSanitizer configuration here.",
+            "displayName": "Linux GCC / development (ASan+UBSan)",
+            "description": "The development tree: Debug and RelWithDebInfo build with ASan and UBSan (REDIS_SANITIZER=AUTO), and the dependencies are built with AddressSanitizer too (see asan-deps-*), which a shared tree cannot do for one configuration only. Release and the other sanitizers live in the plain tree, whose dependencies are not instrumented.",
             "inherits": [
                 "asan-deps-gcc",
                 "dev-options",
                 "x86_64-linux-gnu-gcc-toolchain"
             ],
             "cacheVariables": {
-                "REDIS_SANITIZER": "Address"
+                "REDIS_SANITIZER": "AUTO",
+                "CMAKE_CONFIGURATION_TYPES": "Debug;RelWithDebInfo"
             }
         },
         {
@@ -58,14 +59,15 @@
             "cacheVariables": {
                 "CMAKE_CONFIGURATION_TYPES": "Debug;Release",
                 "REDIS_USE_JEMALLOC": "ON",
-                "VCPKG_MANIFEST_FEATURES": "jemalloc"
+                "VCPKG_MANIFEST_FEATURES": "jemalloc",
+                "REDIS_SANITIZER": "OFF"
             }
         }
     ],
     "buildPresets": [
         {
             "name": "x86_64-linux-gnu-gcc-debug",
-            "configurePreset": "x86_64-linux-gnu-gcc",
+            "configurePreset": "x86_64-linux-gnu-gcc-asan",
             "configuration": "Debug"
         },
         {
@@ -75,7 +77,7 @@
         },
         {
             "name": "x86_64-linux-gnu-gcc-relwithdebinfo",
-            "configurePreset": "x86_64-linux-gnu-gcc",
+            "configurePreset": "x86_64-linux-gnu-gcc-asan",
             "configuration": "RelWithDebInfo"
         },
         {
@@ -87,11 +89,6 @@
             "name": "x86_64-linux-gnu-gcc-analysis",
             "configurePreset": "x86_64-linux-gnu-gcc-analysis",
             "configuration": "Debug"
-        },
-        {
-            "name": "x86_64-linux-gnu-gcc-asan",
-            "configurePreset": "x86_64-linux-gnu-gcc-asan",
-            "configuration": "AddressSanitizer"
         },
         {
             "name": "x86_64-linux-gnu-gcc-tsan",
@@ -117,8 +114,8 @@
     "testPresets": [
         {
             "name": "x86_64-linux-gnu-gcc-debug",
-            "inherits": "test-base",
-            "configurePreset": "x86_64-linux-gnu-gcc",
+            "inherits": "asan-test-base",
+            "configurePreset": "x86_64-linux-gnu-gcc-asan",
             "configuration": "Debug"
         },
         {
@@ -129,8 +126,8 @@
         },
         {
             "name": "x86_64-linux-gnu-gcc-relwithdebinfo",
-            "inherits": "test-base",
-            "configurePreset": "x86_64-linux-gnu-gcc",
+            "inherits": "asan-test-base",
+            "configurePreset": "x86_64-linux-gnu-gcc-asan",
             "configuration": "RelWithDebInfo"
         },
         {
@@ -138,12 +135,6 @@
             "inherits": "test-base",
             "configurePreset": "x86_64-linux-gnu-gcc-coverage",
             "configuration": "Debug"
-        },
-        {
-            "name": "x86_64-linux-gnu-gcc-asan",
-            "inherits": "asan-test-base",
-            "configurePreset": "x86_64-linux-gnu-gcc-asan",
-            "configuration": "AddressSanitizer"
         },
         {
             "name": "x86_64-linux-gnu-gcc-tsan",
@@ -176,7 +167,7 @@
             "steps": [
                 {
                     "type": "configure",
-                    "name": "x86_64-linux-gnu-gcc"
+                    "name": "x86_64-linux-gnu-gcc-asan"
                 },
                 {
                     "type": "build",
@@ -210,7 +201,7 @@
             "steps": [
                 {
                     "type": "configure",
-                    "name": "x86_64-linux-gnu-gcc"
+                    "name": "x86_64-linux-gnu-gcc-asan"
                 },
                 {
                     "type": "build",
@@ -249,23 +240,6 @@
                 {
                     "type": "build",
                     "name": "x86_64-linux-gnu-gcc-analysis"
-                }
-            ]
-        },
-        {
-            "name": "x86_64-linux-gnu-gcc-asan",
-            "steps": [
-                {
-                    "type": "configure",
-                    "name": "x86_64-linux-gnu-gcc-asan"
-                },
-                {
-                    "type": "build",
-                    "name": "x86_64-linux-gnu-gcc-asan"
-                },
-                {
-                    "type": "test",
-                    "name": "x86_64-linux-gnu-gcc-asan"
                 }
             ]
         },

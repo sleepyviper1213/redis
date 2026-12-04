@@ -42,6 +42,16 @@ scripts/run.sh x86_64-linux-gnu-gcc-release -- --port 6379 --dump ./dump.snap
 
 ## Presets
 
+Two trees per toolchain. The **development tree** (`x86_64-linux-gnu-gcc-asan`,
+`-clang-asan`, `aarch64-apple-darwin-llvm-asan`) holds Debug and RelWithDebInfo,
+built with ASan and UBSan, and its vcpkg dependencies are built with ASan too:
+instrumented code and uninstrumented dependencies do not mix (Abseil's poisoning,
+libstdc++ string annotations, linker errors). Release, TSan, UBSan and RTSan
+cannot link ASan-built dependencies, so they live in the **plain tree**
+(`x86_64-linux-gnu-gcc`, ...), whose dependencies are not instrumented. The
+workflow presets pick the right tree: `-debug` and `-relwithdebinfo` use the
+development tree; `-release`, `-tsan`, `-ubsan` and `-rtsan` the plain one.
+
 `cmake --list-presets=all` shows every configuration. The ones CI runs:
 
 | Preset                   | What it checks |
@@ -49,7 +59,6 @@ scripts/run.sh x86_64-linux-gnu-gcc-release -- --port 6379 --dump ./dump.snap
 | `x86_64-linux-gnu-gcc-relwithdebinfo`        | Default development build (ASan + UBSan): GCC, unit + integration tests |
 | `x86_64-linux-gnu-gcc-release`      | Optimised build with LTO |
 | `x86_64-linux-gnu-clang-relwithdebinfo`      | Clang build, same role |
-| `x86_64-linux-gnu-gcc-asan`         | AddressSanitizer + UndefinedBehaviorSanitizer |
 | `x86_64-linux-gnu-gcc-tsan`         | ThreadSanitizer |
 | `aarch64-apple-darwin-llvm-relwithdebinfo` | macOS build with Homebrew LLVM, unit + integration tests |
 | `x86_64-linux-gnu-clang-analysis`   | clang-tidy and cppcheck over every file |
@@ -66,19 +75,18 @@ For a top-level build, the CMake options default to:
 | `REDIS_ENABLE_IPO` | `ON` | LTO for Release and RelWithDebInfo, when `check_ipo_supported` passes |
 | `REDIS_BUILD_FUZZERS` | `OFF` | Clang only; instruments the whole tree, so it is never automatic |
 
-The presets leave `REDIS_SANITIZER` at `AUTO`, except where they set it: the shared trees list `AUTO` plus their families (`AUTO;Thread;...`), the ASan trees say `Address`, and the coverage and analysis presets say `OFF`.
+The development trees set `REDIS_SANITIZER=AUTO`; the plain trees list their own families (`Thread;Undefined`, plus `Realtime` on Clang and macOS); the fuzz tree says `Address`; the coverage, analysis and jemalloc presets say `OFF`.
 
 ## Profiling
 
-`RelWithDebInfo` is the default development and CI configuration, and it carries
-ASan and UBSan, so it is the wrong build to profile: the sanitizer runtime
-dominates the samples. To profile, turn the sanitizers off and build again:
+RelWithDebInfo in the development tree carries ASan and UBSan, so it is the wrong
+build to profile: the sanitizer runtime dominates the samples. The plain tree has
+an uninstrumented RelWithDebInfo, and the `-profile` name selects it:
 
 ```sh
-cmake --preset x86_64-linux-gnu-gcc -DREDIS_SANITIZER=OFF \
-      -DCMAKE_CXX_FLAGS=-fno-omit-frame-pointer
-cmake --build --preset x86_64-linux-gnu-gcc-relwithdebinfo --target redis_server
-scripts/profile_server_linux.sh x86_64-linux-gnu-gcc-relwithdebinfo
+cmake --preset x86_64-linux-gnu-gcc -DCMAKE_CXX_FLAGS=-fno-omit-frame-pointer
+cmake --build build/x86_64-linux-gnu-gcc --config RelWithDebInfo --target redis_server
+scripts/profile_server_linux.sh x86_64-linux-gnu-gcc-profile
 ```
 
-`profile.yml` does the same. Benchmarks use Release, which is never instrumented.
+`profile.yml` does the same. Benchmarks use Release, never instrumented.

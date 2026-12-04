@@ -93,7 +93,7 @@ jobs:
         # Frame pointers, for the call-graph samples. Passed as a project flag,
         # not through CXXFLAGS, so vcpkg's dependency builds (and their cache)
         # are unchanged.
-        run: cmake --preset ${{ matrix.preset }} -DCMAKE_CXX_FLAGS=-fno-omit-frame-pointer -DREDIS_SANITIZER=OFF
+        run: cmake --preset ${{ matrix.preset }} -DCMAKE_CXX_FLAGS=-fno-omit-frame-pointer
       - name: Save the built dependencies
         # Right after the configure that built them, so a failure later (or a
         # cancelled run) does not throw away the slow part. Skipped on an exact
@@ -106,7 +106,7 @@ jobs:
           key: vcpkg-${{ matrix.preset }}-${{ hashFiles('vcpkg.json') }}
       - name: Build with symbols
         run: |
-          cmake --build --preset ${{ matrix.preset }}-relwithdebinfo --target redis_server
+          cmake --build build/${{ matrix.preset }} --config RelWithDebInfo --target redis_server
           ccache --show-stats
       - name: Profile
         env:
@@ -120,7 +120,7 @@ jobs:
           mkdir -p profile
           report="profile/${{ matrix.compiler }}.txt"
           echo "${{ matrix.compiler }}, runner: $(nproc) CPUs" | tee "$report"
-          bash scripts/profile_server_linux.sh ${{ matrix.preset }}-relwithdebinfo \
+          bash scripts/profile_server_linux.sh ${{ matrix.preset }}-profile \
             "${{ inputs.scenario || 'bigget' }}" | tee -a "$report"
           { echo '```'; cat "$report"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Profile without pipelining
@@ -135,7 +135,7 @@ jobs:
         run: |
           report="profile/${{ matrix.compiler }}-clients.txt"
           echo "${{ matrix.compiler }}, clients (no pipelining), runner: $(nproc) CPUs" | tee "$report"
-          bash scripts/profile_server_linux.sh ${{ matrix.preset }}-relwithdebinfo \
+          bash scripts/profile_server_linux.sh ${{ matrix.preset }}-profile \
             clients | tee -a "$report"
           { echo '```'; cat "$report"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Profile with a keyspace that fits the CPU caches
@@ -147,7 +147,7 @@ jobs:
         run: |
           report="profile/${{ matrix.compiler }}-small.txt"
           echo "${{ matrix.compiler }}, KEYSPACE=10000, runner: $(nproc) CPUs" | tee "$report"
-          bash scripts/profile_server_linux.sh ${{ matrix.preset }}-relwithdebinfo             bigget | tee -a "$report"
+          bash scripts/profile_server_linux.sh ${{ matrix.preset }}-profile             bigget | tee -a "$report"
           { echo '```'; cat "$report"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the profile
         # Even when a later step fails, or the profile is partial. One artifact

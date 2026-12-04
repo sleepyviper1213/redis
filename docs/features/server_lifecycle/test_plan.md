@@ -103,7 +103,7 @@ Checked by configuring in CI (Linux GCC and Clang), not by unit tests.
 | TC-341 | Debug and sanitizer configurations skip fortify | Debug and AddressSanitizer compile commands | No `_FORTIFY_SOURCE`; sanitizer configurations have no trap flags |
 | TC-342 | LTO applies to Release only among the dev configurations | Release and Debug link lines | `-flto` in Release and RelWithDebInfo, absent in Debug |
 | TC-343 | The coverage and analysis presets turn the sanitizers off | `x86_64-linux-gnu-gcc-coverage` configure | `REDIS_SANITIZER` is `OFF`; Debug is uninstrumented |
-| TC-344 | Debug and RelWithDebInfo carry ASan and UBSan | Debug and RelWithDebInfo compile and link commands on GCC/Clang | `-fsanitize=address,undefined` and `NDEBUG_SANITIZER` (non-asan deps) present; Release has neither; `-DREDIS_SANITIZER=OFF` removes them |
+| TC-344 | Debug and RelWithDebInfo carry ASan and UBSan | Debug and RelWithDebInfo compile and link commands on GCC/Clang | `-fsanitize=address,undefined` and `NDEBUG_SANITIZER` (non-asan deps) present; Release has neither; the plain tree has neither |
 
 ## Entry and exit criteria
 

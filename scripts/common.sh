@@ -5,9 +5,11 @@
 #
 # Takes a workflow preset name (cmake --list-presets=workflow), for example
 # x86_64-linux-gnu-gcc-release, and sets CONFIGURE_PRESET (where the binaries
-# live: build/<configure-preset>/) and CONFIG (the configuration). The
-# relwithdebinfo suffix, which has a build preset but no workflow, is accepted
-# too. Sets WORKFLOW_PRESET.
+# live: build/<configure-preset>/) and CONFIG (the configuration). Debug and
+# RelWithDebInfo live in the -asan tree (ASan+UBSan, dependencies built with
+# ASan too); Release and the other sanitizers in the plain tree. The extra
+# suffix -profile means RelWithDebInfo in the plain tree, uninstrumented, for
+# profiling. Sets WORKFLOW_PRESET.
 resolve_preset() {
     local name="$1" base suffix
     WORKFLOW_PRESET="$name"
@@ -18,12 +20,12 @@ resolve_preset() {
             suffix="${name##*-}"
             base="${name%-*}"
             case "$suffix" in
-                debug)          CONFIGURE_PRESET="$base";          CONFIG=Debug ;;
+                debug)          CONFIGURE_PRESET="$base-asan";     CONFIG=Debug ;;
                 release)        CONFIGURE_PRESET="$base";          CONFIG=Release ;;
-                relwithdebinfo) CONFIGURE_PRESET="$base";          CONFIG=RelWithDebInfo ;;
+                relwithdebinfo) CONFIGURE_PRESET="$base-asan";     CONFIG=RelWithDebInfo ;;
+                profile)        CONFIGURE_PRESET="$base";          CONFIG=RelWithDebInfo ;;
                 coverage)       CONFIGURE_PRESET="$base-coverage"; CONFIG=Debug ;;
                 analysis)       CONFIGURE_PRESET="$base-analysis"; CONFIG=Debug ;;
-                asan)           CONFIGURE_PRESET="$base-asan";     CONFIG=AddressSanitizer ;;
                 fuzz)           CONFIGURE_PRESET="$base-fuzz";     CONFIG=AddressSanitizer ;;
                 tsan)           CONFIGURE_PRESET="$base";          CONFIG=ThreadSanitizer ;;
                 ubsan)          CONFIGURE_PRESET="$base";          CONFIG=UndefinedSanitizer ;;
@@ -51,6 +53,19 @@ locate_binary() {
     echo "error: $target not found for preset '$preset' ($config)." >&2
     echo "       Build it first: cmake --workflow --preset ${WORKFLOW_PRESET:-<workflow-preset>}" >&2
     return 1
+}
+
+# symbolize_file <file> [tail-lines]
+#
+# Print a server's stderr or log, with the frames of any crash report turned
+# into functions and source lines (scripts/symbolize.sh, DX-98): the reporter
+# prints only "binary+offset". The raw text when no symbolizer is installed.
+symbolize_file() {
+    local tmp
+    tmp="$(mktemp)"
+    if [ -n "${2:-}" ]; then tail -n "$2" "$1" >"$tmp" 2>/dev/null || true; else cat "$1" >"$tmp" 2>/dev/null || true; fi
+    scripts/symbolize.sh "$tmp" 2>/dev/null || cat "$tmp"
+    rm -f "$tmp"
 }
 
 # start_server <binary> <port> <workdir> [server args...]
@@ -110,9 +125,9 @@ stop_server() {
     fi
     if [ "$status" -ne 0 ]; then
         echo "---- server stderr ----" >&2
-        cat "$workdir/server.stderr" >&2
+        symbolize_file "$workdir/server.stderr" >&2
         echo "---- end of server log ----" >&2
-        tail -n 50 "$workdir/redis_server.log" >&2
+        symbolize_file "$workdir/redis_server.log" 50 >&2
         return 1
     fi
 }

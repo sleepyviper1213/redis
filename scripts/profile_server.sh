@@ -20,7 +20,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/common.sh
 
-resolve_preset "${1:-aarch64-apple-darwin-llvm-relwithdebinfo}" || exit 1
+resolve_preset "${1:-aarch64-apple-darwin-llvm-profile}" || exit 1
 PRESET="$CONFIGURE_PRESET"
 WHICH="${2:-all}"
 PORT="${PORT:-6381}"

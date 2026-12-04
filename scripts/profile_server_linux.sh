@@ -27,7 +27,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/common.sh
 
-resolve_preset "${1:-x86_64-linux-gnu-gcc-relwithdebinfo}" || exit 1
+resolve_preset "${1:-x86_64-linux-gnu-gcc-profile}" || exit 1
 PRESET="$CONFIGURE_PRESET"
 SCENARIO="${2:-bigget}"
 PORT="${PORT:-6381}"
