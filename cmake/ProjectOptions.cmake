@@ -13,7 +13,6 @@ option(REDIS_ENABLE_IPO
        ${PROJECT_IS_TOP_LEVEL})
 option(REDIS_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(REDIS_ENABLE_COVERAGE "Instrument for coverage reporting" OFF)
-option(REDIS_ENABLE_STATIC_ANALYZERS "Run clang-tidy and cppcheck" OFF)
 option(REDIS_ENABLE_CLANG_TIDY "Run clang-tidy only" OFF)
 option(REDIS_ENABLE_CPPCHECK "Run cppcheck only" OFF)
 option(REDIS_USE_JEMALLOC
@@ -37,9 +36,9 @@ endif()
 
 # ON / fast    → enable with libc++ fast mode (recommended default)
 #
-# Every configuration except Release is hardened by default: hardening Release
-# measured 40-50 % slower on GCC's pipelined and random-key benchmarks, so it
-# is opt-in with REDIS_HARDENING_RELEASE.
+# Hardening applies to every configuration of the tree. It measured 40-50 %
+# slower on GCC's pipelined and random-key benchmarks, so the presets of the
+# trees that hold the benchmarked Release set it OFF.
 #
 # Hardening does NOT undefine NDEBUG: a raw assert() stays compiled out of a
 # configuration that defines it. The checks that remain come from the standard
@@ -49,10 +48,6 @@ set(REDIS_HARDENING
     "ON"
     CACHE STRING "Hardening level: OFF | ON | none | fast | extensive | debug")
 set_property(CACHE REDIS_HARDENING PROPERTY STRINGS OFF ON none fast extensive debug)
-
-option(REDIS_HARDENING_RELEASE
-       "Harden the Release configuration too (costs throughput; see docs/build.md)"
-       OFF)
 
 option(REDIS_HARDENING_UBSAN_TRAP
        "Layer UBSan in trap mode over configurations that run no full sanitizer (Clang/GCC)"

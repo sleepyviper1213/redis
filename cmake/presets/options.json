@@ -11,7 +11,6 @@
             "inherits": "vcpkg-base",
             "cacheVariables": {
                 "REDIS_ENABLE_CCACHE": "ON",
-                "REDIS_ENABLE_STATIC_ANALYZERS": "OFF",
                 "REDIS_ENABLE_COVERAGE": "OFF",
                 "REDIS_ENABLE_IPO": "ON",
                 "REDIS_HARDENING": "ON",
@@ -38,7 +37,8 @@
             "inherits": "vcpkg-base",
             "cacheVariables": {
                 "CMAKE_CONFIGURATION_TYPES": "Debug",
-                "REDIS_ENABLE_STATIC_ANALYZERS": "ON",
+                "REDIS_ENABLE_CLANG_TIDY": "ON",
+                "REDIS_ENABLE_CPPCHECK": "ON",
                 "REDIS_SANITIZER": "OFF",
                 "REDIS_ENABLE_IPO": "OFF",
                 "REDIS_ENABLE_CCACHE": "ON"

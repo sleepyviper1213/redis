@@ -87,7 +87,7 @@ Best of 2 rounds from the CI benchmark workflow (run 47279113646, branch `bench/
 | `MSET`, 10 keys | **347,645 rps** | 145,127 rps | **+140 %** | **420,787 rps** | 169,895 rps | **+148 %** |
 | `MGET`, 10 keys | **222,148 rps** | 173,641 rps | **+28 %** | **380,735 rps** | 185,770 rps | **+105 %** |
 
-Release is built without hardening (`_FORTIFY_SOURCE`, library assertions, stack protector, trap-mode UBSan); with it, GCC reached only 58 % of Redis on pipelined `SET` and 65 % on random-key `GET`. Set `REDIS_HARDENING_RELEASE=ON` to harden Release; see [docs/build.md](docs/build.md). Absolute rates differ between runs because the runners differ, so only the gap to Redis in the same job means anything.
+Release is built without hardening (`_FORTIFY_SOURCE`, library assertions, stack protector, trap-mode UBSan); with it, GCC reached only 58 % of Redis on pipelined `SET` and 65 % on random-key `GET`. Hardening is per build tree (`REDIS_HARDENING`, set in the presets); see [docs/build.md](docs/build.md). Absolute rates differ between runs because the runners differ, so only the gap to Redis in the same job means anything.
 
 The large-value / random-key advantage comes mainly from zero-copy argument parsing (`string_view` into the read buffer) and writing replies directly into the output buffer. The keyspace uses `absl::flat_hash_map` by default (configurable to `boost::unordered_flat_map` or `std::unordered_map`).
 

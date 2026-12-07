@@ -1,10 +1,5 @@
 include_guard(GLOBAL)
 
-if (REDIS_ENABLE_STATIC_ANALYZERS) 
-	set(REDIS_ENABLE_CLANG_TIDY ON)
-	set(REDIS_ENABLE_CPPCHECK ON)
-endif()
-
 if(REDIS_ENABLE_CLANG_TIDY)
     find_program(CLANG_TIDY clang-tidy)
 
