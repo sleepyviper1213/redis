@@ -54,7 +54,9 @@ if the avoidable `fmt` share is 2 % or more. Measured: re-arm 5.9 %, so **stage 
 
 ## Stage 2: kqueue read path (TC-349)
 
-Build two binaries from one revision, differing only in `Session::receive` on kqueue:
+Build two binaries from one revision, differing only in `Session::receive` on kqueue. The switch is the CMake option
+`REDIS_SPECULATIVE_READ` (default `OFF`, so A), which defines `REDIS_SPECULATIVE_READ` for `redis_server_lib`; where Asio
+uses epoll it changes nothing, because that path already reads in place:
 
 * **A (today):** `async_wait(wait_read)` then `read_available()`.
 * **B:** `async_read_some`, which tries a `recv` first.

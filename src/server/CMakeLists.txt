@@ -75,6 +75,12 @@ endif()
 # docs/features/data_types/flat_hash_set_experiment.md. The wrapper is the same
 # for all of them, so absl and unordered_dense are always linked.
 set(REDIS_SET_TABLE "segmented" CACHE STRING "Set table: std, absl, convert, dense or segmented")
+option(REDIS_SPECULATIVE_READ
+       "Where Asio does not use epoll, read with async_read_some (tries a recv first) instead of async_wait then read_some (TC-349)"
+       OFF)
+if(REDIS_SPECULATIVE_READ)
+    target_compile_definitions(redis_server_lib PUBLIC REDIS_SPECULATIVE_READ)
+endif()
 set_property(CACHE REDIS_SET_TABLE PROPERTY STRINGS std absl convert dense segmented)
 find_package(absl CONFIG REQUIRED)
 find_package(unordered_dense CONFIG REQUIRED)

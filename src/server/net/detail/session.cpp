@@ -137,7 +137,7 @@ boost::asio::const_buffer Session::replies_buffer() const noexcept {
 	return {replies.data(), replies.size()};
 }
 
-#ifndef BOOST_ASIO_HAS_EPOLL
+#ifndef REDIS_SESSION_READS_IN_PLACE
 Session::Outcome Session::read_available() {
 	boost::system::error_code ec;
 	const std::span<char> room = conversation_.read_buffer();
@@ -161,7 +161,7 @@ void Session::give_up_waiting_for_response(std::chrono::seconds limit) {
 }
 
 stdexec::sender auto Session::receive() {
-#ifdef BOOST_ASIO_HAS_EPOLL
+#ifdef REDIS_SESSION_READS_IN_PLACE
 	// One operation, read in place. By default Asio would first try a
 	// speculative recv that, on a request/response connection, almost always
 	// finds nothing yet: a wasted syscall per request (v1 measured it at about

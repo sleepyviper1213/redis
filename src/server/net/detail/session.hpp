@@ -19,6 +19,13 @@
 #include <memory>
 #include <optional>
 
+// Read in place: one async_read_some, no readiness wait before it. Always on
+// epoll, where the reactor setting makes it free; on kqueue only when asked
+// (REDIS_SPECULATIVE_READ), since there the read may try a recv first.
+#if defined(BOOST_ASIO_HAS_EPOLL) || defined(REDIS_SPECULATIVE_READ)
+#define REDIS_SESSION_READS_IN_PLACE 1
+#endif
+
 namespace redis {
 struct Services;
 
@@ -70,9 +77,9 @@ private:
 	// memory.
 	/// The client's next bytes, read into the conversation's buffer. Completes
 	/// with the Outcome; an error from the socket completes with that error.
-	/// Where Asio uses epoll it is one async_read_some, with the reactor
-	/// setting that io_config() makes; elsewhere a wait for readiness and then
-	/// a read.
+	/// Where Asio uses epoll (or REDIS_SPECULATIVE_READ is set) it is one
+	/// async_read_some, with the reactor setting that io_config() makes on
+	/// epoll; elsewhere a wait for readiness and then a read.
 	stdexec::sender auto receive();
 	/// Waits for the client's next bytes, or for the idle limit. Completes with
 	/// the byte count, or with nothing once the session is over.
@@ -107,7 +114,7 @@ private:
 		std::optional<size_t> bytes; ///< Nothing once the session is over.
 		bool is_idle = false;           ///< The idle timer won.
 	};
-#ifndef BOOST_ASIO_HAS_EPOLL
+#ifndef REDIS_SESSION_READS_IN_PLACE
 	/// Reads what the socket has. Readiness can be spurious: that is a round
 	/// that read nothing, which ingests nothing and goes back to waiting.
 	/// Throws the socket's error.
