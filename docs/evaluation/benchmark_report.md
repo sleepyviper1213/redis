@@ -9,6 +9,7 @@
 | Date        | Revision | Author             | Change                                                         |
 |-------------|----------|--------------------|----------------------------------------------------------------|
 | 13 Nov 2026 | 1.0      | Khac Truong Nguyen | First version. Figures are those recorded in the README; no benchmark was rerun for this revision |
+| 7 Dec 2026  | 1.2      | Khac Truong Nguyen | Section 2.4: the protocol for macOS figures shown as the project's results. No figure changed |
 | 1 Dec 2026  | 1.1      | Khac Truong Nguyen | `bench_server.sh` reduced to plain `redis-benchmark` calls (native `--csv` output, no best/median); `mset`, `mget`, `sinter`, `saturate` scenarios; `bigget` renamed `keyspace`. Section 3 figures predate this change |
 
 ## Table of contents
@@ -85,6 +86,24 @@ latency); it parses and aggregates nothing. Since revision 1.1 the scenarios are
 
 The Linux workflow (`.github/workflows/bench.yml`) is run on demand by pushing to a `bench/` branch.
 
+### 2.4 Protocol for macOS figures that are shown
+
+The MacBook is the machine whose numbers are shown, so a figure from it is taken like this or not quoted:
+
+1. **Build.** The `aarch64-apple-darwin-llvm-release` preset, from a clean tree at a recorded commit. Never the `-asan`
+   development tree: its Debug and RelWithDebInfo carry ASan and UBSan.
+2. **Machine state.** On mains power, lid open, no other load, and cool: let it idle a few minutes between scenarios if it
+   is fanless. Raise the descriptor limit (`ulimit -n`) before the `saturate` scenario.
+3. **Rounds.** `RUNS=7` or more. Discard the first round of each scenario, and report the median with the range, not the
+   best (B-1, B-2).
+4. **Reference.** `REF_SERVER=redis-server` in the same run, so the two servers alternate. Record `redis-server
+   --version` and its allocator (`malloc=libc` for Homebrew's build): it is not how Redis is usually built.
+5. **Record with the figures.** Chip, macOS version, compiler version, git commit, and the `RUNS`, `REQUESTS` and thread
+   settings.
+6. **Memory.** Quote `used_memory` only. The RSS delta of the `sets memory` scenario read 0.0 MiB for both servers, so it
+   is not measured there.
+7. **A throttled run is discarded**, not averaged in: a round more than 15 % below the others of its scenario is rerun.
+
 ## 3. Results
 
 Figures are requests per second (rps). "Ratio" is this server divided by Redis, from the same job.
@@ -142,6 +161,8 @@ Figures are requests per second (rps). "Ratio" is this server divided by Redis, 
 | B-7 | GCC and Clang results on the same Linux scenario differ widely (130 % against 97 % pipelined)                    | The cause is unexplained; do not generalise either figure                  |
 | B-8 | Only `SET` and `GET` are in the scripted scenarios; the README also suggests other commands with `redis-benchmark -t` | Other command families are not evaluated here                       |
 | B-10| Under Clang, this server's pipelined and `bigget` figures are identical (1,307,190 rps), and `bench_server.sh` notes that identical rates across runs and servers mean the runs were too short | These two Clang figures may be an artefact of the 250 ms timing ticks; treat them as unreliable until rerun with longer runs |
+| B-11| On a fanless MacBook the clock drops under sustained load; one run had `keyspace` `SET` at 1.06M and 947k rps in rounds 1 and 2 of the same session | Quote only figures taken under the section 2.4 protocol |
+| B-12| The RSS delta of `sets memory` is 0.0 MiB for both servers on macOS | RSS is not measured by that scenario there; use `used_memory` |
 | B-9 | Only throughput is reported; no latency percentiles, memory use or scaling with `--io-threads`                   | NFR-001's latency target is not shown by this data                         |
 
 ## 5. Assessment

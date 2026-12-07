@@ -37,4 +37,5 @@ Accepting TCP clients, the RESP protocol, limits per client.
 | [design.md](design.md) | Design choices `DX-n`, code map, open questions |
 | [net_internals.md](net_internals.md) | How `src/server/net/` is built: threads and strands, accept, session round, errors, stop |
 | [io_uring_experiment.md](io_uring_experiment.md) | Profile a request's cost, then try Asio's io_uring backend (TC-298) |
+| [macos_throughput_experiment.md](macos_throughput_experiment.md) | Where a request goes on macOS; the kqueue read path and the reply fast path (TC-349, TC-350) |
 | [adr/](adr/) | Decisions: ADR-0001 to 0003 |
