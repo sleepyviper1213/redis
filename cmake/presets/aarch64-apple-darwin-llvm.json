@@ -69,6 +69,13 @@
             "configuration": "RelWithDebInfo"
         },
         {
+            "name": "aarch64-apple-darwin-llvm-profile",
+            "description": "RelWithDebInfo in the plain tree: uninstrumented, with symbols, for scripts/profile_server.sh",
+            "configurePreset": "aarch64-apple-darwin-llvm",
+            "configuration": "RelWithDebInfo",
+            "targets": ["redis_server"]
+        },
+        {
             "name": "aarch64-apple-darwin-llvm-coverage",
             "configurePreset": "aarch64-apple-darwin-llvm-coverage",
             "configuration": "Debug"
@@ -187,6 +194,19 @@
                 {
                     "type": "test",
                     "name": "aarch64-apple-darwin-llvm-relwithdebinfo"
+                }
+            ]
+        },
+        {
+            "name": "aarch64-apple-darwin-llvm-profile",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "aarch64-apple-darwin-llvm"
+                },
+                {
+                    "type": "build",
+                    "name": "aarch64-apple-darwin-llvm-profile"
                 }
             ]
         },

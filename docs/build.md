@@ -89,4 +89,11 @@ cmake --build build/x86_64-linux-gnu-gcc --config RelWithDebInfo --target redis_
 scripts/profile_server_linux.sh x86_64-linux-gnu-gcc-profile
 ```
 
-`profile.yml` does the same. Benchmarks use Release, never instrumented.
+On macOS the `-profile` workflow preset does the configure and build:
+
+```sh
+cmake --workflow --preset aarch64-apple-darwin-llvm-profile
+scripts/profile_server.sh aarch64-apple-darwin-llvm-profile clients
+```
+
+`profile.yml` does the same on Linux. Benchmarks use Release, never instrumented.
