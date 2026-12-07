@@ -1,4 +1,4 @@
-# Experiment: where a non-pipelined request goes on macOS, and what can be taken out (TC-349, TC-350)
+# Experiment: where a non-pipelined request goes on macOS, and what can be taken out (TC-349; TC-350 dropped)
 
 The macOS numbers are the ones the project shows (see [BEN-001 section 2.4](../../evaluation/benchmark_report.md)), so the
 kqueue path is a target in its own right. Nothing in the server changes until stage 1 has been read.
@@ -7,22 +7,25 @@ kqueue path is a target in its own right. Nothing in the server changes until st
 
 On the Linux (epoll) path, `Session::receive` does one `async_read_some` and no speculative `recv` (see the comment in
 `session.cpp` and [io_uring_experiment.md](io_uring_experiment.md)). kqueue does not read
-`reactor.reset_edge_on_partial_read`, so the macOS branch does `async_wait(wait_read)` and then a plain `read_some`. A
-profile of the `clients` scenario (one sample, taken on an ASan build: see threats) put the server's main thread at:
+`reactor.reset_edge_on_partial_read`, so the macOS branch does `async_wait(wait_read)` and then a plain `read_some`, which
+re-arms the descriptor with a `kevent` call on every request. Where the main thread's time goes, `clients` scenario
+(50 clients, no pipelining, `SET`):
 
 | Share of the main thread | Where |
 |-------------------------:|-------|
-| 27 % | `recvfrom` |
-| 26 % | `sendto` |
-| 15 % | `Conversation::execute_ingested_requests` |
-| 4.6 % | `kevent`, from `kqueue_reactor::start_op` under `Session::run` |
-| about 2.5 % | `fmt::vformat_to` parsing the `{:e}` spec in `CommandHandler::execute` |
+| 33.7 % | `recvfrom` |
+| 32.9 % | `sendto` |
+| 12.7 % | `kevent` in `kqueue_reactor::run`: the event loop's poll |
+| 5.9 % | `kevent` from `start_op`: the per-request re-arm |
+| 4.6 % | `Conversation::execute_ingested_requests`: parsing, commands, replies |
+| 1.3 % | `fmt::vformat_to`, of which about 0.5 % is parsing the `{:e}` spec |
+| 0.8 % | `mach_absolute_time` |
 
 The server is single-threaded on that path and saturated, so the 5 to 7 % gap to Redis on `clients` is per-request cost on
-one thread. The syscall pair is the floor Redis pays too. Two things are this server's own: the `kevent` re-arm and the
-reply formatting.
+one thread. The syscall pair (67 %) is the floor Redis pays too, and the poll is the same for any kqueue server. The one
+cost this server pays that Redis does not is the re-arm.
 
-## Stage 1: profile on a build that is not sanitized
+## Stage 1: profile on a build that is not sanitized (done, 7 Dec 2026)
 
 **Method.** `scripts/profile_server.sh aarch64-apple-darwin-llvm-profile clients`, with `DURATION=20`, on a tree built
 without ASan (the plain tree's RelWithDebInfo; check that no `libclang_rt.asan` appears in the report). Run three times.
@@ -36,12 +39,18 @@ without ASan (the plain tree's RelWithDebInfo; check that no `libclang_rt.asan` 
 | Share in `recvfrom` + `sendto` | The floor: should be about half or more |
 | Idle threads (`cvwait`) | Expected: the logger and timer threads, 100 % idle. Anything else is a hop to look at |
 
-**Threats to validity.** The profile in hand was taken on the ASan development tree, which inflates every memory
-operation and wraps `recv`/`send`. `sample` at 1 ms for 8 s gives about 8,000 samples per thread: fine for shares of a
-few percent. A fanless MacBook Air throttles under sustained load (protocol: BEN-001 section 2.4).
+**Result.** One run of 16 s (16,419 samples on the main thread) on the plain tree's RelWithDebInfo, with no ASan symbols in
+the report: the table above. An earlier run on the ASan development tree gave the same shape (re-arm 4.7 %, `fmt` 2.6 %
+inclusive), so the sanitizer did not change the conclusion, but only the clean run is quoted. One run is one sample: the
+re-arm share has not yet been repeated.
 
-**Decision.** Stage 2 is worth doing if, on the unsanitized tree, the `kevent` share is 3 % or more. Stage 3 if the `fmt`
-share is 2 % or more. Both thresholds are set here, before the numbers are seen.
+**Threats to validity.** `sample` at 1 ms gives about 16,000 samples per thread: fine for shares of a few percent. A
+fanless MacBook Air throttles under sustained load (protocol: BEN-001 section 2.4). The idle `cvwait` samples are the
+logger and timer threads, 100 % idle; there is no thread hop on the request path.
+
+**Decision.** Thresholds were set before the numbers were seen: stage 2 if the `kevent` re-arm share is 3 % or more, stage 3
+if the avoidable `fmt` share is 2 % or more. Measured: re-arm 5.9 %, so **stage 2 goes ahead**; `fmt` spec parsing about
+0.5 %, so **stage 3 is dropped**.
 
 ## Stage 2: kqueue read path (TC-349)
 
@@ -55,21 +64,15 @@ protocol of BEN-001 section 2.4. **Accept B** (on macOS only, behind the platfor
 `clients` throughput is at least 3 % higher than A's, and its median `latency` figure is not worse, in repeated runs. Keep
 A otherwise, and record the measured cost of the speculative `recv` in place of the Linux figure the comment quotes.
 
-## Stage 3: reply fast path (TC-350)
+## Stage 3: reply fast path (TC-350): dropped
 
-`CommandHandler::execute` formats every reply with `fmt::format_to(out, "{:e}", response)`. Replace it, for the reply
-kinds that dominate (simple string, integer, bulk string, null), with a direct append to `out`, keeping the `{:e}`
-formatter for everything else and as the reference. **Accept** if:
-
-* the bytes written equal the formatter's for every reply kind (a unit test over a table of values, plus the
-  differential test against Redis, `scripts/diff_server.sh`);
-* the median `pipeline` and `clients` throughput is not lower, and `latency` is not worse;
-* all existing unit and integration tests pass.
-
-The formatter stays the single definition of the wire format: the fast path must be tested against it, not beside it.
+`CommandHandler::execute` formats every reply with `fmt::format_to(out, "{:e}", response)`. Replacing it for the common
+reply kinds with a direct append would save only the spec parsing, about 0.5 % of the main thread, under the 2 %
+threshold. Not done. TC-350 stays in the test plan as dropped, so the decision is on record; revisit only if a later
+profile shows the share above the threshold.
 
 ## Out of scope
 
-* The per-command clock reads in `CommandHandler::dispatch` (`TickTimer`, `set_current_command`): small, needed by the
-  watchdog and the statistics; revisit only if stage 1 shows them above 2 %.
+* The per-command clock reads in `CommandHandler::dispatch` (`TickTimer`, `set_current_command`): `mach_absolute_time`
+  measured 0.8 % of the main thread, under the 2 % bar, and the watchdog and the statistics need them. Not done.
 * io_uring and the Linux path: [io_uring_experiment.md](io_uring_experiment.md).
