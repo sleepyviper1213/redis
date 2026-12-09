@@ -23,6 +23,8 @@ on:
         default: "7"
 
 env:
+  REDIS_ENABLE_CCACHE: "OFF"
+  VCPKG_ROOT: ${{ github.workspace }}/vcpkg
   VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.vcpkg-cache
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   CCACHE_MAXSIZE: 500M
@@ -86,7 +88,7 @@ jobs:
           } | tee bench/macos.txt
           { echo '```'; cat bench/macos.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Which read mode each server logged
-        if: always()
+        if: always() && hashFiles('alt/redis_server_b') != ''
         run: |
           for b in a b; do
             alt/redis_server_$b --port 6390 --log-level info --log-file "log_$b.txt" >/dev/null 2>&1 &
