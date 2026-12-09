@@ -26,11 +26,5 @@ else()
         add_compile_options(
             "$<$<CONFIG:ThreadSanitizer>:SHELL:-mllvm -tsan-handle-cxx-exceptions=0>")
     endif()
-    # Experiment (TC-302 under TSan): hardening used to add this to every
-    # configuration but Release; the presets now switch hardening off, and the
-    # stack-overflow crash test has failed under clang's TSan since (no report;
-    # a hang on macOS). If the test passes with it, the probes were what let the
-    # overflow reach the guard page; keep it here, not in the hardened set.
-    add_compile_options("$<$<CONFIG:ThreadSanitizer>:-fstack-clash-protection>")
     message(STATUS "sanitizers: ThreadSanitizer instruments with TSan")
 endif()
