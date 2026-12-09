@@ -121,6 +121,11 @@ to the `ThreadSanitizer` configuration over the unhardened presets, running only
 `relro`, PIE; Linux only, so unlikely for a failure on both) and the next round tries those. The fix then adds that flag to the
 TSan configuration only, so the Release trees stay unhardened.
 
+**Result (9 Dec 2026).** Only `-ftrivial-auto-var-init=zero` passed both clang `-tsan` jobs, twice (runs 48241055529, attempts 1
+and 2); the unhardened baseline failed both (run 48242854560). The test seam's frame (`recurse_forever`) wrote two bytes of a
+1 KB buffer, so without the flag a frame need not touch every page. Fix under test: the seam writes the whole buffer
+(`test/tsan-recurse-touch`, unhardened presets, TSan jobs only). If it passes, the flag is not added to any configuration.
+
 **Faults come from inside the process.** TC-224 and TC-301 first faulted the server with `kill(pid, SIGSEGV)`. That
 signal is asynchronous, and ThreadSanitizer holds an asynchronous signal until the receiving thread reaches a call it
 intercepts. In CI run 45769079584 each TSan job lost one of the two tests that way: the server neither reported nor

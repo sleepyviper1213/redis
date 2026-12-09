@@ -552,10 +552,16 @@ void warm_up_report() {
 }
 
 /// Never returns normally; the volatile buffer and the work after the call
-/// keep the compiler from turning the recursion into a loop.
+/// keep the compiler from turning the recursion into a loop. Every byte of the
+/// buffer is written, so each frame touches all of its pages and the overflow
+/// lands on the guard page with a store. Writing two bytes was enough only by
+/// luck of the build: under clang's ThreadSanitizer without
+/// -ftrivial-auto-var-init=zero (hardening) the frames could skip the guard
+/// page, and the server hung or died with no report (TC-302).
 [[gnu::noinline]] int recurse_forever(int depth) {
 	volatile char buffer[1024];
-	buffer[0]        = static_cast<char>(depth);
+	for (std::size_t i = 0; i < sizeof(buffer); ++i)
+		buffer[i] = static_cast<char>(depth);
 	const int result = recurse_forever(depth + 1);
 	buffer[1]        = static_cast<char>(result);
 	return buffer[0] + buffer[1];
