@@ -11,6 +11,7 @@
 | 13 Nov 2026 | 1.0      | Khac Truong Nguyen | First version. Figures are those recorded in the README; no benchmark was rerun for this revision |
 | 7 Dec 2026  | 1.2      | Khac Truong Nguyen | Section 2.4: the protocol for macOS figures shown as the project's results. No figure changed |
 | 1 Dec 2026  | 1.1      | Khac Truong Nguyen | `bench_server.sh` reduced to plain `redis-benchmark` calls (native `--csv` output, no best/median); `mset`, `mget`, `sinter`, `saturate` scenarios; `bigget` renamed `keyspace`. Section 3 figures predate this change |
+| 9 Dec 2026  | 1.4      | Khac Truong Nguyen | `bench_server.sh` takes `SCENARIOS` (`headline` default, `sets`, `saturate`, `all`); CI sets `all`. No figure changed |
 | 9 Dec 2026  | 1.3      | Khac Truong Nguyen | Section 3.5: macOS read-path A/B (TC-349), taken under section 2.4. No other figure changed |
 
 ## Table of contents
@@ -63,6 +64,11 @@ latency); it parses and aggregates nothing. Since revision 1.1 the scenarios are
 | `mset`     | `MSET` of 10 random keys per command, 16 per batch                                     | Multi-key writes                           |
 | `mget`     | `MGET` of 10 random keys per command, 16 per batch (custom command)                    | Multi-key reads                            |
 | `sinter`   | `SINTER` of two sets of about 190,000 members sharing about 18,000, 1 client           | Hash probing, and writing the reply        |
+
+Since revision 1.4 `SCENARIOS` picks what runs: `headline` (the default: `clients latency pipeline keyspace mset mget`),
+`sets` (`sinter spop churn`), `saturate` and `all`, or scenario names listed by hand (`SCENARIOS="clients latency"`). An
+unknown name stops the script before a server starts. The Linux CI job sets `SCENARIOS=all`. Where `/proc` is missing
+(macOS) the sets-memory line prints `n/a` for the RSS delta and keeps the `used_memory` delta.
 
 ### 2.2 Controls
 

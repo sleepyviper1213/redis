@@ -15,6 +15,14 @@
 #   * SERVER_CPUS and CLIENT_CPUS (taskset CPU lists, e.g. 0-1 and 2-3) pin the
 #     servers and redis-benchmark to separate CPUs; unset by default.
 #
+# SCENARIOS picks what runs: group names and scenario names, space-separated.
+#   headline (default)  clients latency pipeline keyspace mset mget
+#   sets                sinter spop churn
+#   saturate            saturate
+#   all                 every scenario below, in this order
+# e.g. SCENARIOS="clients latency", SCENARIOS="headline sets", SCENARIOS=all.
+# An unknown name stops the script before any server starts.
+#
 # Scenarios (the same commands as running redis-benchmark by hand):
 #   clients   SET, 50 clients, no pipelining
 #   saturate  SET, SATURATE_CLIENTS (500) clients: more than the server takes
@@ -58,6 +66,26 @@ PRESET="$CONFIGURE_PRESET"
 PORT="${2:-6381}"
 RUNS="${RUNS:-2}"
 REQUESTS="${REQUESTS:-200000}"
+
+# SCENARIOS: expand the groups, reject unknown names, then want <name> asks
+# whether a scenario was picked.
+ALL_SCENARIOS="clients saturate latency pipeline keyspace mset mget sinter spop churn"
+WANTED=" "
+for name in ${SCENARIOS:-headline}; do
+    case "$name" in
+        headline) WANTED+="clients latency pipeline keyspace mset mget " ;;
+        sets)     WANTED+="sinter spop churn " ;;
+        all)      WANTED+="$ALL_SCENARIOS " ;;
+        *)
+            if [[ " $ALL_SCENARIOS " != *" $name "* ]]; then
+                echo "unknown scenario or group '$name' (groups: headline sets saturate all; scenarios: $ALL_SCENARIOS)" >&2
+                exit 1
+            fi
+            WANTED+="$name "
+            ;;
+    esac
+done
+want() { [[ "$WANTED" == *" $1 "* ]]; }
 PIPE_REQUESTS="${PIPE_REQUESTS:-8000000}"
 KEYSPACE="${KEYSPACE:-2000000}"
 MULTI_KEYS="${MULTI_KEYS:-10}"
@@ -249,6 +277,7 @@ SERVER_PIDS=("$SERVER_PID")
 for pid in ${ALT_PIDS[@]+"${ALT_PIDS[@]}"}; do SERVER_PIDS+=("$pid"); done
 if [[ -n "$REF_SERVER" ]]; then SERVER_PIDS+=("$REF_PID"); fi
 for i in "${!SERVER_PORTS[@]}"; do
+    want sinter || break
     rss_before=$(rss_kib "${SERVER_PIDS[i]}")
     used_before=$(used_bytes "${SERVER_PORTS[i]}")
     fill_sets "${SERVER_PORTS[i]}" "$SINTER_MEMBERS" sinter:a sinter:b
@@ -256,21 +285,26 @@ for i in "${!SERVER_PORTS[@]}"; do
     echo "rss_delta_mib,used_memory_delta_mib"
     awk -v r0="$rss_before" -v r1="$(rss_kib "${SERVER_PIDS[i]}")" \
         -v u0="${used_before:-0}" -v u1="$(used_bytes "${SERVER_PORTS[i]}")" \
-        'BEGIN { printf "%.1f,%.1f\n", (r1 - r0) / 1024, (u1 - u0) / 1048576 }'
+        'BEGIN { if (r0 + r1 > 0) printf "%.1f,", (r1 - r0) / 1024; else printf "n/a,"
+                 printf "%.1f
+", (u1 - u0) / 1048576 }'
 done
-bench sinter -n "$SINTER_REQUESTS" -c 1 SINTER sinter:a sinter:b
+if want sinter; then bench sinter -n "$SINTER_REQUESTS" -c 1 SINTER sinter:a sinter:b; fi
 
 # SPOP takes a random member out of a set of about SPOP_MEMBERS: O(1) in Redis;
 # the flat Set table has no buckets to pick from and walks to a random index.
 # The set is filled once, so it shrinks by about SPOP_REQUESTS / SPOP_MEMBERS in
 # each round: keep the requests small against the members.
-for port in "${SERVER_PORTS[@]}"; do fill_sets "$port" "$SPOP_MEMBERS" spop:s; done
-bench spop -n "$SPOP_REQUESTS" -c 1 SPOP spop:s
+if want spop; then
+    for port in "${SERVER_PORTS[@]}"; do fill_sets "$port" "$SPOP_MEMBERS" spop:s; done
+    bench spop -n "$SPOP_REQUESTS" -c 1 SPOP spop:s
+fi
 
 # SADD and SPOP together on one set: a queue or a pool that is filled and drained
 # at once. The two redis-benchmark processes run side by side, so the table has
 # to take inserts and random removals interleaved; the max latency column shows a
 # regrowth pause or a conversion stall. Same alternating order as bench().
+if want churn; then
 for port in "${SERVER_PORTS[@]}"; do fill_sets "$port" "$CHURN_MEMBERS" churn:s; done
 for round in $(seq 1 "$RUNS"); do
     order=()
@@ -295,3 +329,4 @@ for round in $(seq 1 "$RUNS"); do
         rm -f "$adds"
     done
 done
+fi
