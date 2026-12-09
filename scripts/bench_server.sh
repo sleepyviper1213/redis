@@ -228,25 +228,35 @@ for port in "${SERVER_PORTS[@]}"; do wait_for_port "$port"; done
 
 echo "$REQUESTS requests ($PIPE_REQUESTS pipelined), $RUNS rounds, $THREADS client threads"
 
-bench clients  -t set -n "$REQUESTS" -c 50
-bench saturate -t set -n "$SATURATE_REQUESTS" -c "$SATURATE_CLIENTS" \
-    ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
-bench latency  -t set -n "$((REQUESTS / 2))" -c 1
-bench pipeline -t set -n "$PIPE_REQUESTS" -P 16 \
-    ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
+if want clients; then bench clients -t set -n "$REQUESTS" -c 50; fi
+if want saturate; then
+    bench saturate -t set -n "$SATURATE_REQUESTS" -c "$SATURATE_CLIENTS" \
+        ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
+fi
+if want latency; then bench latency -t set -n "$((REQUESTS / 2))" -c 1; fi
+if want pipeline; then
+    bench pipeline -t set -n "$PIPE_REQUESTS" -P 16 \
+        ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
+fi
 
 # redis-benchmark runs SET before GET, so GET reads back what SET stored.
-bench keyspace -t set,get -n "$PIPE_REQUESTS" -r "$KEYSPACE" -P 16 \
-    ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
-bench mset     -t mset -n "$MULTI_REQUESTS" -r "$KEYSPACE" -P 16 \
-    ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
+if want keyspace; then
+    bench keyspace -t set,get -n "$PIPE_REQUESTS" -r "$KEYSPACE" -P 16 \
+        ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
+fi
+if want mset; then
+    bench mset -t mset -n "$MULTI_REQUESTS" -r "$KEYSPACE" -P 16 \
+        ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
+fi
 
 # MGET is not one of redis-benchmark's tests: a custom command, MULTI_KEYS random
 # keys each (every __rand_int__ is replaced separately).
 MGET_ARGS=(MGET)
 for ((k = 0; k < MULTI_KEYS; k++)); do MGET_ARGS+=("key:__rand_int__"); done
-bench mget -n "$MULTI_REQUESTS" -r "$KEYSPACE" -P 16 \
-    ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"} "${MGET_ARGS[@]}"
+if want mget; then
+    bench mget -n "$MULTI_REQUESTS" -r "$KEYSPACE" -P 16 \
+        ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"} "${MGET_ARGS[@]}"
+fi
 
 # rss_kib <pid> and used_bytes <port>: what bench_memory.sh reads (VmRSS from
 # /proc, INFO used_memory); 0 where /proc or redis-cli is missing.
