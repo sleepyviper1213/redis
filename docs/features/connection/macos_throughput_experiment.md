@@ -52,29 +52,40 @@ logger and timer threads, 100 % idle; there is no thread hop on the request path
 if the avoidable `fmt` share is 2 % or more. Measured: re-arm 5.9 %, so **stage 2 goes ahead**; `fmt` spec parsing about
 0.5 %, so **stage 3 is dropped**.
 
-## Stage 2: kqueue read path (TC-349)
+## Stage 2: kqueue read path (TC-349): B rejected, A stays
 
-Build two binaries from one revision, differing only in `Session::receive` on kqueue. The switch is the CMake option
-`REDIS_SPECULATIVE_READ` (default `OFF`, so A), which defines `REDIS_SPECULATIVE_READ` for `redis_server_lib`; where Asio
-uses epoll it changes nothing, because that path already reads in place:
+Two binaries of one revision, differing only in `Session::receive` on kqueue:
 
-* **A (today):** `async_wait(wait_read)` then `read_available()`.
+* **A (kept):** `async_wait(wait_read)` then `read_available()`.
 * **B:** `async_read_some`, which tries a `recv` first.
 
-Run the `clients` and `latency` scenarios of `bench_server.sh` alternating A and B for at least 7 rounds each, under the
-protocol of BEN-001 section 2.4. **Accept B** (on macOS only, behind the platform guard that exists) if its median
-`clients` throughput is at least 3 % higher than A's, and its median `latency` figure is not worse, in repeated runs. Keep
-A otherwise, and record the measured cost of the speculative `recv` in place of the Linux figure the comment quotes.
+B was built with a temporary CMake switch, `REDIS_SPECULATIVE_READ`. Where Asio uses epoll the switch changed nothing, because
+that path already reads in place. The rule set before the run: **accept B** (on macOS only) if its median `clients`
+throughput is at least 3 % higher than A's and its median `latency` figure is not worse; keep A otherwise, and record the
+measured cost of the speculative `recv` in place of the Linux figure the comment quotes.
 
-**Which build is running.** The server logs `Session reads: <mode>` at startup (`in place (async_read_some)` for B,
-`wait, then read_some` for A). Check it in every run's log: a build tree configured once with the option keeps it in the
-CMake cache, so a later "A" run from that tree can silently be B. Record the line with the figures (protocol item 5).
+### Result (9 Dec 2026)
 
-**CI run (indicative only).** `.github/workflows/bench-macos.yml` (push to a `bench-macos/<name>` branch) builds A and B on
-a `macos-15` runner and runs `scripts/bench_server.sh` with `CONNECTION_ONLY=1` (the `clients` and `latency` scenarios),
-`RUNS=7`, A and B alternating in the same job. A shared VM is not the MacBook of protocol section 2.4: no pinning, the clock
-and neighbours are not controlled. Use it to see whether B is clearly different and to catch a broken B build. The accept
-decision above still needs the section 2.4 run on the MacBook.
+`bench_server.sh`, `clients` and `latency` scenarios, A and B and Redis 7.2.8 (`malloc=libc`) alternating, `RUNS=7`,
+`REQUESTS=200000`, one client thread, `ulimit -n 65536`, BEN-001 section 2.4 protocol: round 1 discarded, median of rounds 2 to
+7, with the range. MacBook Air M1, macOS 14.2, Homebrew LLVM 21, revision `6a2f795` (the revision of PR #56, which has the
+switch). Figures are requests per second.
+
+| Scenario | A | B | B against A | Redis |
+|----------|--:|--:|------------:|------:|
+| `clients` (50 clients, `SET`) | 94,518 (93,458 to 95,694) | 67,070 (66,423 to 67,522) | **-29.0 %** | 100,252 (98,522 to 101,678) |
+| `latency` (1 client) | 32,568 (32,446 to 32,798) | 30,802 (30,488 to 30,883) | **-5.4 %** | 34,323 (34,270 to 34,459) |
+
+B is below A in every round of both scenarios, and the ranges do not overlap. A is 94 % (`clients`) and 95 % (`latency`) of
+Redis; B is 67 % and 90 %. In `clients` the p50 latency is 0.271 ms for A and about 0.40 ms for B.
+
+**The measured cost of the speculative `recv`:** about 1.8 microseconds per request at one client (30.7 against 32.5 microseconds
+per round trip, 5.4 %), and 29 % of the throughput with 50 clients, where the extra failed syscall competes with the work of
+the other connections. The comment in `session.cpp` now quotes this.
+
+**Decision: A stays.** B fails both parts of the rule. The switch, the CI workflow that built both, the `CONNECTION_ONLY` knob of
+`bench_server.sh` and the startup log line that named the build were removed after the result; they are in the history of PR #56
+(`6a2f795`) if the experiment has to be run again.
 
 ## Stage 3: reply fast path (TC-350): dropped
 

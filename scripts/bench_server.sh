@@ -44,8 +44,7 @@
 # keyspace scenarios), MULTI_REQUESTS (2000000, mset and mget),
 # SINTER_REQUESTS (3000), SPOP_MEMBERS (400000), SPOP_REQUESTS (20000), CHURN_MEMBERS (100000), CHURN_REQUESTS (200000), SATURATE_REQUESTS (2000000), THREADS (redis-benchmark
 # --threads, default 1), SERVER_ARGS (e.g. "--io-threads 4"), REF_SERVER (e.g.
-# REF_SERVER=redis-server), CONNECTION_ONLY (set: run only the clients and latency
-# scenarios).
+# REF_SERVER=redis-server).
 #
 # With --threads redis-benchmark seems to time a run in 250 ms ticks, so a run
 # must last seconds for the rate to mean anything: identical rates across
@@ -202,14 +201,9 @@ for port in "${SERVER_PORTS[@]}"; do wait_for_port "$port"; done
 echo "$REQUESTS requests ($PIPE_REQUESTS pipelined), $RUNS rounds, $THREADS client threads"
 
 bench clients  -t set -n "$REQUESTS" -c 50
-if [[ -z "${CONNECTION_ONLY:-}" ]]; then
-    bench saturate -t set -n "$SATURATE_REQUESTS" -c "$SATURATE_CLIENTS" \
-        ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
-fi
+bench saturate -t set -n "$SATURATE_REQUESTS" -c "$SATURATE_CLIENTS" \
+    ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
 bench latency  -t set -n "$((REQUESTS / 2))" -c 1
-# Only the connection path (the clients and latency scenarios): enough for the
-# read-path experiment, and the rest takes many minutes per round.
-if [[ -n "${CONNECTION_ONLY:-}" ]]; then exit 0; fi
 bench pipeline -t set -n "$PIPE_REQUESTS" -P 16 \
     ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
 

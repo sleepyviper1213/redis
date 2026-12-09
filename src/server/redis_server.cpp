@@ -6,7 +6,6 @@
 #include "log_channels.hpp"
 #include "net/detail/asio_context.hpp"
 #include "net/detail/io_config.hpp"
-#include "net/detail/session.hpp"
 #include "net/formatter.hpp"
 #include "net/listener.hpp"
 #include "net/net_error.hpp"
@@ -252,7 +251,6 @@ std::expected<void, ServerError> RedisServer::run() {
 	// is the last thing serve() does.
 	const auto until_served = boost::asio::make_work_guard(io_);
 
-	log().info("Session reads: {}", session_read_mode);
 	log().info("Ready to accept connections");
 	{
 		// A failed handler shuts the server down; see run_until_stopped.

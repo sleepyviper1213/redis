@@ -11,6 +11,7 @@
 | 13 Nov 2026 | 1.0      | Khac Truong Nguyen | First version. Figures are those recorded in the README; no benchmark was rerun for this revision |
 | 7 Dec 2026  | 1.2      | Khac Truong Nguyen | Section 2.4: the protocol for macOS figures shown as the project's results. No figure changed |
 | 1 Dec 2026  | 1.1      | Khac Truong Nguyen | `bench_server.sh` reduced to plain `redis-benchmark` calls (native `--csv` output, no best/median); `mset`, `mget`, `sinter`, `saturate` scenarios; `bigget` renamed `keyspace`. Section 3 figures predate this change |
+| 9 Dec 2026  | 1.3      | Khac Truong Nguyen | Section 3.5: macOS read-path A/B (TC-349), taken under section 2.4. No other figure changed |
 
 ## Table of contents
 
@@ -147,6 +148,23 @@ Figures are requests per second (rps). "Ratio" is this server divided by Redis, 
   decision D4); no experiment here isolates it.
 * **Absolute numbers** are not comparable between rows: the hardware, request counts and compilers differ. Only the
   ratio within one row is meaningful.
+
+### 3.5 macOS, kqueue read path (TC-349)
+
+Two builds of one revision, differing only in how a session reads on kqueue: A waits for readiness and then calls `read_some`;
+B calls `async_read_some`, which tries a `recv` first. Section 2.4 protocol: round 1 discarded, median of rounds 2 to 7, `RUNS=7`,
+`REQUESTS=200000`, one client thread, Redis 7.2.8 (`malloc=libc`) alternating in the same run. MacBook Air M1, macOS 14.2,
+Homebrew LLVM 21, revision `6a2f795`.
+
+| Scenario                     | A (kept)     | B            | B against A | Redis        |
+|------------------------------|-------------:|-------------:|------------:|-------------:|
+| 50 clients, `SET`            | 94,518       | 67,070       | -29.0 %     | 100,252      |
+| 1 client, serial             | 32,568       | 30,802       | -5.4 %      | 34,323       |
+
+The ranges over rounds 2 to 7 are 1.5 % to 2.3 % of the median and do not overlap between A and B. B is rejected; see
+[macos_throughput_experiment.md](../features/connection/macos_throughput_experiment.md). These figures were taken after the
+section 3.1 figures, on a different macOS version and compiler, so the two tables are not comparable with each other; only the
+ratio to Redis within a table is.
 
 ## 4. Anomalies and threats to validity
 
