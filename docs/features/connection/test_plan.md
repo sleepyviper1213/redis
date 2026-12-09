@@ -176,6 +176,13 @@ How it runs: `cmake --workflow --preset x86_64-linux-gnu-clang-fuzz` builds with
 corpus. The CI job `fuzz` then runs each harness for a fixed budget (`-max_total_time`) and uploads any crashing input.
 Other presets build the same harnesses with the replay driver and run only the corpus.
 
+## 8. macOS throughput ([macos_throughput_experiment.md](macos_throughput_experiment.md))
+
+| ID | Behaviour | Given / When | Expected | Level | Existing test | Tested at | Status |
+|----|-----------|--------------|----------|-------|---------------|-----------|--------|
+| TC-349 | On kqueue, `async_read_some` is at least as fast as `async_wait` plus `read_some` | Two builds of one revision (`REDIS_SPECULATIVE_READ` `OFF` and `ON`), `bench_server.sh` `clients` and `latency`, alternating, 7 or more rounds each, BEN-001 section 2.4 protocol | Median `clients` of B at least 3 % above A and `latency` not worse: B is kept on macOS; otherwise A stays and the comment records the measured cost | Benchmark | none | none | Gap |
+| TC-350 | Dropped: the reply fast path would have written the bytes the `{:e}` formatter writes | Stage 1 measured the avoidable `fmt` share at about 0.5 % of the main thread, under the 2 % threshold | Not built; see macos_throughput_experiment.md | Benchmark | none | none | Dropped |
+
 ## Entry and exit criteria
 
 * **Entry**: the server builds; the unit and integration suites run in the chosen preset; the stress binary is built.

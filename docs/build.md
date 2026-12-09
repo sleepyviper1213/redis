@@ -72,6 +72,7 @@ For a top-level build, the CMake options default to:
 | `REDIS_SANITIZER` | `AUTO` | GCC/Clang outside Windows: if a link probe shows ASan and UBSan working, Debug and RelWithDebInfo build with ASan+UBSan. Release is never instrumented. `Address`, `Thread`, `Undefined` and `Realtime` register configurations of their own and can follow `AUTO` in a list (`AUTO;Thread`); there is no MSan. `OFF` turns all of it off |
 | `REDIS_HARDENING` | `ON` | Every configuration of the tree, so a tree that holds Release and is benchmarked sets `OFF` in its preset (hardening cost GCC 40-50 % of pipelined and random-key throughput on CI runners): `_FORTIFY_SOURCE` (3 on GCC 12+/Clang 16+, not in Debug or sanitizer configurations), `_GLIBCXX_ASSERTIONS` or `_LIBCPP_HARDENING_MODE`, stack protector and clash protection, CET; MSVC gets `/sdl /GS /guard:cf` and linker flags |
 | `REDIS_HARDENING_UBSAN_TRAP` | `ON` | UBSan in trap mode on configurations that run no sanitizer |
+| `REDIS_SPECULATIVE_READ` | `OFF` | Experiment (TC-349): where Asio does not use epoll (macOS), read with `async_read_some`, which tries a `recv` first, instead of `async_wait` then `read_some`. No effect on Linux |
 | `REDIS_ENABLE_IPO` | `ON` | LTO for Release only (RelWithDebInfo is the instrumented development build), when `check_ipo_supported` passes |
 | `REDIS_BUILD_FUZZERS` | `OFF` | Clang only; instruments the whole tree, so it is never automatic |
 
@@ -89,4 +90,11 @@ cmake --build build/x86_64-linux-gnu-gcc --config RelWithDebInfo --target redis_
 scripts/profile_server_linux.sh x86_64-linux-gnu-gcc-profile
 ```
 
-`profile.yml` does the same. Benchmarks use Release, never instrumented.
+On macOS the `-profile` workflow preset does the configure and build:
+
+```sh
+cmake --workflow --preset aarch64-apple-darwin-llvm-profile
+scripts/profile_server.sh aarch64-apple-darwin-llvm-profile clients
+```
+
+`profile.yml` does the same on Linux. Benchmarks use Release, never instrumented.

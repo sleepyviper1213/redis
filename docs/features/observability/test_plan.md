@@ -101,6 +101,32 @@ involved; the watchdog unit tests judge the detector at chosen instants, so they
 
 **Plan for TC-302 to TC-306.** TC-303 to TC-305 test a pure function, so they are unit tests and run on Windows too: the walker takes `read_memory` and `on_frame` as parameters and the test passes an array. TC-302 and TC-306 need a real overflow, so they run under `scripts/test_server.sh` on Linux CI, with a test seam like `REDIS_TEST_CRASH_REPORT_HANG`: an environment variable read at install that makes a chosen command recurse. TC-302 and TC-306 are written first, to confirm the current report says only `SIGSEGV`; then the code changes.
 
+**TC-302 under ThreadSanitizer (open, 9 Dec 2026).** On the clang `-tsan` presets (Linux and macOS) the test fails: the log is
+empty, and on macOS the server does not end within 15 s. The other crash seams (TC-224, TC-301, TC-338, TC-339) pass there. The
+last green `main` run (4 Dec) had the sanitizer trees hardened; commit `c4540e6` set `REDIS_HARDENING=OFF` on them, and the failure
+starts there. Run 48232794106 (`test/hardening-on-sanitizer-trees`, presets reverted) passed, so hardening is the cause;
+`-fstack-clash-protection` alone is not (run 48230456858). Which flag is it: one branch per candidate, each adding only that flag
+to the `ThreadSanitizer` configuration over the unhardened presets, running only the two clang `-tsan` jobs
+(`test/tsan-bisect-<flag>`):
+
+| Branch suffix | Flag added to the TSan configuration |
+|---|---|
+| `stack-protector` | `-fstack-protector-strong` |
+| `auto-var-init` | `-ftrivial-auto-var-init=zero` |
+| `unwind-tables` | `-fasynchronous-unwind-tables` |
+| `cfi` | `-mbranch-protection=standard` (arm64) or `-fcf-protection=full` (x86-64) |
+| `stdlib-asserts` | `_GLIBCXX_ASSERTIONS` (libstdc++) or `_LIBCPP_HARDENING_MODE_FAST` (libc++) |
+
+**Pass/fail:** a branch whose two jobs pass names the flag. If none passes, the cause is a combination or a link flag (`-z now`,
+`relro`, PIE; Linux only, so unlikely for a failure on both) and the next round tries those. The fix then adds that flag to the
+TSan configuration only, so the Release trees stay unhardened.
+
+**Result (9 Dec 2026).** Only `-ftrivial-auto-var-init=zero` passed both clang `-tsan` jobs, twice (runs 48241055529, attempts 1
+and 2); the unhardened baseline failed both (run 48242854560). The test seam's frame (`recurse_forever`) wrote two bytes of a
+1 KB buffer, so without the flag a frame need not touch every page. Fix: the seam writes the whole buffer, so every frame touches its pages. Verified on the unhardened presets with no
+hardening flag (`test/tsan-recurse-touch`, run 48244229438, attempt 1): both clang `-tsan` jobs pass, Linux and macOS. The
+flag is not added to any configuration; Release stays unhardened.
+
 **Faults come from inside the process.** TC-224 and TC-301 first faulted the server with `kill(pid, SIGSEGV)`. That
 signal is asynchronous, and ThreadSanitizer holds an asynchronous signal until the receiving thread reaches a call it
 intercepts. In CI run 45769079584 each TSan job lost one of the two tests that way: the server neither reported nor

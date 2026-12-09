@@ -1,0 +1,104 @@
+name: Benchmark macOS
+
+# A/B of the kqueue read path (TC-349) on a macOS runner: one build with
+# REDIS_SPECULATIVE_READ off (A, wait then read_some) and one with it on (B,
+# async_read_some), run in the same job, alternating, the clients and latency
+# scenarios only. Push any commit to a bench-macos/ branch:
+#
+#   git push -f origin HEAD:bench-macos/<name>
+#
+# A shared VM is not the MacBook of BEN-001 section 2.4: the numbers show a gap
+# between A and B in one job, they do not decide the experiment.
+
+on:
+  push:
+    branches: ["bench-macos/**"]
+  workflow_dispatch:
+    inputs:
+      requests:
+        description: requests per scenario (REQUESTS)
+        default: "200000"
+      runs:
+        description: rounds per scenario, A and B alternating (RUNS)
+        default: "7"
+
+env:
+  REDIS_ENABLE_CCACHE: "OFF"
+  VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+  VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.vcpkg-cache
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 500M
+
+jobs:
+  bench:
+    name: A/B read path (macos-15)
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      PRESET: aarch64-apple-darwin-llvm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use every core
+        run: echo "CMAKE_BUILD_PARALLEL_LEVEL=$(sysctl -n hw.ncpu)" >> "$GITHUB_ENV"
+      - name: Install toolchain
+        run: brew install llvm ninja cmake ccache redis
+      - name: Bootstrap vcpkg
+        run: scripts/bootstrap_vcpkg.sh
+      - name: Restore the built dependencies
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.vcpkg-cache
+          key: vcpkg-macos-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-macos-
+      - name: Make the cache directory
+        run: mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+      - name: Restore the compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-bench-macos-${{ github.sha }}
+          restore-keys: ccache-bench-macos-
+      - name: Build A (wait, then read_some)
+        run: |
+          source scripts/common.sh
+          cmake --preset "$PRESET" -DREDIS_SPECULATIVE_READ=OFF
+          cmake --build --preset "$PRESET-release" --target redis_server
+          mkdir -p alt
+          cp "$(locate_binary "$PRESET" Release redis_server)" alt/redis_server_a
+      - name: Build B (async_read_some)
+        run: |
+          source scripts/common.sh
+          cmake --preset "$PRESET" -DREDIS_SPECULATIVE_READ=ON
+          cmake --build --preset "$PRESET-release" --target redis_server
+          cp "$(locate_binary "$PRESET" Release redis_server)" alt/redis_server_b
+      - name: Benchmark
+        env:
+          SERVER_BINARY: alt/redis_server_a
+          SERVER_LABEL: A wait then read_some
+          ALT_SERVERS: B=alt/redis_server_b
+          CONNECTION_ONLY: "1"
+          THREADS: "1"
+          REQUESTS: ${{ inputs.requests || '200000' }}
+          RUNS: ${{ inputs.runs || '7' }}
+        run: |
+          mkdir -p bench
+          {
+            echo "macos-15, $(sysctl -n machdep.cpu.brand_string), $(sw_vers -productVersion), commit $GITHUB_SHA"
+            bash scripts/bench_server.sh "$PRESET-release"
+          } | tee bench/macos.txt
+          { echo '```'; cat bench/macos.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Which read mode each server logged
+        if: always() && hashFiles('alt/redis_server_b') != ''
+        run: |
+          for b in a b; do
+            alt/redis_server_$b --port 6390 --log-level info --log-file "log_$b.txt" >/dev/null 2>&1 &
+            pid=$!; sleep 2; kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true
+            echo "$b: $(grep 'Session reads' "log_$b.txt" || echo 'no Session reads line')" | tee -a bench/macos.txt
+          done
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-macos
+          path: bench/macos.txt
+          if-no-files-found: warn
