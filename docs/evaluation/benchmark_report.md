@@ -11,6 +11,7 @@
 | 13 Nov 2026 | 1.0      | Khac Truong Nguyen | First version. Figures are those recorded in the README; no benchmark was rerun for this revision |
 | 7 Dec 2026  | 1.2      | Khac Truong Nguyen | Section 2.4: the protocol for macOS figures shown as the project's results. No figure changed |
 | 1 Dec 2026  | 1.1      | Khac Truong Nguyen | `bench_server.sh` reduced to plain `redis-benchmark` calls (native `--csv` output, no best/median); `mset`, `mget`, `sinter`, `saturate` scenarios; `bigget` renamed `keyspace`. Section 3 figures predate this change |
+| 9 Dec 2026  | 1.5      | Khac Truong Nguyen | Section 3.6: the macOS figures shown in the README, from a short `RUNS=2` run that does not meet section 2.4 (stated there). Summary updated |
 | 9 Dec 2026  | 1.4      | Khac Truong Nguyen | `bench_server.sh` takes `SCENARIOS` (`headline` default, `sets`, `saturate`, `all`); CI sets `all`. No figure changed |
 | 9 Dec 2026  | 1.3      | Khac Truong Nguyen | Section 3.5: macOS read-path A/B (TC-349), taken under section 2.4. No other figure changed |
 
@@ -46,6 +47,10 @@ measured with the same tool under the same conditions. It also records how far t
 On the measured scenarios this server delivers between about 94 % and 108 % of Redis' throughput for plain `SET`
 traffic, and a higher figure for pipelined and random-key `GET` traffic in four of the six comparisons of that kind.
 The differences are small enough that run-to-run noise on shared machines can explain some of them (section 4).
+
+On the MacBook Air M1 (section 3.6, the figures shown in the README) it is at 93 % to 95 % of Redis on `SET` with one round trip per request,
+and ahead on pipelined and random-key traffic (+11 % to +96 %) and on `MGET` and `MSET` (about 2x and 5x). That run used two rounds, so it
+is indicative only.
 
 ## 2. Method
 
@@ -171,6 +176,31 @@ The ranges over rounds 2 to 7 are 1.5 % to 2.3 % of the median and do not overla
 [macos_throughput_experiment.md](../features/connection/macos_throughput_experiment.md). These figures were taken after the
 section 3.1 figures, on a different macOS version and compiler, so the two tables are not comparable with each other; only the
 ratio to Redis within a table is.
+
+### 3.6 macOS, the figures shown in the README
+
+Command: `REF_SERVER=redis-server scripts/bench_server.sh aarch64-apple-darwin-llvm-release`, so `SCENARIOS` was the default
+(`headline`) plus `saturate` (the script then gated only the set scenarios; fixed in `b8def26`). `RUNS=2`, `REQUESTS=200000`, one client thread,
+Redis 7.2.8 (`malloc=libc`) alternating in the same run. MacBook Air M1, macOS 14.2, Homebrew LLVM 21, Release build with LTO, server code
+as in `main` at `8f5900d`. Each figure is the better of the two rounds, as in the Linux tables.
+
+| Scenario                          | This server  | Redis        | Ratio   |
+|-----------------------------------|-------------:|-------------:|--------:|
+| 50 clients, `SET`                 | 95,193       | 101,471      | 94 %    |
+| 500 clients, `SET`                | 95,311       | 102,611      | 93 %    |
+| 1 client, serial `SET`            | 32,873       | 34,471       | 95 %    |
+| Pipelined (`-P 16`) `SET`         | 1,309,543    | 1,184,659    | 111 %   |
+| `SET`, 2,000,000 random keys, `-P 16` | 1,049,318 | 535,762      | 196 %   |
+| `GET`, 2,000,000 random keys, `-P 16` | 1,048,905 | 824,232      | 127 %   |
+| `MSET`, 10 keys, `-P 16`          | 394,789      | 75,640       | 522 %   |
+| `MGET`, 10 keys, `-P 16`          | 310,897      | 150,252      | 207 %   |
+
+This run does **not** follow section 2.4: two rounds instead of seven or more, the first round not discarded, the best of two
+instead of the median, and no `ulimit -n` or idle-time control. Read gaps under about 5 % as ties. The `MSET` ratio rests on a
+Redis rate (about 75,000 rps, 10 to 13 ms per command) far below its pipelined `SET` rate; it was the same in both rounds, but it
+should be confirmed with a `RUNS=7` run before it is quoted without this caveat. The plain-request rows are the ones below Redis;
+section 3.5 puts the cost of the kqueue read path at about 1.8 microseconds per request. Sections 3.1 and 3.5 were taken on other revisions; compare
+only the ratio within a table.
 
 ## 4. Anomalies and threats to validity
 
