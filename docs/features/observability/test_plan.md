@@ -123,8 +123,9 @@ TSan configuration only, so the Release trees stay unhardened.
 
 **Result (9 Dec 2026).** Only `-ftrivial-auto-var-init=zero` passed both clang `-tsan` jobs, twice (runs 48241055529, attempts 1
 and 2); the unhardened baseline failed both (run 48242854560). The test seam's frame (`recurse_forever`) wrote two bytes of a
-1 KB buffer, so without the flag a frame need not touch every page. Fix under test: the seam writes the whole buffer
-(`test/tsan-recurse-touch`, unhardened presets, TSan jobs only). If it passes, the flag is not added to any configuration.
+1 KB buffer, so without the flag a frame need not touch every page. Fix: the seam writes the whole buffer, so every frame touches its pages. Verified on the unhardened presets with no
+hardening flag (`test/tsan-recurse-touch`, run 48244229438, attempt 1): both clang `-tsan` jobs pass, Linux and macOS. The
+flag is not added to any configuration; Release stays unhardened.
 
 **Faults come from inside the process.** TC-224 and TC-301 first faulted the server with `kill(pid, SIGSEGV)`. That
 signal is asynchronous, and ThreadSanitizer holds an asynchronous signal until the receiving thread reaches a call it
