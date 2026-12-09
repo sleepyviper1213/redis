@@ -66,6 +66,16 @@ protocol of BEN-001 section 2.4. **Accept B** (on macOS only, behind the platfor
 `clients` throughput is at least 3 % higher than A's, and its median `latency` figure is not worse, in repeated runs. Keep
 A otherwise, and record the measured cost of the speculative `recv` in place of the Linux figure the comment quotes.
 
+**Which build is running.** The server logs `Session reads: <mode>` at startup (`in place (async_read_some)` for B,
+`wait, then read_some` for A). Check it in every run's log: a build tree configured once with the option keeps it in the
+CMake cache, so a later "A" run from that tree can silently be B. Record the line with the figures (protocol item 5).
+
+**CI run (indicative only).** `.github/workflows/bench-macos.yml` (push to a `bench-macos/<name>` branch) builds A and B on
+a `macos-15` runner and runs `scripts/bench_server.sh` with `CONNECTION_ONLY=1` (the `clients` and `latency` scenarios),
+`RUNS=7`, A and B alternating in the same job. A shared VM is not the MacBook of protocol section 2.4: no pinning, the clock
+and neighbours are not controlled. Use it to see whether B is clearly different and to catch a broken B build. The accept
+decision above still needs the section 2.4 run on the MacBook.
+
 ## Stage 3: reply fast path (TC-350): dropped
 
 `CommandHandler::execute` formats every reply with `fmt::format_to(out, "{:e}", response)`. Replacing it for the common
