@@ -15,7 +15,6 @@
                 "aarch64-apple-darwin-llvm-toolchain"
             ],
             "cacheVariables": {
-                "REDIS_HARDENING": "OFF",
                 "REDIS_SANITIZER": "Thread;Undefined;Realtime",
                 "CMAKE_MAKE_PROGRAM": "/opt/homebrew/bin/ninja"
             }
