@@ -7,11 +7,11 @@
 A Redis-compatible in-memory key-value server written from scratch in C++23.  
 Point `redis-cli`, `redis-benchmark`, or any Redis client library at it — no client changes required.
 
-On Linux CI runners it is level with real Redis on single-key writes and **11–27 % faster** on pipelined and random-key work, with both GCC and Clang. Numbers and method are under [Performance](#performance).
+On an Apple M1 MacBook Air it is 5–7 % behind real Redis on single-key writes, **11–27 % faster** on pipelined and random-key work, and 2–5× faster on `MGET` and `MSET`. Numbers and method are under [Performance](#performance).
 
-![Throughput relative to Redis 8.0.2](docs/images/perf_vs_redis.svg)
+![Throughput relative to Redis 7.2.8](docs/images/perf_vs_redis.svg)
 
-*Requests per second on Linux CI runners, Release build, Redis in the same job. Runner noise is large, so treat small gaps as ties. Full method and caveats are in the [Benchmark report](docs/evaluation/benchmark_report.md).*
+*Requests per second on a MacBook Air M1, Release build, Redis 7.2.8 on the same machine. One run of two rounds, so treat small gaps as ties. Full method and caveats are in the [Benchmark report](docs/evaluation/benchmark_report.md).*
 
 ```console
 $ redis-cli -p 6379 SET greeting hello EX 60
@@ -76,22 +76,24 @@ All options can also be set via the corresponding environment variables.
 
 ## Performance
 
-Best of 2 rounds from the CI benchmark workflow (run 47279113646, branch `bench/no-hardening`, commit `fb1cbd4`): shared 4-CPU `ubuntu-24.04` runner, server on CPUs 0-1, 2 client threads on CPUs 2-3, Redis 8.0.2 as reference, Release build with LTO. Shared runners are noisy, so read gaps under about 5 % as ties.
+Best of 2 rounds from `scripts/bench_server.sh` on a MacBook Air (Apple M1), macOS 14.2, LLVM 21, Release build with LTO, server code as in `main` at `8f5900d`. The server and `redis-benchmark` share the machine's cores, with 1 client thread; Redis 7.2.8 (Homebrew) runs alongside as the reference and the two servers take turns in each round. This is one short run (`RUNS=2`, not the 7 rounds the [protocol](docs/evaluation/benchmark_report.md) asks for), so read gaps under about 5 % as ties.
 
-| Scenario | GCC | Redis | | Clang | Redis | |
-|----------|----:|------:|-|------:|------:|-|
-| 50 clients, `SET` | 78,462 rps | 80,386 rps | 98 % | 100,100 rps | 104,112 rps | 96 % |
-| 1 client, serial `SET` | 23,838 rps | 22,371 rps | +7 % | 39,968 rps | 38,052 rps | +5 % |
-| Pipelined (`-P 16`) `SET` | **1,142,694 rps** | 1,031,859 rps | **+11 %** | **1,683,856 rps** | 1,523,229 rps | **+11 %** |
-| `GET`, 2 M random keys, pipelined | **914,077 rps** | 761,615 rps | **+20 %** | **1,230,580 rps** | 969,110 rps | **+27 %** |
-| `MSET`, 10 keys | **347,645 rps** | 145,127 rps | **+140 %** | **420,787 rps** | 169,895 rps | **+148 %** |
-| `MGET`, 10 keys | **222,148 rps** | 173,641 rps | **+28 %** | **380,735 rps** | 185,770 rps | **+105 %** |
+| Scenario | This server | Redis 7.2.8 | |
+|----------|------------:|------------:|--:|
+| 50 clients, `SET` | 95,193 rps | 101,471 rps | 94 % |
+| 500 clients, `SET` | 95,311 rps | 102,611 rps | 93 % |
+| 1 client, serial `SET` | 32,873 rps | 34,471 rps | 95 % |
+| Pipelined (`-P 16`) `SET` | **1,309,543 rps** | 1,184,659 rps | **+11 %** |
+| `SET`, 2 M random keys, pipelined | **1,049,318 rps** | 535,762 rps | **+96 %** |
+| `GET`, 2 M random keys, pipelined | **1,048,905 rps** | 824,232 rps | **+27 %** |
+| `MSET`, 10 keys | **394,789 rps** | 75,640 rps | **+422 %** |
+| `MGET`, 10 keys | **310,897 rps** | 150,252 rps | **+107 %** |
 
-Release is built without hardening (`_FORTIFY_SOURCE`, library assertions, stack protector, trap-mode UBSan); with it, GCC reached only 58 % of Redis on pipelined `SET` and 65 % on random-key `GET`. Hardening is per build tree (`REDIS_HARDENING`, set in the presets); see [docs/build.md](docs/build.md). Absolute rates differ between runs because the runners differ, so only the gap to Redis in the same job means anything.
+The plain request-per-round-trip rows are where Redis leads: on macOS the kqueue read path costs this server about 1.8 µs per request (section 3.5 of the report). The Linux CI runs (GCC and Clang, Redis 8.0.2) are in the [report](docs/evaluation/benchmark_report.md). Release is built without hardening (`REDIS_HARDENING`, set per build tree in the presets); see [docs/build.md](docs/build.md). Only the gap to Redis in the same run means anything: absolute rates differ between machines.
 
 The large-value / random-key advantage comes mainly from zero-copy argument parsing (`string_view` into the read buffer) and writing replies directly into the output buffer. The keyspace uses `absl::flat_hash_map` by default (configurable to `boost::unordered_flat_map` or `std::unordered_map`).
 
-Full methodology, caveats about shared-runner noise, and Apple Silicon numbers are in the [Benchmark and evaluation report](docs/evaluation/benchmark_report.md).
+Full methodology, caveats about shared-runner noise, and the Linux CI numbers are in the [Benchmark and evaluation report](docs/evaluation/benchmark_report.md).
 
 Quick check yourself:
 
