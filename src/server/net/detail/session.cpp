@@ -172,6 +172,9 @@ stdexec::sender auto Session::receive() {
 	// async_wait and reading afterwards avoids the recv too, but costs an
 	// epoll_ctl per request (3 to 6 % of the server's CPU in the Profile run;
 	// see docs/features/connection/io_uring_experiment.md).
+	// That holds on epoll only. On kqueue (REDIS_SPECULATIVE_READ) the setting
+	// is not read, so this still tries a recv first: that is what the switch
+	// measures.
 	const std::span<char> room = conversation_.read_buffer();
 	return socket_.async_read_some(
 			   boost::asio::buffer(room.data(), room.size()),

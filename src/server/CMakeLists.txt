@@ -76,9 +76,12 @@ endif()
 # for all of them, so absl and unordered_dense are always linked.
 set(REDIS_SET_TABLE "segmented" CACHE STRING "Set table: std, absl, convert, dense or segmented")
 option(REDIS_SPECULATIVE_READ
-       "Where Asio does not use epoll, read with async_read_some (tries a recv first) instead of async_wait then read_some (TC-349)"
+       "Where Asio does not use epoll, read with async_read_some (tries a recv first) instead of async_wait then read_some (TC-349). No effect on epoll, which always reads in place."
        OFF)
 if(REDIS_SPECULATIVE_READ)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(WARNING "REDIS_SPECULATIVE_READ has no effect on Linux (epoll)")
+    endif()
     target_compile_definitions(redis_server_lib PUBLIC REDIS_SPECULATIVE_READ)
 endif()
 set_property(CACHE REDIS_SET_TABLE PROPERTY STRINGS std absl convert dense segmented)

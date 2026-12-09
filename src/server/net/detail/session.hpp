@@ -18,6 +18,7 @@
 #include <exception>
 #include <memory>
 #include <optional>
+#include <string_view>
 
 // Read in place: one async_read_some, no readiness wait before it. Always on
 // epoll, where the reactor setting makes it free; on kqueue only when asked
@@ -27,6 +28,14 @@
 #endif
 
 namespace redis {
+/// Which read the sessions use, for the startup log: a benchmark run must say
+/// what it measured.
+#ifdef REDIS_SESSION_READS_IN_PLACE
+inline constexpr std::string_view session_read_mode = "in place (async_read_some)";
+#else
+inline constexpr std::string_view session_read_mode = "wait, then read_some";
+#endif
+
 struct Services;
 
 namespace detail {
