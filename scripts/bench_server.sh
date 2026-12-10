@@ -189,16 +189,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-wait_for_port() {
-    local port="$1"
-    for _ in $(seq 1 50); do
-        redis-benchmark -p "$port" -t ping -n 1 -q >/dev/null 2>&1 && return 0
-        sleep 0.1
-    done
-    echo "error: nothing is listening on port $port" >&2
-    return 1
-}
-
 SERVER_NAMES=("${SERVER_LABEL:-redis_server} ${SERVER_ARGS:-}")
 SERVER_PORTS=("$PORT")
 for ((i = 0; i < ${#ALT_LABELS[@]}; i++)); do

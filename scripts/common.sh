@@ -103,6 +103,18 @@ symbolize_file() {
     rm -f "$tmp"
 }
 
+# wait_for_port <port>
+#
+# Wait up to 5s for something to listen on 127.0.0.1:<port>; fails with a message.
+wait_for_port() {
+    for _ in $(seq 1 50); do
+        if (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; then return 0; fi
+        sleep 0.1
+    done
+    echo "error: nothing is listening on port $1" >&2
+    return 1
+}
+
 # start_server <binary> <port> <workdir> [server args...]
 #
 # The log level is info unless SERVER_LOG_LEVEL says otherwise.

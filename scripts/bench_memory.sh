@@ -62,15 +62,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-wait_for_port() {
-    for _ in $(seq 1 50); do
-        redis-cli -p "$1" ping >/dev/null 2>&1 && return 0
-        sleep 0.1
-    done
-    echo "error: nothing is listening on port $1" >&2
-    return 1
-}
-
 # rss_kib <pid>
 rss_kib() { awk '/^VmRSS:/ { print $2 }' "/proc/$1/status"; }
 

@@ -60,15 +60,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-wait_for_port() {
-    for _ in $(seq 1 50); do
-        redis-benchmark -p "$PORT" -t ping -n 1 -q >/dev/null 2>&1 && return 0
-        sleep 0.1
-    done
-    echo "error: nothing is listening on port $PORT" >&2
-    return 1
-}
-
 # profile <name> <redis-benchmark args...>
 profile() {
     local name="$1"
@@ -79,7 +70,7 @@ profile() {
     "$SERVER" --port "$PORT" --log-level error --log-file "$OUT/$name.log" \
         --dump "$OUT/$name.snap" ${SERVER_ARGS:-} >/dev/null 2>&1 &
     SERVER_PID=$!
-    wait_for_port
+    wait_for_port "$PORT"
 
     # Far more requests than DURATION needs: the load is stopped once the
     # sampling is done, so every sample is taken under load.
