@@ -140,6 +140,7 @@ jobs:
           SERVER_LABEL: ${{ matrix.set_table && 'redis_server (std)' || '' }}
           ALT_SERVERS: ${{ matrix.set_table && 'absl=alt/redis_server_absl convert=alt/redis_server_convert dense=alt/redis_server_dense segmented=alt/redis_server_segmented' || '' }}
           REF_SERVER: redis-server
+          SCENARIOS: all
           THREADS: ${{ inputs.threads || '2' }}
           SERVER_CPUS: "0-1"
           CLIENT_CPUS: "2-3"

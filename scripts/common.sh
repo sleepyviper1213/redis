@@ -55,6 +55,41 @@ locate_binary() {
     return 1
 }
 
+# export_dir <name> <preset>
+#
+# With EXPORT_DIR set, creates EXPORT_DIR/<name>-<preset>-<UTC time>/, writes
+# meta.txt there (the conditions a figure needs: chip, OS, compiler, commit,
+# binary checksum, and the knobs set in the environment) and prints the
+# directory; prints nothing without EXPORT_DIR. Callers: BINARY is the server
+# under test, REF_SERVER the reference if any.
+export_dir() {
+    [[ -n "${EXPORT_DIR:-}" ]] || return 0
+    local dir meta chip
+    dir="$EXPORT_DIR/$1-$2-$(date -u +%Y%m%dT%H%M%SZ)"
+    mkdir -p "$dir"
+    meta="$dir/meta.txt"
+    chip="$(sysctl -n machdep.cpu.brand_string 2>/dev/null ||
+            awk -F: '/^model name/ { sub(/^ /, "", $2); print $2; exit }' /proc/cpuinfo 2>/dev/null ||
+            true)"
+    {
+        echo "date_utc:  $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        echo "preset:    $2"
+        echo "host:      $(uname -srm)"
+        echo "chip:      ${chip:-unknown}"
+        if command -v sw_vers >/dev/null; then echo "os:        $(sw_vers -productName) $(sw_vers -productVersion)"; fi
+        echo "commit:    $(git rev-parse --short HEAD 2>/dev/null || echo unknown)$(git diff --quiet 2>/dev/null || echo ' (dirty)')"
+        echo "binary:    ${BINARY:-}"
+        if [[ -n "${BINARY:-}" && -f "$BINARY" ]]; then
+            echo "binary_mtime:  $(date -u -r "$BINARY" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)"
+            echo "binary_sha256: $( (sha256sum "$BINARY" 2>/dev/null || shasum -a 256 "$BINARY") | awk '{ print $1 }')"
+        fi
+        if [[ -n "${REF_SERVER:-}" ]]; then echo "reference: $("$REF_SERVER" --version 2>/dev/null || echo "$REF_SERVER")"; fi
+        echo "knobs:"
+        env | grep -E '^(RUNS|REQUESTS|PIPE_REQUESTS|MULTI_REQUESTS|KEYSPACE|THREADS|SCENARIOS|SERVER_ARGS|SERVER_CPUS|CLIENT_CPUS|SATURATE_[A-Z]+|SINTER_[A-Z]+|SPOP_[A-Z]+|CHURN_[A-Z]+|DURATION|WARMUP|TOP)=' | sort | sed 's/^/  /' || true
+    } >"$meta"
+    echo "$dir"
+}
+
 # symbolize_file <file> [tail-lines]
 #
 # Print a server's stderr or log, with the frames of any crash report turned
@@ -66,6 +101,18 @@ symbolize_file() {
     if [ -n "${2:-}" ]; then tail -n "$2" "$1" >"$tmp" 2>/dev/null || true; else cat "$1" >"$tmp" 2>/dev/null || true; fi
     scripts/symbolize.sh "$tmp" 2>/dev/null || cat "$tmp"
     rm -f "$tmp"
+}
+
+# wait_for_port <port>
+#
+# Wait up to 5s for something to listen on 127.0.0.1:<port>; fails with a message.
+wait_for_port() {
+    for _ in $(seq 1 50); do
+        if (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; then return 0; fi
+        sleep 0.1
+    done
+    echo "error: nothing is listening on port $1" >&2
+    return 1
 }
 
 # start_server <binary> <port> <workdir> [server args...]

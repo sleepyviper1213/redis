@@ -13,6 +13,10 @@
 # (seconds of load before sampling, default 2), TOP (lines of the summary
 # printed, default 25), and SERVER_ARGS, e.g. SERVER_ARGS="--io-threads 4".
 #
+# EXPORT_DIR=dir keeps the run in dir/profile-<preset>-<UTC time>/ (the call
+# trees, the server logs, summary.txt and meta.txt with the chip, OS, commit and
+# binary checksum) instead of a temporary directory.
+#
 # The full call trees are left in the printed directory; open them for the
 # per-thread breakdown. The summary printed here is the "top of stack" list:
 # where the CPU was when each sample was taken.
@@ -38,7 +42,13 @@ command -v redis-benchmark >/dev/null ||
     { echo "error: redis-benchmark not found in PATH" >&2; exit 1; }
 
 SERVER="$(locate_binary "$PRESET" "$CONFIG" redis_server)"
-OUT="$(mktemp -d)"
+BINARY="$SERVER"
+OUT="$(export_dir profile "$PRESET")"
+if [[ -n "$OUT" ]]; then
+    exec > >(tee "$OUT/summary.txt") 2>&1
+else
+    OUT="$(mktemp -d)"
+fi
 SERVER_PID=""
 BENCH_PID=""
 
@@ -50,15 +60,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-wait_for_port() {
-    for _ in $(seq 1 50); do
-        redis-benchmark -p "$PORT" -t ping -n 1 -q >/dev/null 2>&1 && return 0
-        sleep 0.1
-    done
-    echo "error: nothing is listening on port $PORT" >&2
-    return 1
-}
-
 # profile <name> <redis-benchmark args...>
 profile() {
     local name="$1"
@@ -69,7 +70,7 @@ profile() {
     "$SERVER" --port "$PORT" --log-level error --log-file "$OUT/$name.log" \
         --dump "$OUT/$name.snap" ${SERVER_ARGS:-} >/dev/null 2>&1 &
     SERVER_PID=$!
-    wait_for_port
+    wait_for_port "$PORT"
 
     # Far more requests than DURATION needs: the load is stopped once the
     # sampling is done, so every sample is taken under load.

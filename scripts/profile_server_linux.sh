@@ -65,15 +65,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-wait_for_port() {
-    for _ in $(seq 1 50); do
-        redis-benchmark -p "$PORT" -t ping -n 1 -q >/dev/null 2>&1 && return 0
-        sleep 0.1
-    done
-    echo "error: nothing is listening on port $PORT" >&2
-    return 1
-}
-
 # The commands the server has handled so far (INFO's total_commands_processed).
 commands_processed() {
     redis-cli -p "$PORT" info | tr -d '\r' |
@@ -144,7 +135,7 @@ profile() {
     "$SERVER" --port "$PORT" --log-level error --log-file "$OUT/$name.log" \
         --dump "$OUT/$name.snap" "$@" >/dev/null 2>&1 &
     SERVER_PID=$!
-    wait_for_port
+    wait_for_port "$PORT"
 
     local load=(-t set -q -c 50)
     case "$SCENARIO" in

@@ -15,6 +15,14 @@
 #   * SERVER_CPUS and CLIENT_CPUS (taskset CPU lists, e.g. 0-1 and 2-3) pin the
 #     servers and redis-benchmark to separate CPUs; unset by default.
 #
+# SCENARIOS picks what runs: group names and scenario names, space-separated.
+#   headline (default)  clients latency pipeline keyspace mset mget
+#   sets                sinter spop churn
+#   saturate            saturate
+#   all                 every scenario below, in this order
+# e.g. SCENARIOS="clients latency", SCENARIOS="headline sets", SCENARIOS=all.
+# An unknown name stops the script before any server starts.
+#
 # Scenarios (the same commands as running redis-benchmark by hand):
 #   clients   SET, 50 clients, no pipelining
 #   saturate  SET, SATURATE_CLIENTS (500) clients: more than the server takes
@@ -40,6 +48,9 @@
 # rounds; SERVER_LABEL names the first in the report. This is how a change such
 # as REDIS_SET_TABLE is compared: runner speed moves a rate by 2X between jobs.
 #
+# EXPORT_DIR=dir keeps the run: dir/bench-<preset>-<UTC time>/ gets report.txt (all
+# the output, as printed) and meta.txt (chip, OS, commit, binary checksum, knobs).
+#
 # Knobs: RUNS, REQUESTS (200000), PIPE_REQUESTS (8000000, the pipeline and
 # keyspace scenarios), MULTI_REQUESTS (2000000, mset and mget),
 # SINTER_REQUESTS (3000), SPOP_MEMBERS (400000), SPOP_REQUESTS (20000), CHURN_MEMBERS (100000), CHURN_REQUESTS (200000), SATURATE_REQUESTS (2000000), THREADS (redis-benchmark
@@ -58,6 +69,26 @@ PRESET="$CONFIGURE_PRESET"
 PORT="${2:-6381}"
 RUNS="${RUNS:-2}"
 REQUESTS="${REQUESTS:-200000}"
+
+# SCENARIOS: expand the groups, reject unknown names, then want <name> asks
+# whether a scenario was picked.
+ALL_SCENARIOS="clients saturate latency pipeline keyspace mset mget sinter spop churn"
+WANTED=" "
+for name in ${SCENARIOS:-headline}; do
+    case "$name" in
+        headline) WANTED+="clients latency pipeline keyspace mset mget " ;;
+        sets)     WANTED+="sinter spop churn " ;;
+        all)      WANTED+="$ALL_SCENARIOS " ;;
+        *)
+            if [[ " $ALL_SCENARIOS " != *" $name "* ]]; then
+                echo "unknown scenario or group '$name' (groups: headline sets saturate all; scenarios: $ALL_SCENARIOS)" >&2
+                exit 1
+            fi
+            WANTED+="$name "
+            ;;
+    esac
+done
+want() { [[ "$WANTED" == *" $1 "* ]]; }
 PIPE_REQUESTS="${PIPE_REQUESTS:-8000000}"
 KEYSPACE="${KEYSPACE:-2000000}"
 MULTI_KEYS="${MULTI_KEYS:-10}"
@@ -93,6 +124,12 @@ command -v redis-benchmark >/dev/null ||
     { echo "error: redis-benchmark not found in PATH" >&2; exit 1; }
 
 SERVER="${SERVER_BINARY:-$(locate_binary "$PRESET" "$CONFIG" redis_server)}"
+
+# EXPORT_DIR: copy everything printed from here on into report.txt.
+if EXPORT_PATH="$(BINARY="$SERVER" export_dir bench "$PRESET")" && [[ -n "$EXPORT_PATH" ]]; then
+    exec > >(tee "$EXPORT_PATH/report.txt") 2>&1
+    echo "exporting to $EXPORT_PATH"
+fi
 WORKDIR="$(mktemp -d)"
 
 # Cap the server at error level: logging would skew the numbers.
@@ -152,16 +189,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-wait_for_port() {
-    local port="$1"
-    for _ in $(seq 1 50); do
-        redis-benchmark -p "$port" -t ping -n 1 -q >/dev/null 2>&1 && return 0
-        sleep 0.1
-    done
-    echo "error: nothing is listening on port $port" >&2
-    return 1
-}
-
 SERVER_NAMES=("${SERVER_LABEL:-redis_server} ${SERVER_ARGS:-}")
 SERVER_PORTS=("$PORT")
 for ((i = 0; i < ${#ALT_LABELS[@]}; i++)); do
@@ -200,25 +227,35 @@ for port in "${SERVER_PORTS[@]}"; do wait_for_port "$port"; done
 
 echo "$REQUESTS requests ($PIPE_REQUESTS pipelined), $RUNS rounds, $THREADS client threads"
 
-bench clients  -t set -n "$REQUESTS" -c 50
-bench saturate -t set -n "$SATURATE_REQUESTS" -c "$SATURATE_CLIENTS" \
-    ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
-bench latency  -t set -n "$((REQUESTS / 2))" -c 1
-bench pipeline -t set -n "$PIPE_REQUESTS" -P 16 \
-    ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
+if want clients; then bench clients -t set -n "$REQUESTS" -c 50; fi
+if want saturate; then
+    bench saturate -t set -n "$SATURATE_REQUESTS" -c "$SATURATE_CLIENTS" \
+        ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
+fi
+if want latency; then bench latency -t set -n "$((REQUESTS / 2))" -c 1; fi
+if want pipeline; then
+    bench pipeline -t set -n "$PIPE_REQUESTS" -P 16 \
+        ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
+fi
 
 # redis-benchmark runs SET before GET, so GET reads back what SET stored.
-bench keyspace -t set,get -n "$PIPE_REQUESTS" -r "$KEYSPACE" -P 16 \
-    ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
-bench mset     -t mset -n "$MULTI_REQUESTS" -r "$KEYSPACE" -P 16 \
-    ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
+if want keyspace; then
+    bench keyspace -t set,get -n "$PIPE_REQUESTS" -r "$KEYSPACE" -P 16 \
+        ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
+fi
+if want mset; then
+    bench mset -t mset -n "$MULTI_REQUESTS" -r "$KEYSPACE" -P 16 \
+        ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"}
+fi
 
 # MGET is not one of redis-benchmark's tests: a custom command, MULTI_KEYS random
 # keys each (every __rand_int__ is replaced separately).
 MGET_ARGS=(MGET)
 for ((k = 0; k < MULTI_KEYS; k++)); do MGET_ARGS+=("key:__rand_int__"); done
-bench mget -n "$MULTI_REQUESTS" -r "$KEYSPACE" -P 16 \
-    ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"} "${MGET_ARGS[@]}"
+if want mget; then
+    bench mget -n "$MULTI_REQUESTS" -r "$KEYSPACE" -P 16 \
+        ${CLIENT_THREADS[@]+"${CLIENT_THREADS[@]}"} "${MGET_ARGS[@]}"
+fi
 
 # rss_kib <pid> and used_bytes <port>: what bench_memory.sh reads (VmRSS from
 # /proc, INFO used_memory); 0 where /proc or redis-cli is missing.
@@ -249,6 +286,7 @@ SERVER_PIDS=("$SERVER_PID")
 for pid in ${ALT_PIDS[@]+"${ALT_PIDS[@]}"}; do SERVER_PIDS+=("$pid"); done
 if [[ -n "$REF_SERVER" ]]; then SERVER_PIDS+=("$REF_PID"); fi
 for i in "${!SERVER_PORTS[@]}"; do
+    want sinter || break
     rss_before=$(rss_kib "${SERVER_PIDS[i]}")
     used_before=$(used_bytes "${SERVER_PORTS[i]}")
     fill_sets "${SERVER_PORTS[i]}" "$SINTER_MEMBERS" sinter:a sinter:b
@@ -256,21 +294,26 @@ for i in "${!SERVER_PORTS[@]}"; do
     echo "rss_delta_mib,used_memory_delta_mib"
     awk -v r0="$rss_before" -v r1="$(rss_kib "${SERVER_PIDS[i]}")" \
         -v u0="${used_before:-0}" -v u1="$(used_bytes "${SERVER_PORTS[i]}")" \
-        'BEGIN { printf "%.1f,%.1f\n", (r1 - r0) / 1024, (u1 - u0) / 1048576 }'
+        'BEGIN { if (r0 + r1 > 0) printf "%.1f,", (r1 - r0) / 1024; else printf "n/a,"
+                 printf "%.1f
+", (u1 - u0) / 1048576 }'
 done
-bench sinter -n "$SINTER_REQUESTS" -c 1 SINTER sinter:a sinter:b
+if want sinter; then bench sinter -n "$SINTER_REQUESTS" -c 1 SINTER sinter:a sinter:b; fi
 
 # SPOP takes a random member out of a set of about SPOP_MEMBERS: O(1) in Redis;
 # the flat Set table has no buckets to pick from and walks to a random index.
 # The set is filled once, so it shrinks by about SPOP_REQUESTS / SPOP_MEMBERS in
 # each round: keep the requests small against the members.
-for port in "${SERVER_PORTS[@]}"; do fill_sets "$port" "$SPOP_MEMBERS" spop:s; done
-bench spop -n "$SPOP_REQUESTS" -c 1 SPOP spop:s
+if want spop; then
+    for port in "${SERVER_PORTS[@]}"; do fill_sets "$port" "$SPOP_MEMBERS" spop:s; done
+    bench spop -n "$SPOP_REQUESTS" -c 1 SPOP spop:s
+fi
 
 # SADD and SPOP together on one set: a queue or a pool that is filled and drained
 # at once. The two redis-benchmark processes run side by side, so the table has
 # to take inserts and random removals interleaved; the max latency column shows a
 # regrowth pause or a conversion stall. Same alternating order as bench().
+if want churn; then
 for port in "${SERVER_PORTS[@]}"; do fill_sets "$port" "$CHURN_MEMBERS" churn:s; done
 for round in $(seq 1 "$RUNS"); do
     order=()
@@ -295,3 +338,4 @@ for round in $(seq 1 "$RUNS"); do
         rm -f "$adds"
     done
 done
+fi

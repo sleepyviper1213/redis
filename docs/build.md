@@ -96,4 +96,4 @@ cmake --workflow --preset aarch64-apple-darwin-llvm-profile
 scripts/profile_server.sh aarch64-apple-darwin-llvm-profile clients
 ```
 
-`profile.yml` does the same on Linux. Benchmarks use Release, never instrumented.
+`EXPORT_DIR=results` makes `profile_server.sh` (and `bench_server.sh`) keep the run in `results/<name>-<preset>-<UTC time>/`: the call trees or the report, and `meta.txt` with the chip, OS, commit, binary checksum and knobs. `profile.yml` does the same on Linux. Benchmarks use Release, never instrumented.
