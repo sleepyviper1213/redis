@@ -11,6 +11,7 @@
 | 13 Nov 2026 | 1.0      | Khac Truong Nguyen | First version. Figures are those recorded in the README; no benchmark was rerun for this revision |
 | 7 Dec 2026  | 1.2      | Khac Truong Nguyen | Section 2.4: the protocol for macOS figures shown as the project's results. No figure changed |
 | 1 Dec 2026  | 1.1      | Khac Truong Nguyen | `bench_server.sh` reduced to plain `redis-benchmark` calls (native `--csv` output, no best/median); `mset`, `mget`, `sinter`, `saturate` scenarios; `bigget` renamed `keyspace`. Section 3 figures predate this change |
+| 10 Dec 2026 | 1.6      | Khac Truong Nguyen | Section 6: `EXPORT_DIR` keeps the report and the run conditions (`meta.txt`) of `bench_server.sh`, and the samples of `profile_server.sh`. No figure changed |
 | 9 Dec 2026  | 1.5      | Khac Truong Nguyen | Section 3.6: the macOS figures shown in the README, from a short `RUNS=2` run that does not meet section 2.4 (stated there). Summary updated |
 | 9 Dec 2026  | 1.4      | Khac Truong Nguyen | `bench_server.sh` takes `SCENARIOS` (`headline` default, `sets`, `saturate`, `all`); CI sets `all`. No figure changed |
 | 9 Dec 2026  | 1.3      | Khac Truong Nguyen | Section 3.5: macOS read-path A/B (TC-349), taken under section 2.4. No other figure changed |
@@ -254,6 +255,11 @@ $ SERVER_CPUS=0-1 CLIENT_CPUS=2-3 REF_SERVER=redis-server scripts/bench_server.s
 
 # Several network threads
 $ SERVER_ARGS="--io-threads 4" scripts/bench_server.sh x86_64-linux-gnu-gcc-release
+
+# Keep the run: EXPORT_DIR gets the report and the conditions (chip, OS, commit, binary checksum, knobs)
+$ EXPORT_DIR=results REF_SERVER=redis-server RUNS=7 scripts/bench_server.sh aarch64-apple-darwin-llvm-release
+$ ls results/bench-aarch64-apple-darwin-llvm-release-<UTC time>/
+report.txt  meta.txt
 
 # On GitHub Actions: push any commit to a bench/ branch
 $ git push -f origin HEAD:bench/<name>

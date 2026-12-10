@@ -48,6 +48,9 @@
 # rounds; SERVER_LABEL names the first in the report. This is how a change such
 # as REDIS_SET_TABLE is compared: runner speed moves a rate by 2X between jobs.
 #
+# EXPORT_DIR=dir keeps the run: dir/bench-<preset>-<UTC time>/ gets report.txt (all
+# the output, as printed) and meta.txt (chip, OS, commit, binary checksum, knobs).
+#
 # Knobs: RUNS, REQUESTS (200000), PIPE_REQUESTS (8000000, the pipeline and
 # keyspace scenarios), MULTI_REQUESTS (2000000, mset and mget),
 # SINTER_REQUESTS (3000), SPOP_MEMBERS (400000), SPOP_REQUESTS (20000), CHURN_MEMBERS (100000), CHURN_REQUESTS (200000), SATURATE_REQUESTS (2000000), THREADS (redis-benchmark
@@ -121,6 +124,12 @@ command -v redis-benchmark >/dev/null ||
     { echo "error: redis-benchmark not found in PATH" >&2; exit 1; }
 
 SERVER="${SERVER_BINARY:-$(locate_binary "$PRESET" "$CONFIG" redis_server)}"
+
+# EXPORT_DIR: copy everything printed from here on into report.txt.
+if EXPORT_PATH="$(BINARY="$SERVER" export_dir bench "$PRESET")" && [[ -n "$EXPORT_PATH" ]]; then
+    exec > >(tee "$EXPORT_PATH/report.txt") 2>&1
+    echo "exporting to $EXPORT_PATH"
+fi
 WORKDIR="$(mktemp -d)"
 
 # Cap the server at error level: logging would skew the numbers.

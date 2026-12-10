@@ -13,6 +13,10 @@
 # (seconds of load before sampling, default 2), TOP (lines of the summary
 # printed, default 25), and SERVER_ARGS, e.g. SERVER_ARGS="--io-threads 4".
 #
+# EXPORT_DIR=dir keeps the run in dir/profile-<preset>-<UTC time>/ (the call
+# trees, the server logs, summary.txt and meta.txt with the chip, OS, commit and
+# binary checksum) instead of a temporary directory.
+#
 # The full call trees are left in the printed directory; open them for the
 # per-thread breakdown. The summary printed here is the "top of stack" list:
 # where the CPU was when each sample was taken.
@@ -38,7 +42,13 @@ command -v redis-benchmark >/dev/null ||
     { echo "error: redis-benchmark not found in PATH" >&2; exit 1; }
 
 SERVER="$(locate_binary "$PRESET" "$CONFIG" redis_server)"
-OUT="$(mktemp -d)"
+BINARY="$SERVER"
+OUT="$(export_dir profile "$PRESET")"
+if [[ -n "$OUT" ]]; then
+    exec > >(tee "$OUT/summary.txt") 2>&1
+else
+    OUT="$(mktemp -d)"
+fi
 SERVER_PID=""
 BENCH_PID=""
 
