@@ -334,5 +334,7 @@ jobs:
       # line, which needs no reconciliation on a Clang tree.
       - name: Platform code stays in the platform layer
         run: bash scripts/check_platform_code.sh
+      - name: Modules include only downward
+        run: bash scripts/check_layering.sh
       - name: Configure and analyse
         run: cmake --workflow --preset x86_64-linux-gnu-clang-analysis
