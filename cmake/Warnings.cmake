@@ -53,10 +53,12 @@ set(REDIS_WARNINGS_COMMON
     -Wformat-security
     -Wimplicit-fallthrough
     -Wnon-virtual-dtor
-    -Wnull-dereference
     -Woverloaded-virtual
     -Wunused)
 
+# -Wnull-dereference is Clang-only here (set in set_warnings). GCC derives it
+# from the optimiser after inlining and reports stdexec's __run_loop.hpp through
+# every test that runs a sender; -isystem does not silence it there.
 set(REDIS_WARNINGS_GNU_EXTRA
     -Wduplicated-branches
     -Wduplicated-cond
@@ -132,7 +134,7 @@ function(set_warnings target)
     endif()
 
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        set(_rd_warnings ${REDIS_WARNINGS_COMMON})
+        set(_rd_warnings ${REDIS_WARNINGS_COMMON} -Wnull-dereference)
 
         _redis_warning_flag_supported(-Wsuggest-override _has_suggest)
         if(_has_suggest)
@@ -179,12 +181,11 @@ function(set_warnings target)
                          ${REDIS_WARNINGS_GNU_EXTRA})
         if(REDIS_WARNINGS_AS_ERRORS)
             list(APPEND _rd_warnings -Werror)
-            # Both are produced by the -O2 optimiser after inlining, so they
-            # carry a header's location rather than a variable's and escape the
-            # -isystem suppression Boost is included with. Reported, never a
-            # gate - same rule as -Wunsafe-buffer-usage above.
-            list(APPEND _rd_warnings -Wno-error=null-dereference
-                                     -Wno-error=maybe-uninitialized)
+            # Produced by the -O2 optimiser after inlining, so it carries a
+            # header's location rather than a variable's and escapes the
+            # -isystem suppression Boost and stdexec are included with. Reported,
+            # never a gate - same rule as -Wunsafe-buffer-usage above.
+            list(APPEND _rd_warnings -Wno-error=maybe-uninitialized)
         endif()
         _redis_add_cxx_options(${target} PRIVATE ${_rd_warnings})
         return()
