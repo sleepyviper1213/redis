@@ -23,7 +23,7 @@ with the same toolchain (see
 set `HOMEBREW_LLVM_PREFIX` if LLVM is not at `/opt/homebrew/opt/llvm`.
 
 Dependencies (Boost.Asio, spdlog, fmt, CLI11, reflect-cpp, Catch2, hiredis, ...)
-are declared in [vcpkg.json](vcpkg.json) and installed by the configure step.
+are declared in [vcpkg.json](../vcpkg.json) and installed by the configure step.
 
 ```sh
 git clone https://github.com/sleepyviper1213/redis.git && cd redis

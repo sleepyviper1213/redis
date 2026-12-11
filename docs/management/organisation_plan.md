@@ -18,7 +18,7 @@ compile, because every target sees the whole `src/` tree.
   confirm the check fails; confirm it passes on `main`.
 - **Not doing:** per-target include directories (large churn, same guarantee).
 
-## 2. Docs CI
+## 2. Docs CI (done: `scripts/check_docs.py`, `docs.yml`)
 
 A `docs.yml` workflow, path-filtered to `docs/**`, `README.md`, `CHANGELOG.md`:
 
