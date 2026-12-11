@@ -482,7 +482,7 @@ REDIS_NO_SANITIZE_ADDRESS void on_fatal_signal(int sig, siginfo_t *info,
 											   void *context) {
 	if (is_reporting.exchange(true)) {
 		// A fault inside the report: give up on it. Another thread's crash:
-		// let the report finish; its thread ends the process (or the DX-81
+		// let the report finish; its thread ends the process (or the DX-100
 		// alarm does).
 		if (is_reporting_thread) die_of(sig);
 		for (;;) ::pause();

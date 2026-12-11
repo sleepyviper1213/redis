@@ -97,13 +97,13 @@ Checked by configuring in CI (Linux GCC and Clang), not by unit tests.
 
 | ID | Scenario | Input | Expected |
 |----|----------|-------|----------|
-| TC-338 | AUTO instruments Debug and RelWithDebInfo | `cmake -S . -B b` on GCC/Clang, no preset | Log: `sanitizers: Debug and RelWithDebInfo build with ASan+UBSan`; no extra configuration types registered |
-| TC-339 | AUTO does nothing when the probe fails or on Windows | A toolchain without libasan, or MinGW | Log says the probe failed or AUTO needs GCC/Clang; Debug and RelWithDebInfo are uninstrumented; configure succeeds |
-| TC-340 | Hardening follows the tree's `REDIS_HARDENING`, for every configuration | Release compile commands in the plain tree (`REDIS_HARDENING=OFF`) and in the `-asan` tree (`ON`) | Plain tree: no `_FORTIFY_SOURCE`, `-fstack-protector-strong`, `-fsanitize-trap=undefined` in any configuration; `-asan` tree: all present where fortify applies (GCC 12+/Clang 16+) |
-| TC-341 | Debug and sanitizer configurations skip fortify | Debug and AddressSanitizer compile commands | No `_FORTIFY_SOURCE`; sanitizer configurations have no trap flags |
-| TC-342 | LTO applies to Release only | Release and Debug link lines | `-flto` in Release, absent in Debug and RelWithDebInfo |
-| TC-343 | The coverage and analysis presets turn the sanitizers off | `x86_64-linux-gnu-gcc-coverage` configure | `REDIS_SANITIZER` is `OFF`; Debug is uninstrumented |
-| TC-344 | Debug and RelWithDebInfo carry ASan and UBSan | Debug and RelWithDebInfo compile and link commands on GCC/Clang | `-fsanitize=address,undefined` and `NDEBUG_SANITIZER` (non-asan deps) present; Release has neither; the plain tree has neither |
+| TC-352 | AUTO instruments Debug and RelWithDebInfo | `cmake -S . -B b` on GCC/Clang, no preset | Log: `sanitizers: Debug and RelWithDebInfo build with ASan+UBSan`; no extra configuration types registered |
+| TC-353 | AUTO does nothing when the probe fails or on Windows | A toolchain without libasan, or MinGW | Log says the probe failed or AUTO needs GCC/Clang; Debug and RelWithDebInfo are uninstrumented; configure succeeds |
+| TC-354 | Hardening follows the tree's `REDIS_HARDENING`, for every configuration | Release compile commands in the plain tree (`REDIS_HARDENING=OFF`) and in the `-asan` tree (`ON`) | Plain tree: no `_FORTIFY_SOURCE`, `-fstack-protector-strong`, `-fsanitize-trap=undefined` in any configuration; `-asan` tree: all present where fortify applies (GCC 12+/Clang 16+) |
+| TC-355 | Debug and sanitizer configurations skip fortify | Debug and AddressSanitizer compile commands | No `_FORTIFY_SOURCE`; sanitizer configurations have no trap flags |
+| TC-356 | LTO applies to Release only | Release and Debug link lines | `-flto` in Release, absent in Debug and RelWithDebInfo |
+| TC-357 | The coverage and analysis presets turn the sanitizers off | `x86_64-linux-gnu-gcc-coverage` configure | `REDIS_SANITIZER` is `OFF`; Debug is uninstrumented |
+| TC-358 | Debug and RelWithDebInfo carry ASan and UBSan | Debug and RelWithDebInfo compile and link commands on GCC/Clang | `-fsanitize=address,undefined` and `NDEBUG_SANITIZER` (non-asan deps) present; Release has neither; the plain tree has neither |
 
 ## Entry and exit criteria
 

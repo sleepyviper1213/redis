@@ -1,5 +1,5 @@
 // TC-224, TC-301, TC-302: a fatal signal gets a crash report, and a report that
-// hangs still ends in an abort (UC-018 A2, DX-81).
+// hangs still ends in an abort (UC-018 A2, DX-100).
 //
 // Starts its own server binary, so it runs only where the suite is given one
 // (scripts/test/test_server.sh sets REDIS_TEST_SERVER_BIN) and only on POSIX, which
