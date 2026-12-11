@@ -3,7 +3,7 @@
 # through a fill, a mass delete and a refill with a different value size, the
 # pattern that fragments a C library heap (TC-276, ADR-0011).
 #
-#   scripts/bench_memory.sh [workflow-preset] [port]
+#   scripts/bench/bench_memory.sh [workflow-preset] [port]
 #
 #   fill    KEYS random keys each of 16, 200 and 2000-byte values
 #   delete  most of the 2000-byte keys, half of the 200-byte ones
@@ -20,7 +20,7 @@
 # beside it, default none), SERVER_ARGS (extra options of redis_server).
 # Linux only: VmRSS comes from /proc.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 source scripts/common.sh
 
 resolve_preset "${1:-x86_64-linux-gnu-gcc-release}" || exit 1

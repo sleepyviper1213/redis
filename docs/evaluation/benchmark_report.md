@@ -41,7 +41,7 @@ measured with the same tool under the same conditions. It also records how far t
 |-----------------------------|--------------------------------------------------------------------------------------|
 | This server                 | `redis_server`, Release build (GCC and Clang on Linux; LLVM on macOS)                |
 | Reference                   | Redis, as `redis-server`: Homebrew's on macOS, Debian's package on the Linux runners |
-| Tool                        | `redis-benchmark`, run by `scripts/bench_server.sh`                                  |
+| Tool                        | `redis-benchmark`, run by `scripts/bench/bench_server.sh`                                  |
 
 ### 1.3 Summary
 
@@ -57,7 +57,7 @@ is indicative only.
 
 ### 2.1 Scenarios
 
-`scripts/bench_server.sh` runs `redis-benchmark` itself and prints its own `--csv` report (rate and avg/min/p50/p95/p99/max
+`scripts/bench/bench_server.sh` runs `redis-benchmark` itself and prints its own `--csv` report (rate and avg/min/p50/p95/p99/max
 latency); it parses and aggregates nothing. Since revision 1.1 the scenarios are:
 
 | Scenario   | Load                                                                                   | What it exercises                          |
@@ -180,7 +180,7 @@ ratio to Redis within a table is.
 
 ### 3.6 macOS, the figures shown in the README
 
-Command: `REF_SERVER=redis-server scripts/bench_server.sh aarch64-apple-darwin-llvm-release`, so `SCENARIOS` was the default
+Command: `REF_SERVER=redis-server scripts/bench/bench_server.sh aarch64-apple-darwin-llvm-release`, so `SCENARIOS` was the default
 (`headline`) plus `saturate` (the script then gated only the set scenarios; fixed in `b8def26`). `RUNS=2`, `REQUESTS=200000`, one client thread,
 Redis 7.2.8 (`malloc=libc`) alternating in the same run. MacBook Air M1, macOS 14.2, Homebrew LLVM 21, Release build with LTO, server code
 as in `main` at `8f5900d`. Each figure is the better of the two rounds, as in the Linux tables.
@@ -248,16 +248,16 @@ disagree), and unknown for everything else until medians and run counts are publ
 ```sh
 # Linux or macOS; needs redis-benchmark and, for the comparison, redis-server
 $ REF_SERVER=redis-server RUNS=7 REQUESTS=500000 THREADS=2 \
-      scripts/bench_server.sh x86_64-linux-gnu-gcc-release
+      scripts/bench/bench_server.sh x86_64-linux-gnu-gcc-release
 
 # Pin the server and the load generator to separate CPUs (Linux)
-$ SERVER_CPUS=0-1 CLIENT_CPUS=2-3 REF_SERVER=redis-server scripts/bench_server.sh x86_64-linux-gnu-gcc-release
+$ SERVER_CPUS=0-1 CLIENT_CPUS=2-3 REF_SERVER=redis-server scripts/bench/bench_server.sh x86_64-linux-gnu-gcc-release
 
 # Several network threads
-$ SERVER_ARGS="--io-threads 4" scripts/bench_server.sh x86_64-linux-gnu-gcc-release
+$ SERVER_ARGS="--io-threads 4" scripts/bench/bench_server.sh x86_64-linux-gnu-gcc-release
 
 # Keep the run: EXPORT_DIR gets the report and the conditions (chip, OS, commit, binary checksum, knobs)
-$ EXPORT_DIR=results REF_SERVER=redis-server RUNS=7 scripts/bench_server.sh aarch64-apple-darwin-llvm-release
+$ EXPORT_DIR=results REF_SERVER=redis-server RUNS=7 scripts/bench/bench_server.sh aarch64-apple-darwin-llvm-release
 $ ls results/bench-aarch64-apple-darwin-llvm-release-<UTC time>/
 report.txt  meta.txt
 

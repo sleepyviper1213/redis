@@ -30,11 +30,11 @@ the note below the scenario tables).
 | Differential | Replies compared with real Redis; only time-independent cases (no waiting, deadlines far ahead or already past) |
 
 **Running the integration scenarios.** Those that need one server run with the rest of the suite
-(`scripts/test_server.sh`, `test/integration/expiry.test.cpp`). Those that need a restart or the server's log are two
+(`scripts/test/test_server.sh`, `test/integration/expiry.test.cpp`). Those that need a restart or the server's log are two
 hidden phases, `[restart-write]` and `[restart-verify]` in `test/integration/expiry_restart.test.cpp`, run around a
-server restart by `scripts/test_expiry_server.sh` (CI step "Key expiry restart test").
+server restart by `scripts/test/test_expiry_server.sh` (CI step "Key expiry restart test").
 
-**Running the differential scenarios.** `scripts/diff_test.py --expiry` adds the expiry commands to the stream sent to this
+**Running the differential scenarios.** `scripts/test/diff_test.py --expiry` adds the expiry commands to the stream sent to this
 server and to real Redis: `EXPIRE`, `PEXPIRE`, `EXPIREAT`, `PEXPIREAT`, `PERSIST`, `SET` with `EX`, `PX`, `EXAT`, `PXAT`,
 `KEEPTTL`, wrong arity, and writes that keep or clear a deadline. Deadlines are far ahead, already past or invalid, never
 short, and `TTL` and `PTTL` are compared as missing, no deadline, or "some time left", because the two servers cannot
@@ -132,8 +132,8 @@ N - 1 to N, through the `expect_ttl` helper in `expiry.test.cpp`. Only `-1` and 
 | TC-114 | Expired key logged as `DEL` | `--appendonly`; key expires by access; another by the sweep | The log holds `DEL` for both, once each | FR-006.10 | Unit | `aof`: "A key that expires is logged as DEL, once" | Unit | Covered |
 | TC-115 | Replay does not extend a lifetime | Log `EXPIRE k 300`; restart 100 s later (or replay with a fixed clock) | `TTL k` is about 200, not 300 | FR-006.10, NFR-010.5 | Unit, Integration | `aof`: "A replay does not extend a lifetime" | Unit | Partial |
 | TC-116 | Nothing expires during replay | A log sets a key with a deadline already past by the time of replay, then reads it | The commands in the log see the key; expiry resumes after replay | FR-006.10 | Unit | `aof`: "A replay does not depend on when it runs" | Unit | Covered |
-| TC-117 | Snapshot keeps deadlines | A key with a deadline; `SAVE`; restart | After load, `TTL k` matches the remaining time | FR-006.10, FR-011 | Unit, Integration | `snapshot`: "A snapshot keeps absolute deadlines"; integration `expiry_restart` via `scripts/test_expiry_server.sh` | Integration, Unit | Covered |
-| TC-118 | Snapshot skips keys already due | A key with a short deadline; `SAVE`; restart after it passed | The key is not restored; `DBSIZE` excludes it | FR-006.10 | Unit, Integration | `snapshot`: "A snapshot is loaded after one of its deadlines has passed" (`[timing]`); integration `expiry_restart` via `scripts/test_expiry_server.sh` | Integration, Unit | Covered |
+| TC-117 | Snapshot keeps deadlines | A key with a deadline; `SAVE`; restart | After load, `TTL k` matches the remaining time | FR-006.10, FR-011 | Unit, Integration | `snapshot`: "A snapshot keeps absolute deadlines"; integration `expiry_restart` via `scripts/test/test_expiry_server.sh` | Integration, Unit | Covered |
+| TC-118 | Snapshot skips keys already due | A key with a short deadline; `SAVE`; restart after it passed | The key is not restored; `DBSIZE` excludes it | FR-006.10 | Unit, Integration | `snapshot`: "A snapshot is loaded after one of its deadlines has passed" (`[timing]`); integration `expiry_restart` via `scripts/test/test_expiry_server.sh` | Integration, Unit | Covered |
 | TC-119 | Base of the log keeps a deadline that passed since it was written | A base holds `k` with a deadline; the deadline passes before restart; a logged command uses `k` | On startup the command sees `k`; after the replay `k` expires and a `DEL` is logged | FR-006.10, FR-012 | Unit | `snapshot`: "A snapshot is loaded after one of its deadlines has passed" (`keep_expired` load, `[timing]`); `aof`: "A base keeps a deadline that passes before the restart" (`[timing]`) (a restart over the base and log files; fails if the base is loaded without `keep_expired`); the load itself in `snapshot` (#43) | Unit | Covered |
 
 ## 7. Observability and clock (AC-10)
@@ -142,7 +142,7 @@ N - 1 to N, through the `expect_ttl` helper in `expiry.test.cpp`. Only `-1` and 
 |-----------|----------------------------------|----------------------------------------------------|-----------------------------------------------------------|----------------|----------------------|--------------------------------------------|----------|--------|
 | TC-120 | `INFO keyspace` counts deadlines | 3 keys, 2 with deadlines; `INFO keyspace` | `db0:keys=3,expires=2`; after `PERSIST` of one, `expires=1` | FR-006.11 | Unit, Integration | `expiry`: "INFO reports the keys with a deadline and the keys that expired" | Unit | Partial |
 | TC-121 | `INFO stats` counts expiry | 5 keys expire (access or sweep); `INFO stats` | `expired_keys` is 5; `FLUSHDB` does not add to it | FR-006.11 | Unit, Integration | `expiry`: "INFO reports the keys with a deadline and the keys that expired" | Unit | Partial |
-| TC-122 | Trace log of the sweep | `--log-level trace`; keys expire by the sweep | `Expired N keys` is logged; no key name appears | FR-006.9, 3.2.3 | Integration | `scripts/test_expiry_server.sh` (trace log of the sweep, no key name) with `expiry_restart` "[restart-write]" | Integration | Covered |
+| TC-122 | Trace log of the sweep | `--log-level trace`; keys expire by the sweep | `Expired N keys` is logged; no key name appears | FR-006.9, 3.2.3 | Integration | `scripts/test/test_expiry_server.sh` (trace log of the sweep, no key name) with `expiry_restart` "[restart-write]" | Integration | Covered |
 | TC-123 | Deadline arithmetic saturates safely | `DeadlineTimer` near the largest time | No overflow; the commands reject instead (TC-101) | NFR-010.1 | Unit | `deadline_timer` | Unit | Covered |
 | TC-322 | A test can fix the wall clock ([#53](https://github.com/sleepyviper1213/redis/issues/53), DX-90) | Retired with the simulated wall clock (DX-93) | | NFR-003 | Unit | none: removed | none | Retired |
 | TC-323 | A deadline passes when the clock reaches it, not before (DX-90) | Retired (DX-93): the exact millisecond needs a simulated clock. A deadline passing on the real clock is TC-333 | | FR-006.2, FR-006.8, NFR-010.1 | Unit | none: removed | none | Retired |

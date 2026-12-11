@@ -98,7 +98,7 @@ jobs:
           echo "VCPKG_ROOT=$GITHUB_WORKSPACE/vcpkg" >> "$GITHUB_ENV"
           echo "VCPKG_DEFAULT_BINARY_CACHE=/root/vcpkg-cache" >> "$GITHUB_ENV"
       - name: Bootstrap vcpkg
-        run: scripts/bootstrap_vcpkg.sh
+        run: scripts/ci/bootstrap_vcpkg.sh
       - name: Restore the built dependencies
         uses: actions/cache@v4
         with:
@@ -127,26 +127,26 @@ jobs:
         if: endsWith(matrix.preset, '-tsan')
         run: echo "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=$GITHUB_WORKSPACE/test/tsan.supp" >> "$GITHUB_ENV"
       - name: Integration test
-        run: scripts/test_server.sh ${{ matrix.preset }}
+        run: scripts/test/test_server.sh ${{ matrix.preset }}
       - name: Integration test, 4 I/O threads
         env:
           SERVER_ARGS: --io-threads 4
-        run: scripts/test_server.sh ${{ matrix.preset }} 6382
+        run: scripts/test/test_server.sh ${{ matrix.preset }} 6382
       # Key expiry across a restart: two servers over one snapshot, and the
       # trace log of the sweep.
       - name: Key expiry restart test
-        run: scripts/test_expiry_server.sh ${{ matrix.preset }} 6385
+        run: scripts/test/test_expiry_server.sh ${{ matrix.preset }} 6385
       # Every reply checked against a model, then the same-key
       # linearizability race. Smaller under TSan, which is ~10x slower.
       - name: Stress test
         env:
           STRESS_ARGS: ${{ endsWith(matrix.preset, '-tsan') && '--clients 8 --ops 4000 --race-rounds 500' || '--clients 16 --ops 20000' }}
-        run: scripts/stress_server.sh ${{ matrix.preset }} 6383
+        run: scripts/test/stress_server.sh ${{ matrix.preset }} 6383
       - name: Stress test, 4 I/O threads
         env:
           SERVER_ARGS: --io-threads 4
           STRESS_ARGS: ${{ endsWith(matrix.preset, '-tsan') && '--clients 8 --ops 4000 --race-rounds 500' || '--clients 16 --ops 20000' }}
-        run: scripts/stress_server.sh ${{ matrix.preset }} 6384
+        run: scripts/test/stress_server.sh ${{ matrix.preset }} 6384
       # Real Redis (Debian's, as in bench.yml) as the specification: the same
       # command stream to both, every reply byte compared. Once is enough, on
       # the Release build. Any divergence fails the job.
@@ -159,14 +159,14 @@ jobs:
         if: matrix.preset == 'x86_64-linux-gnu-gcc-release'
         env:
           DIFF_ARGS: --keep-going --max-report 0 --ops 200000
-        run: bash scripts/diff_server.sh ${{ matrix.preset }}
+        run: bash scripts/test/diff_server.sh ${{ matrix.preset }}
       # The expiry commands (deadlines far ahead, past or invalid; TTL by sign).
       # Gating since run 59, the first with no divergence (issue #43).
       - name: Differential test against Redis, expiry commands
         if: matrix.preset == 'x86_64-linux-gnu-gcc-release'
         env:
           DIFF_ARGS: --expiry --keep-going --max-report 0 --ops 100000
-        run: bash scripts/diff_server.sh ${{ matrix.preset }} 6387 6388
+        run: bash scripts/test/diff_server.sh ${{ matrix.preset }} 6387 6388
 
   # libFuzzer (DX-86): the parsers of client input (#51), the glob matcher,
   # number parsing and AOF replay. The corpus replay, then a fixed budget per
@@ -204,7 +204,7 @@ jobs:
           echo "VCPKG_ROOT=$GITHUB_WORKSPACE/vcpkg" >> "$GITHUB_ENV"
           echo "VCPKG_DEFAULT_BINARY_CACHE=/root/vcpkg-cache" >> "$GITHUB_ENV"
       - name: Bootstrap vcpkg
-        run: scripts/bootstrap_vcpkg.sh
+        run: scripts/ci/bootstrap_vcpkg.sh
       # The same triplet as the ASan tree (asan-deps-clang), so its cache.
       - name: Restore the built dependencies
         uses: actions/cache@v4
@@ -223,7 +223,7 @@ jobs:
       - name: Configure, build and replay the corpus
         run: cmake --workflow --preset x86_64-linux-gnu-clang-fuzz
       - name: Fuzz
-        run: bash scripts/fuzz.sh "$FUZZ_SECONDS"
+        run: bash scripts/test/fuzz.sh "$FUZZ_SECONDS"
       - name: Upload crashing inputs
         if: failure()
         uses: actions/upload-artifact@v4
@@ -266,7 +266,7 @@ jobs:
         # Homebrew LLVM, not AppleClang: see cmake/toolchains/homebrew-llvm.cmake.
         run: brew install llvm ninja cmake ccache
       - name: Bootstrap vcpkg
-        run: scripts/bootstrap_vcpkg.sh
+        run: scripts/ci/bootstrap_vcpkg.sh
       - name: Restore the built dependencies
         uses: actions/cache@v4
         with:
@@ -291,7 +291,7 @@ jobs:
         run: echo "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=$GITHUB_WORKSPACE/test/tsan.supp" >> "$GITHUB_ENV"
       - name: Integration test
         if: ${{ !matrix.analysis }}
-        run: scripts/test_server.sh ${{ matrix.preset }}
+        run: scripts/test/test_server.sh ${{ matrix.preset }}
 
   analysis:
     name: Static analysis (clang-tidy, cppcheck)
@@ -320,7 +320,7 @@ jobs:
             sudo tar -xz --strip-components=1 -C /usr/local
           cmake --version | head -n 1
       - name: Bootstrap vcpkg
-        run: scripts/bootstrap_vcpkg.sh
+        run: scripts/ci/bootstrap_vcpkg.sh
       - name: Restore the built dependencies
         uses: actions/cache@v4
         with:
@@ -333,8 +333,8 @@ jobs:
       # Clang rather than GCC: clang-tidy re-parses the compiler's own command
       # line, which needs no reconciliation on a Clang tree.
       - name: Platform code stays in the platform layer
-        run: bash scripts/check_platform_code.sh
+        run: bash scripts/ci/check_platform_code.sh
       - name: Modules include only downward
-        run: bash scripts/check_layering.sh
+        run: bash scripts/ci/check_layering.sh
       - name: Configure and analyse
         run: cmake --workflow --preset x86_64-linux-gnu-clang-analysis

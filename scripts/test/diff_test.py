@@ -21,9 +21,9 @@ are far ahead, already past or invalid, never short, and TTL and PTTL are
 compared by what they say (missing, no deadline, time left) and not by how much
 time is left, which the two servers cannot agree on to the millisecond.
 
-    python3 scripts/diff_test.py --port 6380 --reference-port 6379 [--seed n]
+    python3 scripts/test/diff_test.py --port 6380 --reference-port 6379 [--seed n]
 
-scripts/diff_server.sh starts both servers. A failing run prints its seed and
+scripts/test/diff_server.sh starts both servers. A failing run prints its seed and
 the requests before the divergence; rerun with --seed to replay.
 """
 import argparse

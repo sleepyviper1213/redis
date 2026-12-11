@@ -33,10 +33,10 @@ git clone https://github.com/sleepyviper1213/redis.git && cd redis
 cmake --workflow --preset x86_64-linux-gnu-gcc-relwithdebinfo
 
 # Integration tests: start a server and drive it through hiredis
-scripts/test_server.sh x86_64-linux-gnu-gcc-relwithdebinfo
+scripts/test/test_server.sh x86_64-linux-gnu-gcc-relwithdebinfo
 
 # Run the server
-scripts/run.sh x86_64-linux-gnu-gcc-release -- --port 6379 --dump ./dump.snap
+scripts/dev/run.sh x86_64-linux-gnu-gcc-release -- --port 6379 --dump ./dump.snap
 ```
 
 
@@ -86,14 +86,14 @@ an uninstrumented RelWithDebInfo, and the `-profile` name selects it:
 ```sh
 cmake --preset x86_64-linux-gnu-gcc -DCMAKE_CXX_FLAGS=-fno-omit-frame-pointer
 cmake --build build/x86_64-linux-gnu-gcc --config RelWithDebInfo --target redis_server
-scripts/profile_server_linux.sh x86_64-linux-gnu-gcc-profile
+scripts/profile/profile_server_linux.sh x86_64-linux-gnu-gcc-profile
 ```
 
 On macOS the `-profile` workflow preset does the configure and build:
 
 ```sh
 cmake --workflow --preset aarch64-apple-darwin-llvm-profile
-scripts/profile_server.sh aarch64-apple-darwin-llvm-profile clients
+scripts/profile/profile_server.sh aarch64-apple-darwin-llvm-profile clients
 ```
 
 `EXPORT_DIR=results` makes `profile_server.sh` (and `bench_server.sh`) keep the run in `results/<name>-<preset>-<UTC time>/`: the call trees or the report, and `meta.txt` with the chip, OS, commit, binary checksum and knobs. `profile.yml` does the same on Linux. Benchmarks use Release, never instrumented.

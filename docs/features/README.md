@@ -39,7 +39,7 @@ Start a new one by copying [_template/](_template/).
 ## ID ranges
 
 IDs are serial numbers for the whole project, never reused and never renumbered, so an ID cited in an issue, a PR or
-another document means one thing. Take a new ID with `scripts/next_id.sh TC` (or `DX`, `LI`, `AC`; a count as second
+another document means one thing. Take a new ID with `scripts/dev/next_id.sh TC` (or `DX`, `LI`, `AC`; a count as second
 argument), then add it to the feature's row below. The script keeps its counters in `.ids.local` at the root of the
 main checkout, gitignored and shared by every worktree, and also scans the docs of every branch and checkout, so
 branches worked on side by side never take the same number and never edit a shared "next free" line.

@@ -3,7 +3,7 @@
 # against a fresh server. The Linux counterpart of profile_server.sh (macOS
 # `sample`).
 #
-#   scripts/profile_server_linux.sh [workflow-preset] [scenario]
+#   scripts/profile/profile_server_linux.sh [workflow-preset] [scenario]
 #
 # Scenarios (as in bench_server.sh): clients (50 clients, no pipelining),
 # pipeline (-P 16) and bigget (GET over KEYSPACE random keys, -P 16; the
@@ -24,7 +24,7 @@
 # list (a function and everything it called), which needs a build with frame
 # pointers: cmake --preset ... -DCMAKE_CXX_FLAGS=-fno-omit-frame-pointer.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 source scripts/common.sh
 
 resolve_preset "${1:-x86_64-linux-gnu-gcc-profile}" || exit 1

@@ -3,9 +3,9 @@
 # (src/CMakeLists.txt: server -> common -> core). Include paths are rooted at
 # src/, so the compiler would accept an upward include; this check does not.
 #
-#     scripts/check_layering.sh
+#     scripts/ci/check_layering.sh
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 # module: modules it may include (besides itself)
 declare -A allowed=(

@@ -4,7 +4,7 @@
 # rate and the latency (avg, min, p50, p95, p99, max) of each test. Nothing is
 # parsed or aggregated here.
 #
-#   scripts/bench_server.sh [workflow-preset] [port]
+#   scripts/bench/bench_server.sh [workflow-preset] [port]
 #
 # What the script adds to a bare redis-benchmark:
 #   * it starts the servers, with the same conditions (the reference runs on
@@ -61,7 +61,7 @@
 # must last seconds for the rate to mean anything: identical rates across
 # rounds mean the runs were too short.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 source scripts/common.sh
 
 resolve_preset "${1:-x86_64-linux-gnu-gcc-release}" || exit 1

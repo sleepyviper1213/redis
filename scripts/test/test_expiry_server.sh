@@ -3,7 +3,7 @@
 # and another to start over its files (docs/features/key_expiry/test_plan.md,
 # TC-117, TC-118, TC-122; issue #43).
 #
-#   scripts/test_expiry_server.sh [workflow-preset] [port]
+#   scripts/test/test_expiry_server.sh [workflow-preset] [port]
 #
 # 1. A server at trace level: the write phase of redis_integration_test lets keys
 #    expire by the sweep, then saves keys with deadlines.
@@ -11,7 +11,7 @@
 # 3. The script waits until a short deadline has passed, with no server running.
 # 4. A new server over the same snapshot: the verify phase checks the deadlines.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 source scripts/common.sh
 
 resolve_preset "${1:-x86_64-linux-gnu-gcc-relwithdebinfo}" || exit 1

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Run the integration suite against a freshly started server.
 #
-#   scripts/test_server.sh [workflow-preset] [port]
+#   scripts/test/test_server.sh [workflow-preset] [port]
 #
 # Extra server options can be passed in SERVER_ARGS, e.g. to run the same suite
 # with several I/O threads:
-#   SERVER_ARGS="--io-threads 4" scripts/test_server.sh
+#   SERVER_ARGS="--io-threads 4" scripts/test/test_server.sh
 #
 # The server is then stopped with SIGTERM and must exit cleanly, with nothing
 # from a sanitizer on its stderr: with a sanitizer preset, a race or a leak in
@@ -14,7 +14,7 @@
 # Unit tests need no server and run through CTest instead:
 #   ctest --preset x86_64-linux-gnu-gcc-relwithdebinfo
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 source scripts/common.sh
 
 resolve_preset "${1:-x86_64-linux-gnu-gcc-relwithdebinfo}" || exit 1

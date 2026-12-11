@@ -25,8 +25,8 @@ What `REDIS_USE_JEMALLOC` gained in memory and throughput, and what that means f
 | Run | Benchmark workflow, run #27 (id 44705693443), commit `50bb2e0`, branch `bench/memory`, 2026-11-20 |
 | Jobs | `bench (gcc)` and `bench (gcc-jemalloc)`, both Release, image `gcc:16.2`; a runner with 4 CPUs each |
 | Reference | Debian's `redis-server` 8.0.2, built with jemalloc 5.3.0, started by the same script in the same job |
-| Memory | `scripts/bench_memory.sh`: 200,000 random keys per size; fill (16, 200, 2000-byte values), delete (most of the large keys, about 63 % of the medium ones), refill (700-byte values on new keys) |
-| Throughput | `scripts/bench_server.sh`: 7 runs per scenario, median reported |
+| Memory | `scripts/bench/bench_memory.sh`: 200,000 random keys per size; fill (16, 200, 2000-byte values), delete (most of the large keys, about 63 % of the medium ones), refill (700-byte values on new keys) |
+| Throughput | `scripts/bench/bench_server.sh`: 7 runs per scenario, median reported |
 
 Every figure below is **one run** of each job; the two jobs ran on different machines.
 

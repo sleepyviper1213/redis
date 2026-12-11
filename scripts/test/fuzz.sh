@@ -2,7 +2,7 @@
 # Fuzz each harness of test/fuzz for a fixed time (DX-86, #51).
 #
 #     cmake --workflow --preset x86_64-linux-gnu-clang-fuzz
-#     scripts/fuzz.sh [seconds per harness, default 60]
+#     scripts/test/fuzz.sh [seconds per harness, default 60]
 #
 # New inputs go to build/<preset>/fuzz-work/<harness>/; the checked-in corpus
 # is only read. A crashing input is written to fuzz-artifacts/ and the script
@@ -10,7 +10,7 @@
 # under test/fuzz/corpus/ and fix the bug: from then on CTest replays it in
 # every preset.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 seconds="${1:-60}"
 preset=x86_64-linux-gnu-clang-fuzz

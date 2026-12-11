@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # Differential test: start redis_server and a real Redis, and run
-# scripts/diff_test.py against both: the same deterministic command stream,
+# scripts/test/diff_test.py against both: the same deterministic command stream,
 # failing on the first reply that differs.
 #
-#   scripts/diff_server.sh [workflow-preset] [port] [reference-port]
+#   scripts/test/diff_server.sh [workflow-preset] [port] [reference-port]
 #
 # The reference is $REF_SERVER (default: redis-server on PATH). Options for the
 # test go in DIFF_ARGS, e.g. to compare error replies by code only and list
 # every divergence:
-#   DIFF_ARGS="--loose-errors --keep-going" scripts/diff_server.sh
+#   DIFF_ARGS="--loose-errors --keep-going" scripts/test/diff_server.sh
 # --max-report 0 prints every divergence in full, not the first 20.
 #
 # A failing run prints its seed; replay it with DIFF_ARGS="--seed <n>".
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 source scripts/common.sh
 
 resolve_preset "${1:-x86_64-linux-gnu-gcc-release}" || exit 1
@@ -47,7 +47,7 @@ done
 
 echo "Comparing $SERVER (port $PORT) with $("$REF_SERVER" --version) (port $REF_PORT)"
 # shellcheck disable=SC2086 # DIFF_ARGS is a list of words
-if ! "$PYTHON" scripts/diff_test.py --port "$PORT" --reference-port "$REF_PORT" ${DIFF_ARGS:-}; then
+if ! "$PYTHON" scripts/test/diff_test.py --port "$PORT" --reference-port "$REF_PORT" ${DIFF_ARGS:-}; then
     echo "Differential test failed. Server log: $WORKDIR/redis_server.log" >&2
     exit 1
 fi

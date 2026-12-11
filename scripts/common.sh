@@ -93,13 +93,13 @@ export_dir() {
 # symbolize_file <file> [tail-lines]
 #
 # Print a server's stderr or log, with the frames of any crash report turned
-# into functions and source lines (scripts/symbolize.sh, DX-98): the reporter
+# into functions and source lines (scripts/profile/symbolize.sh, DX-98): the reporter
 # prints only "binary+offset". The raw text when no symbolizer is installed.
 symbolize_file() {
     local tmp
     tmp="$(mktemp)"
     if [ -n "${2:-}" ]; then tail -n "$2" "$1" >"$tmp" 2>/dev/null || true; else cat "$1" >"$tmp" 2>/dev/null || true; fi
-    scripts/symbolize.sh "$tmp" 2>/dev/null || cat "$tmp"
+    scripts/profile/symbolize.sh "$tmp" 2>/dev/null || cat "$tmp"
     rm -f "$tmp"
 }
 

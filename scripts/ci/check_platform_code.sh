@@ -5,9 +5,9 @@
 # crash handler on Linux and macOS. The exception is src/core/config.hpp, which
 # defines the REDIS_WINDOWS, REDIS_LINUX and REDIS_APPLE macros the rest tests.
 #
-#     scripts/check_platform_code.sh
+#     scripts/ci/check_platform_code.sh
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 pattern='^[[:space:]]*#[[:space:]]*(if|ifdef|ifndef|elif).*(_WIN32|_WIN64|__linux__|__APPLE__|__unix__|__FreeBSD__)'
 found=$(grep -rnE "$pattern" src --include='*.cpp' --include='*.hpp' --include='*.tpp' \

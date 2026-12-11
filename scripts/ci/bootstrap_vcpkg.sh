@@ -7,7 +7,7 @@
 # cannot resolve a baseline at all: vcpkg reads it from the commit's own
 # versions/ database. So fetch exactly that commit.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 : "${VCPKG_ROOT:?VCPKG_ROOT must name the directory to clone into}"
 

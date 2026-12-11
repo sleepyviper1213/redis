@@ -27,7 +27,7 @@ cost this server pays that Redis does not is the re-arm.
 
 ## Stage 1: profile on a build that is not sanitized (done, 7 Dec 2026)
 
-**Method.** `scripts/profile_server.sh aarch64-apple-darwin-llvm-profile clients`, with `DURATION=20`, on a tree built
+**Method.** `scripts/profile/profile_server.sh aarch64-apple-darwin-llvm-profile clients`, with `DURATION=20`, on a tree built
 without ASan (the plain tree's RelWithDebInfo; check that no `libclang_rt.asan` appears in the report). Run three times.
 
 **What is read**

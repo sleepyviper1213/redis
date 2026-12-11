@@ -46,7 +46,7 @@ members but never inserts while it runs, and the append-only file logs `SPOP` as
 
 ## Method
 
-**Benchmark.** `scripts/bench_server.sh`, scenario `sinter` (commit `6d5a2e8`): two sets of about 190,000 members
+**Benchmark.** `scripts/bench/bench_server.sh`, scenario `sinter` (commit `6d5a2e8`): two sets of about 190,000 members
 each, drawn from 2,000,000 random members, so they share about 18,000; `SINTER a b`, one client, 3,000 requests, in
 rounds that alternate the servers. The figures are `redis-benchmark`'s own `--csv` report (rate and p50/p99/max), not
 aggregated by the script. The Benchmark workflow's `gcc-set-table` job builds both tables (`REDIS_SET_TABLE=std` and

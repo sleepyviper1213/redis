@@ -6,7 +6,7 @@
 #   clients   50 parallel clients, no pipelining
 #   pipeline  50 clients, 16 commands per batch
 #
-#   scripts/profile_server.sh [workflow-preset] [clients|pipeline|all]
+#   scripts/profile/profile_server.sh [workflow-preset] [clients|pipeline|all]
 #
 # Profile a build with symbols (RelWithDebInfo), or the frames are unnamed.
 # Knobs: PORT (default 6381), DURATION (seconds sampled, default 10), WARMUP
@@ -21,7 +21,7 @@
 # per-thread breakdown. The summary printed here is the "top of stack" list:
 # where the CPU was when each sample was taken.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 source scripts/common.sh
 
 resolve_preset "${1:-aarch64-apple-darwin-llvm-profile}" || exit 1

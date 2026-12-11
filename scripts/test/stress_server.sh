@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # Run the verifying stress test against a freshly started server.
 #
-#   scripts/stress_server.sh [workflow-preset] [port]
+#   scripts/test/stress_server.sh [workflow-preset] [port]
 #
 # Server options go in SERVER_ARGS, stress options in STRESS_ARGS, e.g. to
 # stress several I/O threads:
 #   SERVER_ARGS="--io-threads 4" \
 #   STRESS_ARGS="--clients 64 --ops 50000 --pipeline 64" \
-#       scripts/stress_server.sh
+#       scripts/test/stress_server.sh
 #
 # A failing run prints its seed; replay it with STRESS_ARGS="--seed <n>".
 # The server is then stopped with SIGTERM and must exit cleanly, with nothing
 # from a sanitizer on its stderr: with a ThreadSanitizer preset, a data race
 # the replies alone would not show fails the run.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 source scripts/common.sh
 
 resolve_preset "${1:-x86_64-linux-gnu-gcc-relwithdebinfo}" || exit 1

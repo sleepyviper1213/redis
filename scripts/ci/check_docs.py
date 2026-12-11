@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks on docs/ that need no network (run by .github/workflows/docs.yml).
 
-    python scripts/check_docs.py
+    python scripts/ci/check_docs.py
 
 1. Every relative Markdown link points at a file or folder that exists.
 2. Every TC, DX and LI ID is defined once: a table row that starts with the ID
@@ -15,7 +15,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 DOCS = ROOT / "docs"
 errors = []
 
@@ -86,7 +86,7 @@ check_ids()
 check_index()
 # Problems that predate this check, one substring per line. Fix the doc, then
 # delete its line; a line that matches nothing is itself an error.
-known_file = ROOT / "scripts" / "docs_known_problems.txt"
+known_file = ROOT / "scripts" / "ci" / "docs_known_problems.txt"
 known_lines = []
 if known_file.exists():
     known_lines = [l.strip() for l in known_file.read_text(encoding="utf-8").splitlines()
@@ -99,7 +99,7 @@ for e in errors:
         used.add(hit)
     else:
         remaining.append(e)
-remaining += [f"scripts/docs_known_problems.txt: stale entry '{k}'" for k in known_lines if k not in used]
+remaining += [f"scripts/ci/docs_known_problems.txt: stale entry '{k}'" for k in known_lines if k not in used]
 errors = remaining
 
 for e in errors:

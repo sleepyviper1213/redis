@@ -10,7 +10,7 @@ Per-component targets already exist (`redis::core`, `redis::common`,
 rooted at `src/`, so a `core/` file can still `#include "server/..."` and
 compile, because every target sees the whole `src/` tree.
 
-- **Change:** add `scripts/check_layering.sh` (grep `#include "<module>/` per
+- **Change:** add `scripts/ci/check_layering.sh` (grep `#include "<module>/` per
   directory against the allowed set: core → none, common → core, server →
   common + core, app → any). Run it in the `ci.yml` job that already runs
   `check_platform_code.sh`.
@@ -18,7 +18,7 @@ compile, because every target sees the whole `src/` tree.
   confirm the check fails; confirm it passes on `main`.
 - **Not doing:** per-target include directories (large churn, same guarantee).
 
-## 2. Docs CI (done: `scripts/check_docs.py`, `docs.yml`)
+## 2. Docs CI (done: `scripts/ci/check_docs.py`, `docs.yml`)
 
 A `docs.yml` workflow, path-filtered to `docs/**`, `README.md`, `CHANGELOG.md`:
 
@@ -30,7 +30,7 @@ A `docs.yml` workflow, path-filtered to `docs/**`, `README.md`, `CHANGELOG.md`:
 - **Test plan:** break a link, duplicate an ID and orphan a file on a scratch
   branch; each must fail its own step.
 
-## 3. Group `scripts/`
+## 3. Group `scripts/` (done)
 
 Move to `scripts/{ci,bench,profile,test,dev}/`; keep `scripts/common.sh` at the
 top. Proposed mapping:
@@ -40,7 +40,7 @@ top. Proposed mapping:
 | `test/`    | test_server.sh, test_expiry_server.sh, stress_server.sh, diff_server.sh, diff_test.py, fuzz.sh |
 | `bench/`   | bench_server.sh, bench_memory.sh |
 | `profile/` | profile_server.sh, profile_server_linux.sh, symbolize.sh |
-| `ci/`      | bootstrap_vcpkg.sh, check_platform_code.sh, check_layering.sh |
+| `ci/`      | bootstrap_vcpkg.sh, check_platform_code.sh, check_layering.sh, check_docs.py, docs_known_problems.txt |
 | `dev/`     | run.sh, next_id.sh |
 
 References to update: `.github/workflows/{ci,bench,profile}.yml`,

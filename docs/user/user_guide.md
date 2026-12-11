@@ -91,12 +91,12 @@ $ cmake --build --preset x86_64-linux-gnu-gcc-release --target redis_server
 ```
 
 Use the `aarch64-apple-darwin-llvm` prefix on macOS and `x86_64-linux-gnu-clang` for Clang. `cmake --list-presets=all` lists everything.
-The server binary is in the build tree for the preset; `scripts/run.sh` finds it for you.
+The server binary is in the build tree for the preset; `scripts/dev/run.sh` finds it for you.
 
 ### 2.4 Check the installation
 
 ```sh
-$ scripts/run.sh x86_64-linux-gnu-gcc-release -- --port 6379
+$ scripts/dev/run.sh x86_64-linux-gnu-gcc-release -- --port 6379
 $ redis-cli -p 6379 PING
 PONG
 ```
@@ -263,7 +263,7 @@ it twice.
 $ redis-benchmark -p 6379 -q -P 16 -t set,get,incr,lpush,rpush,lpop,rpop,sadd,hset,spop,mset
 ```
 
-For a controlled comparison with Redis, use `scripts/bench_server.sh`; see the benchmark report [2].
+For a controlled comparison with Redis, use `scripts/bench/bench_server.sh`; see the benchmark report [2].
 
 ## 5. Reference
 
