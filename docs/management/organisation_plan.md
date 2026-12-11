@@ -56,3 +56,10 @@ Use `git mv` so history follows.
 
 Three small PRs: 1 (layering check), 2 (docs CI), 3 (scripts move, last since
 it touches the most files and the other two add scripts/workflows).
+
+## 4. Diataxis entry point (done)
+
+The user guide already holds a tutorial (§3), how-to tasks (§4), reference (§5)
+and troubleshooting (§6); design docs and ADRs are the explanation. The gap was
+navigation: `docs/README.md` lists documents by lifecycle standard only. Added a
+"Find what you need" table at its top, by reader goal. No files moved.

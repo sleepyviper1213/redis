@@ -12,6 +12,19 @@ Split of responsibility:
 
 Test: if it changes more than once per sprint, it belongs in Projects.
 
+## Find what you need
+
+The documents below are organised by lifecycle process. By what you want to do:
+
+| You want to...                              | Kind        | Start here |
+|---------------------------------------------|-------------|------------|
+| Run the server and try it                   | Tutorial    | [User guide §3 Getting started](user/user_guide.md#3-getting-started) |
+| Solve a task (persist, expire, limit clients, tune logging) | How-to | [User guide §4 Tasks](user/user_guide.md#4-tasks), [build.md](build.md) for building and presets |
+| Understand why it is built this way         | Explanation | [Software design document](design/software_design_document.md), [ADRs](design/adr/), [patterns](design/patterns.md), the `design.md` of a [feature](features/README.md) |
+| Look up an option, command or error         | Reference   | [User guide §5 Reference](user/user_guide.md#5-reference), [SRS](analysis/software_requirement_specification.md) |
+| Contribute a change                         | How-to      | [CONTRIBUTING.md](../CONTRIBUTING.md), [Definition of Done](management/definition_of_done.md), [tracking conventions](management/tracking_conventions.md) |
+| Check performance or test results           | Reference   | [Benchmark report](evaluation/benchmark_report.md), [Test plan and report](test/test_plan_and_report.md) |
+
 ## Jira → GitHub mapping
 
 | Jira concept        | GitHub Projects / repo equivalent                              | Durable copy in `docs/`            |
