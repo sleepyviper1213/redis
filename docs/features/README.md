@@ -72,10 +72,8 @@ say what an issue is and where it belongs.
 | `feat:<folder>` | The feature, `<folder>` being a folder here (`feat:key_expiry`). An issue may have more than one |
 
 The issue body names its requirement: `**Requirement:** FR-006.8` under "Additional context" in the bug and feature
-templates, or a `## Requirement` heading in the task template. The [issue index workflow](../../.github/workflows/issue_index.yml) runs
-[`scripts/issue_index.py`](../../scripts/issue_index.py) when an issue changes, and daily. It rewrites
-`<feature>/issues.md` from the issues carrying that feature's label, and opens or updates one pull request on the branch
-`bot/issue-index`. Nothing is pushed to the default branch, and `issues.md` is never edited by hand.
+templates, or a `## Requirement` heading in the task template. To list a feature's issues, filter the board or
+the issue list by its `feat:<folder>` label.
 
 Documents cite an issue by number. A limit that is by design keeps an ID `LI-nn`, the next free one below. A bug or a
 missing feature is an issue, and `LI-nn` is not used for it. A bug's test states the correct behaviour and is tagged
