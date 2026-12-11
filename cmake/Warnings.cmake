@@ -10,6 +10,9 @@ include(CheckCXXCompilerFlag)
 set(REDIS_WARNINGS_MSVC
     /W4
     /permissive-
+    # Headers from vcpkg are external (CMake passes imported targets as
+    # /external:I); say nothing about them. GCC and Clang get the same from -isystem.
+    /external:W0
     /utf-8
     /Zc:__cplusplus
     /Zc:preprocessor
