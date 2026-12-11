@@ -10,7 +10,7 @@
 
 #ifndef REDIS_TRY
 #define REDIS_TRY(expression)                                                  \
-	({                                                                         \
+	__extension__({                                                            \
 		auto &&redis_try_result_ = (expression);                               \
 		if (!redis_try_result_.has_value()) [[unlikely]]                       \
 			return std::unexpected(                                            \
@@ -26,7 +26,7 @@
 // and throw, which is the exception the expected-based code exists to avoid.
 #ifndef REDIS_TRY_FROM
 #define REDIS_TRY_FROM(expr, E2)                                               \
-	({                                                                         \
+	__extension__({                                                            \
 		auto &&redis_try_result_ = (expr);                                     \
 		using redis_try_error_t_ = typename std::remove_cvref_t<               \
 			decltype(redis_try_result_)>::error_type;                          \

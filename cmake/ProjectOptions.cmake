@@ -12,6 +12,12 @@ option(REDIS_ENABLE_IPO
        "Enable IPO/LTO on the Release configuration (still gated by check_ipo_supported)"
        ${PROJECT_IS_TOP_LEVEL})
 option(REDIS_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+# The environment can set it too: a workflow preset takes no -D flag, which is
+# how CI turns it on (REDIS_WARNINGS_AS_ERRORS=ON in the workflow's env). It
+# wins over the preset's value.
+if(DEFINED ENV{REDIS_WARNINGS_AS_ERRORS})
+    set(REDIS_WARNINGS_AS_ERRORS "$ENV{REDIS_WARNINGS_AS_ERRORS}")
+endif()
 option(REDIS_ENABLE_COVERAGE "Instrument for coverage reporting" OFF)
 option(REDIS_ENABLE_CLANG_TIDY "Run clang-tidy only" OFF)
 option(REDIS_ENABLE_CPPCHECK "Run cppcheck only" OFF)
@@ -121,3 +127,12 @@ include(${CMAKE_CURRENT_LIST_DIR}/Warnings.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/Hardening.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/Coverage.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/Fuzzing.cmake)
+
+if(REDIS_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(test)
+endif()
+
+if(REDIS_INSTALL)
+    include(cmake/Install.cmake)
+endif()

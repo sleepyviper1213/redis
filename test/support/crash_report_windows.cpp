@@ -32,7 +32,7 @@ std::uint64_t in_image(const void *address) {
 	const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
 	const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
 	const auto *nt =
-		reinterpret_cast<const IMAGE_NT_HEADERS *>(base + dos->e_lfanew);
+		reinterpret_cast<const IMAGE_NT_HEADERS *>(base + static_cast<std::uintptr_t>(dos->e_lfanew));
 	const auto at = reinterpret_cast<std::uintptr_t>(address);
 	if (at < base || at >= base + nt->OptionalHeader.SizeOfImage) return 0;
 	return at - base;

@@ -124,7 +124,7 @@ Value config(CommandContext &ctx, Args args) {
 	const std::string_view pattern = args[2];
 	size_t matches                 = 0;
 	for (const auto &[name, value] : parameters)
-		matches += is_glob_match(pattern, name) ? 1 : 0;
+		if (is_glob_match(pattern, name)) ++matches;
 
 	Value::Array found;
 	found.reserve(matches * 2);

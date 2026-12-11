@@ -26,6 +26,9 @@ env:
   # reads it from the environment as well, as a workflow preset takes no -D).
   # OFF: each job compiles from scratch. ON: objects are cached across runs.
   REDIS_ENABLE_CCACHE: "OFF"
+  # Warnings fail the build in CI (cmake/ProjectOptions.cmake reads this from
+  # the environment); the development presets leave them as warnings.
+  REDIS_WARNINGS_AS_ERRORS: "ON"
   VCPKG_ROOT: ${{ github.workspace }}/vcpkg
   # Built dependencies live in this directory (vcpkg's default "files" binary
   # cache), saved and restored by actions/cache below. vcpkg removed x-gha.
