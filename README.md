@@ -38,7 +38,7 @@ Snapshots use this project’s own format (not Redis RDB).
 ```sh
 git clone https://github.com/sleepyviper1213/redis.git && cd redis
 cmake --workflow --preset x86_64-linux-gnu-gcc-relwithdebinfo      # build + unit tests
-scripts/run.sh x86_64-linux-gnu-gcc-release -- --port 6379
+scripts/dev/run.sh x86_64-linux-gnu-gcc-release -- --port 6379
 ```
 
 On macOS use the `aarch64-apple-darwin-llvm` preset (requires Homebrew LLVM).  
@@ -76,7 +76,7 @@ All options can also be set via the corresponding environment variables.
 
 ## Performance
 
-Best of 2 rounds from `scripts/bench_server.sh` on a MacBook Air (Apple M1), macOS 14.2, LLVM 21, Release build with LTO, server code as in `main` at `8f5900d`. The server and `redis-benchmark` share the machine's cores, with 1 client thread; Redis 7.2.8 (Homebrew) runs alongside as the reference and the two servers take turns in each round. This is one short run (`RUNS=2`, not the 7 rounds the [protocol](docs/evaluation/benchmark_report.md) asks for), so read gaps under about 5 % as ties.
+Best of 2 rounds from `scripts/bench/bench_server.sh` on a MacBook Air (Apple M1), macOS 14.2, LLVM 21, Release build with LTO, server code as in `main` at `8f5900d`. The server and `redis-benchmark` share the machine's cores, with 1 client thread; Redis 7.2.8 (Homebrew) runs alongside as the reference and the two servers take turns in each round. This is one short run (`RUNS=2`, not the 7 rounds the [protocol](docs/evaluation/benchmark_report.md) asks for), so read gaps under about 5 % as ties.
 
 | Scenario | This server | Redis 7.2.8 | |
 |----------|------------:|------------:|--:|

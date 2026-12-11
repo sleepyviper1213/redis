@@ -1,7 +1,7 @@
 // TC-262: a FailFast end still saves the final snapshot (FR-017, UC-017 A2).
 //
 // Starts its own server binary, so it runs only where the suite is given one
-// (scripts/test_server.sh sets REDIS_TEST_SERVER_BIN) and only on POSIX, which
+// (scripts/test/test_server.sh sets REDIS_TEST_SERVER_BIN) and only on POSIX, which
 // has fork(). It needs no server of its own otherwise: it skips.
 
 #include "core/config.hpp"
@@ -81,7 +81,7 @@ TEST_CASE("TC-262: A FailFast end still saves the final snapshot and exits "
 		  "[failfast][integration]") {
 	const char *binary = std::getenv("REDIS_TEST_SERVER_BIN");
 	if (binary == nullptr)
-		SKIP("REDIS_TEST_SERVER_BIN is not set; run through scripts/test_server.sh");
+		SKIP("REDIS_TEST_SERVER_BIN is not set; run through scripts/test/test_server.sh");
 
 	const int port = test_port() + 1;
 	const fs::path dir =

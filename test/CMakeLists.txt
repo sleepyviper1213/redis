@@ -93,7 +93,7 @@ endif()
 add_subdirectory(fuzz)
 
 # Integration tests: drive a running redis_server through hiredis, the C client
-# real applications use. Run via scripts/test_server.sh, which starts the server.
+# real applications use. Run via scripts/test/test_server.sh, which starts the server.
 add_executable(redis_integration_test
     integration/appendfsync_bound.test.cpp
     integration/crash_report.test.cpp
@@ -116,7 +116,7 @@ endif()
 copy_sanitizer_runtime(redis_integration_test)
 
 # Stress test: many clients checking every reply against a model, plus
-# fragmented and malformed input. Run via scripts/stress_server.sh, or directly
+# fragmented and malformed input. Run via scripts/test/stress_server.sh, or directly
 # against a running server. Unlike redis-benchmark it verifies the replies, and
 # on a failure names the client, the request and the first wrong byte.
 add_executable(redis_stress_test stress/stress.cpp)

@@ -2,7 +2,7 @@
 // hangs still ends in an abort (UC-018 A2, DX-81).
 //
 // Starts its own server binary, so it runs only where the suite is given one
-// (scripts/test_server.sh sets REDIS_TEST_SERVER_BIN) and only on POSIX, which
+// (scripts/test/test_server.sh sets REDIS_TEST_SERVER_BIN) and only on POSIX, which
 // has fork(). Otherwise it skips.
 
 #include "core/config.hpp"
@@ -113,7 +113,7 @@ TEST_CASE("TC-224: A fault ends with the report and the original signal",
 	const char *binary = std::getenv("REDIS_TEST_SERVER_BIN");
 	if (binary == nullptr)
 		SKIP("REDIS_TEST_SERVER_BIN is not set; run through "
-			 "scripts/test_server.sh");
+			 "scripts/test/test_server.sh");
 
 	const fs::path dir =
 		fs::temp_directory_path() / ("tc224-" + std::to_string(getpid()));
@@ -142,7 +142,7 @@ TEST_CASE("TC-301: A hung crash report ends in an abort",
 	const char *binary = std::getenv("REDIS_TEST_SERVER_BIN");
 	if (binary == nullptr)
 		SKIP("REDIS_TEST_SERVER_BIN is not set; run through "
-			 "scripts/test_server.sh");
+			 "scripts/test/test_server.sh");
 
 	const fs::path dir =
 		fs::temp_directory_path() / ("tc301-" + std::to_string(getpid()));
@@ -172,7 +172,7 @@ TEST_CASE("TC-302: A stack overflow is named in the report",
 	const char *binary = std::getenv("REDIS_TEST_SERVER_BIN");
 	if (binary == nullptr)
 		SKIP("REDIS_TEST_SERVER_BIN is not set; run through "
-			 "scripts/test_server.sh");
+			 "scripts/test/test_server.sh");
 
 	const fs::path dir =
 		fs::temp_directory_path() / ("tc302-" + std::to_string(getpid()));
@@ -213,7 +213,7 @@ TEST_CASE("TC-338: A failed REDIS_VERIFY is the report's reason",
 	const char *binary = std::getenv("REDIS_TEST_SERVER_BIN");
 	if (binary == nullptr)
 		SKIP("REDIS_TEST_SERVER_BIN is not set; run through "
-			 "scripts/test_server.sh");
+			 "scripts/test/test_server.sh");
 
 	const fs::path dir =
 		fs::temp_directory_path() / ("tc338-" + std::to_string(getpid()));
@@ -246,7 +246,7 @@ TEST_CASE("TC-339: A trap is reported", "[crash][integration]") {
 	const char *binary = std::getenv("REDIS_TEST_SERVER_BIN");
 	if (binary == nullptr)
 		SKIP("REDIS_TEST_SERVER_BIN is not set; run through "
-			 "scripts/test_server.sh");
+			 "scripts/test/test_server.sh");
 
 	const fs::path dir =
 		fs::temp_directory_path() / ("tc339-" + std::to_string(getpid()));

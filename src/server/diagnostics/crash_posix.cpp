@@ -334,7 +334,7 @@ REDIS_NO_SANITIZE_ADDRESS void report_command() noexcept {
 	out(" args)\n");
 }
 
-/// "#<n> 0x<address> <binary>+0x<offset>" (DX-98); scripts/symbolize.sh
+/// "#<n> 0x<address> <binary>+0x<offset>" (DX-98); scripts/profile/symbolize.sh
 /// turns the binary and offset into a function and a line.
 REDIS_NO_SANITIZE_ADDRESS void out_frame(std::size_t index,
 										 std::uintptr_t address) noexcept {

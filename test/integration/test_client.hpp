@@ -61,7 +61,7 @@ private:
 	std::unique_ptr<redisReply, Deleter> rep_;
 };
 
-/// The server's port: REDIS_TEST_PORT (set by scripts/test_server.sh), else
+/// The server's port: REDIS_TEST_PORT (set by scripts/test/test_server.sh), else
 /// 6380.
 inline int test_port() {
 	const char *env = std::getenv("REDIS_TEST_PORT"); // NOLINT(concurrency-mt-unsafe): read before any thread starts

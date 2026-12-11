@@ -8,7 +8,7 @@
 # every input checked in under corpus/ runs in every preset.
 #
 #     cmake --workflow --preset x86_64-linux-gnu-clang-fuzz
-#     scripts/fuzz.sh 60        # fuzz each harness for 60 s
+#     scripts/test/fuzz.sh 60        # fuzz each harness for 60 s
 
 set(REDIS_FUZZ_CORPUS "${CMAKE_CURRENT_SOURCE_DIR}/corpus")
 

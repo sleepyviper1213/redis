@@ -67,7 +67,7 @@ Design notes and future work. Nothing here is implemented yet.
   has its own unit tests (`redis_stress_check_test`, run by CTest), so one that
   accepts everything cannot make a stress run pass. Passes on mingw with 1 and
   4 I/O threads.
-- [x] **Verifying stress test** (`test/stress`, `scripts/stress_server.sh`):
+- [x] **Verifying stress test** (`test/stress`, `scripts/test/stress_server.sh`):
   private key partitions checked against a local model, strict RESP validation
   through `hiredis`, shared counter/set totals, random fragmentation, malformed
   and garbage input, a stall detector, and a seed plus per-connection trace so
@@ -77,8 +77,8 @@ Design notes and future work. Nothing here is implemented yet.
   `LRANGE`/`LLEN` on per-client lists, `SADD`/`SREM`/`SMEMBERS` (compared
   sorted)/`SISMEMBER`/`SCARD` on per-client sets, and the final sweep re-reads
   the lists and sets.
-- [ ] **Differential test against real Redis** (`scripts/diff_test.py`, started
-  by `scripts/diff_server.sh`): a seeded stream over a small keyspace (wrong
+- [ ] **Differential test against real Redis** (`scripts/test/diff_test.py`, started
+  by `scripts/test/diff_server.sh`): a seeded stream over a small keyspace (wrong
   types, missing keys, odd ranges, `SET` option combinations, bad arity,
   unknown commands) to both servers one request at a time, raw reply bytes
   compared (cut from the stream by hand, so `$-1` and `*-1` differ), unordered
@@ -203,7 +203,7 @@ One command thread means one slow command stalls every client.
 - [ ] **Plain clients trail Redis slightly.** The one scenario where the server
   does not lead: behind in all four measurements above, by 0.2 to 2.9%. Small,
   but always on the same side. Profile the 50-client, unpipelined case
-  (`scripts/profile_server_linux.sh <preset> RelWithDebInfo clients`).
+  (`scripts/profile/profile_server_linux.sh <preset> RelWithDebInfo clients`).
 - [x] **Unit tests for the listener** (`test/unit/server/net/listener.test.cpp`,
   on an ephemeral port): clients served, many at once, on 1 and 4 I/O threads;
   `stop()` while accepting and with a live client, twice, then refused
