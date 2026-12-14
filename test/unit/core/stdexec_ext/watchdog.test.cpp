@@ -167,7 +167,7 @@ SCENARIO("time_limited() abandons work that runs past its limit",
 			CHECK(value == -1);
 			CHECK(expiries == 1);
 			// The limit is 10ms; this only rules out waiting for the work.
-			CHECK(timer.duration_elapsed<std::chrono::milliseconds>() < 1s);
+			CHECK_FALSE(timer.has_expired(1s));
 		}
 	}
 
@@ -218,6 +218,7 @@ struct EndedWithError {
 	Ending operator()(std::error_code code) const {
 		return {.value = 0, .code = code, .threw = false};
 	}
+
 	Ending operator()(const std::exception_ptr &) const {
 		return {.value = 0, .code = {}, .threw = true};
 	}
@@ -226,10 +227,10 @@ struct EndedWithError {
 /// How \p race ended, waiting for it.
 template <class Race>
 Ending ending_of(Race &&race) {
-	auto [ending] = ex::sync_wait(std::forward<Race>(race) |
-								  ex::then(EndedWithValue{}) |
-								  ex::upon_error(EndedWithError{}))
-						.value();
+	auto [ending] =
+		ex::sync_wait(std::forward<Race>(race) | ex::then(EndedWithValue{}) |
+					  ex::upon_error(EndedWithError{}))
+			.value();
 	return ending;
 }
 
@@ -254,37 +255,38 @@ SCENARIO("fail_after() fails work that runs past its limit",
 					});
 
 		const redis::ElapsedTimer timer;
-		const Ending ending = ending_of(std::move(work) |
-									   fail_after(timer_on, 100ms));
+		const Ending ending =
+			ending_of(std::move(work) | fail_after(timer_on, 100ms));
 
 		THEN("it fails with timed_out, an error code, once the work stopped") {
 			CHECK(ending.code == std::errc::timed_out);
 			CHECK_FALSE(ending.threw);
 			CHECK(stopped);
-			CHECK(timer.duration_elapsed<std::chrono::milliseconds>() < 5s);
+			CHECK_FALSE(timer.has_expired(5s));
 		}
 	}
 
 	GIVEN("work that answers within the limit") {
 		const redis::ElapsedTimer timer;
-		const Ending ending = ending_of(ex::just(42) | fail_after(timer_on, 10s));
+		const Ending ending =
+			ending_of(ex::just(42) | fail_after(timer_on, 10s));
 
 		THEN("its value comes through, without waiting out the limit") {
 			CHECK(ending.value == 42);
 			CHECK_FALSE(ending.code);
-			CHECK(timer.duration_elapsed<std::chrono::milliseconds>() < 5s);
+			CHECK_FALSE(timer.has_expired(5s));
 		}
 	}
 
 	GIVEN("work that fails within the limit") {
 		const redis::ElapsedTimer timer;
-		const Ending ending = ending_of(
-			ex::just_error(std::make_error_code(std::errc::connection_refused)) |
-			fail_after(timer_on, 10s));
+		const Ending ending = ending_of(ex::just_error(std::make_error_code(
+											std::errc::connection_refused)) |
+										fail_after(timer_on, 10s));
 
 		THEN("its error comes through, not timed_out") {
 			CHECK(ending.code == std::errc::connection_refused);
-			CHECK(timer.duration_elapsed<std::chrono::milliseconds>() < 5s);
+			CHECK_FALSE(timer.has_expired(5s));
 		}
 	}
 
@@ -294,11 +296,11 @@ SCENARIO("fail_after() fails work that runs past its limit",
 		std::atomic<bool> forced_while_running{false};
 		std::atomic<int> expiries{0};
 
-		auto work = ex::schedule(work_on) | ex::then([&] {
+		auto work        = ex::schedule(work_on) | ex::then([&] {
 						spin_until(released);
 						work_ended = true;
 						return 42;
-					});
+						   });
 		const auto force = [&] {
 			++expiries;
 			forced_while_running = !work_ended;
@@ -312,11 +314,66 @@ SCENARIO("fail_after() fails work that runs past its limit",
 		THEN("on_expiry runs once, at the limit, while the work still runs") {
 			CHECK(expiries == 1);
 			CHECK(forced_while_running);
-			CHECK(timer.duration_elapsed<std::chrono::milliseconds>() >= 100ms);
+			CHECK(timer.has_expired(100ms));
 		}
 
 		THEN("the race fails with timed_out") {
 			CHECK(ending.code == std::errc::timed_out);
+		}
+	}
+}
+
+SCENARIO("fail_after() decides for the timeout before it forces the work",
+		 "[watchdog][fail_after]") {
+	// TC-374. on_expiry used to run before the timeout was produced, so work
+	// it released could finish first and the race answered with its value.
+	exec::timed_thread_context work_context;
+	exec::timed_thread_context timer_context;
+	const auto work_on  = work_context.get_scheduler();
+	const auto timer_on = timer_context.get_scheduler();
+
+	GIVEN("forced work that has ended by the time on_expiry returns") {
+		std::atomic<bool> released{false};
+		std::atomic<bool> work_ended{false};
+
+		auto work = ex::schedule(work_on) | ex::then([&] {
+						spin_until(released);
+						work_ended = true;
+						return 42;
+					});
+		// The worst order for the timeout: the work's value is ready before
+		// on_expiry is done.
+		const auto force = [&] {
+			released = true;
+			spin_until(work_ended);
+		};
+
+		const Ending ending =
+			ending_of(fail_after(std::move(work), timer_on, 50ms, force));
+
+		THEN("the race still fails with timed_out") {
+			CHECK(ending.code == std::errc::timed_out);
+			CHECK(ending.value == 0);
+			CHECK(work_ended);
+		}
+	}
+
+	GIVEN("a race stopped from outside before the limit") {
+		std::atomic<int> expiries{0};
+		const auto count = [&] { ++expiries; };
+		ex::inplace_stop_source stop;
+
+		std::jthread stopper([&stop] {
+			std::this_thread::sleep_for(20ms);
+			stop.request_stop();
+		});
+		const auto result = ex::sync_wait(
+			fail_after(slow(work_on, 10s), timer_on, 10s, count) |
+			ex::write_env(ex::prop{ex::get_stop_token, stop.get_token()}));
+
+		THEN("it ends stopped, and on_expiry does not run") {
+			CHECK_FALSE(result.has_value());
+			CHECK(expiries == 0);
 		}
 	}
 }
