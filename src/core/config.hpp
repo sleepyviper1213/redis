@@ -314,6 +314,35 @@ inline constexpr struct CatchAnyLvalue {
 #define REDIS_LIFETIMEBOUND
 #endif
 
+/// [[gsl::Owner]]: the type owns what it refers to, so clang's lifetime
+/// analysis can warn when a pointer into one outlives it. A no-op elsewhere.
+#if REDIS_HAS_CPP_ATTRIBUTE(gsl::Owner)
+#define REDIS_OWNER [[gsl::Owner]]
+#else
+#define REDIS_OWNER
+#endif
+
+/// [[gsl::Pointer]]: the type refers to something another object owns, so
+/// clang's lifetime analysis can warn when one outlives a temporary it was
+/// built from. A no-op elsewhere.
+#if REDIS_HAS_CPP_ATTRIBUTE(gsl::Pointer)
+#define REDIS_POINTER [[gsl::Pointer]]
+#else
+#define REDIS_POINTER
+#endif
+
+/// `= delete("why")` (C++26) carries the explanation into the diagnostic,
+/// worth having where what a caller should do instead is not obvious. Guarded
+/// on the language version as well as the feature macro because Clang defines
+/// __cpp_deleted_function under -std=c++23, where the syntax is still an
+/// extension that -Wc++26-extensions with warnings as errors would fail. Plain
+/// `= delete` before C++26.
+#if defined(__cpp_deleted_function) && __cplusplus > 202'302L
+#define REDIS_DELETE(reason) = delete (reason)
+#else
+#define REDIS_DELETE(reason) = delete
+#endif
+
 /// [[gnu::const]]: return depends only on arguments; no memory reads.
 /// [[gnu::pure]]:  return depends on arguments and readable memory, no writes.
 /// [[gnu::hot]]:   function is on a hot path; optimise more aggressively.

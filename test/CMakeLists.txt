@@ -26,9 +26,11 @@ add_executable(redis_unit_test
     unit/core/error/failure_note.test.cpp
     unit/core/error/verify.test.cpp
     unit/core/utils/badge.test.cpp
+    unit/core/utils/function_ref.test.cpp
     unit/core/utils/checked.test.cpp
     unit/core/utils/glob.test.cpp
     unit/core/utils/indirect.test.cpp
+    unit/core/utils/move_only_function.test.cpp
     unit/core/utils/parse_number.test.cpp
     unit/core/utils/ring_buffer.test.cpp
     unit/core/utils/saturating.test.cpp
