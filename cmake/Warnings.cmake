@@ -50,7 +50,6 @@ set(REDIS_WARNINGS_COMMON
     -Wcast-align
     -Wdouble-promotion
     -Wformat=2
-    -Wformat-security
     -Wimplicit-fallthrough
     -Wnon-virtual-dtor
     -Woverloaded-virtual
