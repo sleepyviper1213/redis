@@ -93,7 +93,7 @@ SCENARIO("The watchdog reports a stalled command while it runs", "[watchdog]") {
 	GIVEN("no threshold") {
 		CommandWatchdog dog(ReportPolicy::Once,
 							{.threshold = 0ms},
-							[](const Stall &) {});
+							[](const Stall &) noexcept {});
 		THEN("it is disabled, and run() completes at once") {
 			CHECK_FALSE(dog.is_enabled());
 			stdexec::sync_wait(dog.run());
@@ -105,7 +105,7 @@ SCENARIO("The watchdog reports a stalled command while it runs", "[watchdog]") {
 		std::string name;
 		CommandWatchdog dog(ReportPolicy::Once,
 							{.threshold = 1ms, .period = 1ms},
-							[&](const Stall &stall) {
+							[&](const Stall &stall) noexcept {
 								name = stall.subject.name;
 								++reports;
 							});

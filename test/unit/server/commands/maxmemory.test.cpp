@@ -28,7 +28,7 @@ constexpr std::string_view OOM =
 /// A server whose keyspace "uses" KEY_BYTES per key, under \p settings.
 struct LimitedServer {
 	test::Server server;
-	MemoryLimit memory{{}, [this] { return server.db.size() * KEY_BYTES; }};
+	MemoryLimit memory{{}, [this] noexcept { return server.db.size() * KEY_BYTES; }};
 
 	explicit LimitedServer(MemoryLimitSettings settings) {
 		memory.configure(settings, server.db);

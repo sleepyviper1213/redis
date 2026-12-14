@@ -4,6 +4,7 @@
 #include "core/stdexec_ext/watchdog/heartbeat.hpp"
 #include "core/stdexec_ext/watchdog/policy.hpp"
 #include "core/config.hpp"
+#include "core/utils/move_only_function.hpp"
 #include "current_command.hpp"
 
 #include <exec/timed_thread_scheduler.hpp>
@@ -11,7 +12,6 @@
 #include <stdexec/execution.hpp>
 
 #include <chrono>
-#include <functional>
 #include <optional>
 
 namespace redis::diagnostics {
@@ -55,12 +55,11 @@ using StallDetector = stdexec_ext::StallDetector<CurrentCommand, TickClock>;
  */
 class CommandWatchdog {
 public:
-	using Report = std::function<void(const Stall &)>;
+	using Report = move_only_function<void(const Stall &) noexcept>;
 
 	/// \param policy How often one stuck command is reported.
-	/// \param report Called on the watchdog's thread with each stall. Must
-	///        not throw: the process ends if it does. Logs a warning by
-	///        default.
+	/// \param report Called on the watchdog's thread with each stall; noexcept,
+	///        so the process ends if it throws. Logs a warning by default.
 	CommandWatchdog(ReportPolicy policy, CommandWatchdogSettings settings,
 					Report report = log_stall);
 
@@ -110,7 +109,7 @@ public:
 	}
 
 	/// The default Report: a warning on the server channel.
-	static void log_stall(const Stall &stall);
+	static void log_stall(const Stall &stall) noexcept;
 
 private:
 	CommandWatchdogSettings settings_;

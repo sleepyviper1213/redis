@@ -1,11 +1,11 @@
 #pragma once
 #include "common/store/allocator.hpp"
 #include "common/store/database.hpp" // IWYU pragma: keep (evict_one)
+#include "core/utils/move_only_function.hpp"
 #include "memory_limit_settings.hpp"
 
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <utility>
 
 namespace redis {
@@ -20,6 +20,9 @@ namespace redis {
  */
 class MemoryLimit {
 public:
+	/// Bytes the keyspace uses now.
+	using UsedBytes = move_only_function<std::size_t() const noexcept>;
+
 	/// Most keys evicted for one command. Past it the command runs anyway,
 	/// and the next one carries on: one command after a large cut of the
 	/// limit (CONFIG SET maxmemory) must not stall every client.
@@ -27,16 +30,15 @@ public:
 
 	/// What make_room() found.
 	enum class Room : uint8_t {
-		Enough,   ///< under the limit, or no limit
-		Partial,  ///< still over after MAX_EVICTIONS_PER_COMMAND evictions
-		Refused,  ///< over, and nothing may be evicted: refuse the command
+		Enough,  ///< under the limit, or no limit
+		Partial, ///< still over after MAX_EVICTIONS_PER_COMMAND evictions
+		Refused, ///< over, and nothing may be evicted: refuse the command
 	};
 
 	/// \param used Bytes the keyspace uses now; the allocator's count unless
 	///        a test measures otherwise.
 	explicit MemoryLimit(MemoryLimitSettings settings = {},
-						 std::function<std::size_t()> used =
-							 &DefaultAllocator::bytes_in_use)
+						 UsedBytes used = &DefaultAllocator::bytes_in_use)
 		: settings_(settings), used_(std::move(used)) {}
 
 	[[nodiscard]] const MemoryLimitSettings &settings() const noexcept {
@@ -76,7 +78,7 @@ private:
 	}
 
 	MemoryLimitSettings settings_;
-	std::function<std::size_t()> used_;
+	UsedBytes used_;
 };
 
 } // namespace redis
