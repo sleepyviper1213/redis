@@ -1,10 +1,10 @@
+#include "core/config.hpp"
 #include "core/error/failure_note.hpp"
 #include "core/error/verify.hpp"
 #include "core/os/child_process.hpp"
 #include "core/os/fd.hpp"
 #include "core/os/sandbox.hpp"
 #include "core/size_units.hpp"
-#include "core/config.hpp"
 #include "crash.hpp"
 #include "current_command.hpp"
 #include "detail/unwind.hpp"
@@ -551,13 +551,20 @@ void warm_up_report() {
 	(void)::getpid();
 }
 
-/// Never returns normally; the volatile buffer and the work after the call
-/// keep the compiler from turning the recursion into a loop. Every byte of the
-/// buffer is written, so each frame touches all of its pages and the overflow
-/// lands on the guard page with a store. Writing two bytes was enough only by
-/// luck of the build: under clang's ThreadSanitizer without
-/// -ftrivial-auto-var-init=zero (hardening) the frames could skip the guard
-/// page, and the server hung or died with no report (TC-302).
+/**
+ * \brief Overflows the stack on purpose.
+ *
+ * Never returns normally; the volatile buffer and the work after the call
+ * keep the compiler from turning the recursion into a loop. Every byte of the
+ * buffer is written, so each frame touches all of its pages and the overflow
+ * lands on the guard page with a store. Writing two bytes was enough only by
+ * luck of the build: under clang's ThreadSanitizer without
+ * -ftrivial-auto-var-init=zero (hardening) the frames could skip the guard
+ * page, and the server hung or died with no report (TC-302).
+ */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winfinite-recursion"
+
 [[gnu::noinline]] int recurse_forever(int depth) {
 	volatile char buffer[1024];
 	for (std::size_t i = 0; i < sizeof(buffer); ++i)
@@ -566,6 +573,8 @@ void warm_up_report() {
 	buffer[1]        = static_cast<char>(result);
 	return buffer[0] + buffer[1];
 }
+
+#pragma GCC diagnostic pop
 
 bool is_seam_set(const char *name) {
 	return std::getenv(name) != nullptr; // NOLINT(concurrency-mt-unsafe): read
@@ -616,13 +625,15 @@ void install_crash_handler(const std::filesystem::path &log_file) {
 
 	struct sigaction action{};
 	action.sa_sigaction = on_fatal_signal;
-	action.sa_flags     = SA_SIGINFO | SA_RESETHAND | SA_NODEFER | SA_ONSTACK;
+	// SA_* are unsigned; sa_flags is an int and SA_RESETHAND sets its top bit.
+	action.sa_flags =
+		static_cast<int>(SA_SIGINFO | SA_RESETHAND | SA_NODEFER | SA_ONSTACK);
 	sigemptyset(&action.sa_mask);
 	for (const int sig : FATAL_SIGNALS) ::sigaction(sig, &action, nullptr);
 
 	struct sigaction timeout{};
 	timeout.sa_handler = on_report_timeout;
-	timeout.sa_flags   = SA_RESETHAND | SA_ONSTACK;
+	timeout.sa_flags   = static_cast<int>(SA_RESETHAND | SA_ONSTACK);
 	sigemptyset(&timeout.sa_mask);
 	::sigaction(SIGALRM, &timeout, nullptr);
 
