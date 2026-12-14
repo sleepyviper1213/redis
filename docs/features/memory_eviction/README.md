@@ -18,7 +18,8 @@ Reads and commands that free memory keep working.
 | [use_cases/](use_cases/) | UC-023, UC-024 and their acceptance criteria (AC-nn), Given / When / Then |
 | [design.md](design.md) | Design choices DX-101 to DX-108, code map, open questions |
 | [adr/](adr/) | ADR-0017: sampled LRU instead of exact LRU |
-| [test_plan.md](test_plan.md) | Test scenarios TC-359 to TC-372 |
+| [test_plan.md](test_plan.md) | Test scenarios TC-359 to TC-372, TC-375 |
+| [benchmark.md](benchmark.md) | What eviction support costs in throughput (TC-375) |
 | [traceability.md](traceability.md) | AC, use case, requirement, test |
 | [diagrams/](diagrams/) | The eviction loop |
 

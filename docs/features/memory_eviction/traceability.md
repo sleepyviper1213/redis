@@ -2,7 +2,7 @@
 
 | Criteria | Use case | FR | NFR | Scenarios | Unit | Integration | Differential | Diagram |
 |----------|----------|----|-----|-----------|------|-------------|--------------|---------|
-| AC-12 | UC-023 | FR-025 | NFR-001 | TC-359 | `maxmemory` | | | |
+| AC-12 | UC-023 | FR-025 | NFR-001 | TC-359, TC-375 | `maxmemory` | | | |
 | AC-13 | UC-024 | FR-025 | | TC-360, TC-361 | `maxmemory` | | | [activity_eviction](diagrams/activity_eviction.puml) |
 | AC-14 | UC-024 | FR-025 | | TC-362, TC-363, TC-371 | `maxmemory`, `eviction` | | | [activity_eviction](diagrams/activity_eviction.puml) |
 | AC-15 | UC-024 | FR-025, FR-006 | | TC-364, TC-365 | `maxmemory`, `eviction` | | | [activity_eviction](diagrams/activity_eviction.puml) |

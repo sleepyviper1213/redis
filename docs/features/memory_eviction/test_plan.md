@@ -23,6 +23,7 @@ the limit is checked before a command, so after a write the keyspace may be one 
 | TC-370 | The AOF logs evictions as `DEL`; a replay evicts nothing (AC-17, DX-107) | AOF on, a limit of two keys, four `SET`s; restart under a limit of one key | A `DEL` before the write that caused it; the replayed keyspace equals the one before the restart, `evicted_keys` 0 | Unit | `aof`: "TC-370: ..." |
 | TC-371 | Sampled LRU keeps the keys in use (AC-14, ADR-0017) | 10 000 keys, a hot thousand read every tick, 20 000 arrivals each evicting one key; samples 5 | At least 90% of the hot keys kept (exact LRU keeps all) | Unit | `eviction`: "TC-371: ..." |
 | TC-372 | Bad options are refused (UC-023 A2) | `--maxmemory-policy lfu`; `--maxmemory-samples 0`; `--maxmemory -1` | Non-zero exit and a message naming the option | Integration | None yet: CLI11's `IsMember`, `PositiveNumber` and `NonNegativeNumber` checks; not run by a test |
+| TC-375 | Eviction support costs no throughput with no limit (AC-12, NFR-001) | Release builds of this branch and of `main` before it (`761bca4`), `maxmemory` 0, in the same Benchmark job beside Debian's `redis-server`; every scenario | No scenario's median rate on this branch below `main`'s by more than the spread of `main`'s own rounds | Benchmark | Benchmark workflow, `bench/` branch; results in [benchmark.md](benchmark.md) |
 
 A further unit scenario, "A large cut of the limit is worked off over several commands", covers DX-111.
 
@@ -31,4 +32,4 @@ Coverage per criterion is in [traceability.md](traceability.md).
 ## Entry and exit criteria
 
 * **Entry**: the open questions in [design.md](design.md) are settled (idle clock location, sampling bias); this plan is reviewed.
-* **Exit**: TC-359 to TC-372 pass, none is `[!shouldfail]`; with `maxmemory` 0, the benchmark in `docs/evaluation/benchmark_report.md` shows no regression (NFR-001).
+* **Exit**: TC-359 to TC-372 pass, none is `[!shouldfail]`; with `maxmemory` 0, the benchmark shows no regression (TC-375, NFR-001).

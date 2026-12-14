@@ -55,7 +55,7 @@ branches worked on side by side never take the same number and never edit a shar
 | connection | TC-160 to TC-192, TC-271, TC-278 to TC-294, TC-298 to TC-300, TC-307, TC-308, TC-320, TC-321 | | DX-34 to DX-44, DX-81, DX-86, DX-89 | |
 | observability | TC-193 to TC-226, TC-272 to TC-277, TC-301 to TC-306, TC-338 to TC-342 | | DX-45 to DX-55, DX-80, DX-84, DX-85, DX-96 to DX-100 | |
 | server_lifecycle | TC-227 to TC-252, TC-262, TC-295, TC-296, TC-334 to TC-337, TC-352 to TC-358 | | DX-56 to DX-65, DX-76, DX-78, DX-82, DX-94, DX-95 | |
-| memory_eviction | TC-359 to TC-372 | LI-09 | DX-101 to DX-111 | AC-12 to AC-17 |
+| memory_eviction | TC-359 to TC-372, TC-375 | LI-09 | DX-101 to DX-111 | AC-12 to AC-17 |
 | extensibility | TC-253 to TC-260, TC-309 to TC-319, TC-374 | | DX-66 to DX-75, DX-87, DX-88 | |
 
 Legacy scenario IDs outside these ranges keep their numbers and are not
