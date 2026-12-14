@@ -167,7 +167,7 @@ SCENARIO("time_limited() abandons work that runs past its limit",
 			CHECK(value == -1);
 			CHECK(expiries == 1);
 			// The limit is 10ms; this only rules out waiting for the work.
-			CHECK(timer.elapsed() < 1s);
+			CHECK(timer.duration_elapsed<std::chrono::milliseconds>() < 1s);
 		}
 	}
 
@@ -261,7 +261,7 @@ SCENARIO("fail_after() fails work that runs past its limit",
 			CHECK(ending.code == std::errc::timed_out);
 			CHECK_FALSE(ending.threw);
 			CHECK(stopped);
-			CHECK(timer.elapsed() < 5s);
+			CHECK(timer.duration_elapsed<std::chrono::milliseconds>() < 5s);
 		}
 	}
 
@@ -272,7 +272,7 @@ SCENARIO("fail_after() fails work that runs past its limit",
 		THEN("its value comes through, without waiting out the limit") {
 			CHECK(ending.value == 42);
 			CHECK_FALSE(ending.code);
-			CHECK(timer.elapsed() < 5s);
+			CHECK(timer.duration_elapsed<std::chrono::milliseconds>() < 5s);
 		}
 	}
 
@@ -284,7 +284,7 @@ SCENARIO("fail_after() fails work that runs past its limit",
 
 		THEN("its error comes through, not timed_out") {
 			CHECK(ending.code == std::errc::connection_refused);
-			CHECK(timer.elapsed() < 5s);
+			CHECK(timer.duration_elapsed<std::chrono::milliseconds>() < 5s);
 		}
 	}
 
@@ -312,7 +312,7 @@ SCENARIO("fail_after() fails work that runs past its limit",
 		THEN("on_expiry runs once, at the limit, while the work still runs") {
 			CHECK(expiries == 1);
 			CHECK(forced_while_running);
-			CHECK(timer.elapsed() >= 100ms);
+			CHECK(timer.duration_elapsed<std::chrono::milliseconds>() >= 100ms);
 		}
 
 		THEN("the race fails with timed_out") {

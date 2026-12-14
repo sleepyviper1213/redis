@@ -15,6 +15,7 @@ add_executable(redis_unit_test
 
     unit/core/chrono/date_time.test.cpp
     unit/core/chrono/deadline_timer.test.cpp
+    unit/core/chrono/elapsed_timer.test.cpp
     unit/core/logging/lifecycle.test.cpp
     unit/core/stdexec_ext/every.test.cpp
     unit/core/stdexec_ext/watchdog.test.cpp

@@ -12,6 +12,7 @@
 #include <fmt/std.h>    // IWYU pragma: keep
 #include <spdlog/logger.h>
 
+#include <chrono>
 #include <expected>
 #include <filesystem>
 #include <string>
@@ -119,7 +120,7 @@ SnapshotManager::file() const noexcept {
 
 void SnapshotManager::finish_background_save(
 	const os::ChildResult &result) {
-	const auto elapsed = child_timer_.elapsed();
+	const auto elapsed = child_timer_.duration_elapsed<std::chrono::milliseconds>();
 	if (result.is_successful) {
 		last_save_ = child_forked_at_; // the snapshot reflects fork time
 		log().info("Background saving terminated with success in {}", elapsed);

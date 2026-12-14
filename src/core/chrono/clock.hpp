@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <concepts>
+#include <type_traits>
 
 namespace redis {
 
@@ -24,5 +25,18 @@ concept Clock = requires {
 /// A clock that never goes back: what an elapsed time must be measured on.
 template <class C>
 concept MonotonicClock = Clock<C> && C::is_steady;
+
+namespace detail {
+template <class D>
+inline constexpr bool is_chrono_duration = false;
+
+template <class Rep, class Period>
+inline constexpr bool is_chrono_duration<std::chrono::duration<Rep, Period>> =
+	true;
+} // namespace detail
+
+/// A std::chrono::duration: what a timer may report a span in.
+template <class D>
+concept ChronoDuration = detail::is_chrono_duration<std::remove_cv_t<D>>;
 
 } // namespace redis

@@ -43,19 +43,16 @@ public:
 	/// When the timer was last started.
 	[[nodiscard]] Clock::time_point started() const noexcept { return start_; }
 
-	[[nodiscard]] Duration duration_elapsed() const noexcept {
-		return Clock::now() - start_;
-	}
-
-	[[nodiscard]] std::chrono::milliseconds elapsed() const noexcept {
-		return std::chrono::duration_cast<std::chrono::milliseconds>(
-			duration_elapsed());
+	/// Time since start or the last restart(), in \p To: the clock's own
+	/// duration by default, exact; a coarser \p To truncates (duration_cast),
+	/// so seconds are whole seconds rounded down.
+	template <ChronoDuration To = Duration>
+	[[nodiscard]] To duration_elapsed() const noexcept {
+		return std::chrono::duration_cast<To>(Clock::now() - start_);
 	}
 
 	[[nodiscard]] int64_t nsecs_elapsed() const noexcept {
-		return std::chrono::duration_cast<std::chrono::nanoseconds>(
-				   duration_elapsed())
-			.count();
+		return duration_elapsed<std::chrono::nanoseconds>().count();
 	}
 
 	/// True if more than \p timeout has elapsed since start or last restart().

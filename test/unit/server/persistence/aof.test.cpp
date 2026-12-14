@@ -793,7 +793,7 @@ SCENARIO("The once-a-second sync thread stops with the log",
 				server.run({"INCR", "a"});
 				const ElapsedTimer timer;
 				server.aof.close();
-				took = timer.elapsed();
+				took = timer.duration_elapsed<std::chrono::milliseconds>();
 			}
 
 			THEN("close() returns inside the sync period") {

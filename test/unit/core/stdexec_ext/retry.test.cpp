@@ -282,7 +282,7 @@ SCENARIO("A retry with backoff waits longer after each failure", "[retry]") {
 			auto result        = ex::sync_wait(retry(
 				flaky(calls, 3),
 				retry_policy::exponential_backoff(scheduler, 5, 20ms, 1s)));
-			const auto elapsed = timer.elapsed();
+			const auto elapsed = timer.duration_elapsed<std::chrono::milliseconds>();
 
 			THEN("it completes with the value, after waiting 20 then 40 ms") {
 				REQUIRE(result.has_value());
@@ -303,7 +303,7 @@ SCENARIO("A retry with backoff waits longer after each failure", "[retry]") {
 					flaky(calls, 1000),
 					retry_policy::exponential_backoff(scheduler, 1, 10s, 10s))),
 				std::runtime_error);
-			const auto elapsed = timer.elapsed();
+			const auto elapsed = timer.duration_elapsed<std::chrono::milliseconds>();
 
 			THEN("it gives up after that attempt, without waiting") {
 				CHECK(calls == 1);
@@ -324,7 +324,7 @@ SCENARIO("A retry with backoff waits longer after each failure", "[retry]") {
 				scheduler,
 				100ms,
 				[] { return -1; }));
-			const auto elapsed = timer.elapsed();
+			const auto elapsed = timer.duration_elapsed<std::chrono::milliseconds>();
 
 			THEN("the wait ends at once, with no further attempt") {
 				REQUIRE(result.has_value());
@@ -364,7 +364,7 @@ SCENARIO("A stop during an attempt that ignores it ends the retry", "[retry]") {
 														10s,
 														10s)) |
 				ex::write_env(env));
-			const auto elapsed = timer.elapsed();
+			const auto elapsed = timer.duration_elapsed<std::chrono::milliseconds>();
 
 			THEN("the wait ends at once, with no further attempt") {
 				CHECK_FALSE(result.has_value());
@@ -397,7 +397,7 @@ SCENARIO("A retry with jittered backoff waits what the jitter source chooses",
 														400ms,
 														10s,
 														hundredth)));
-			const auto elapsed = timer.elapsed();
+			const auto elapsed = timer.duration_elapsed<std::chrono::milliseconds>();
 
 			THEN("the jitter is asked about every wait, the first included") {
 				REQUIRE(result.has_value());
@@ -468,7 +468,7 @@ SCENARIO("A hung attempt fails after its limit and is retried", "[retry]") {
 				CHECK(calls == 2);
 				REQUIRE(seen.size() == 1);
 				CHECK(seen[0] == std::errc::timed_out);
-				CHECK(timer.elapsed() < 5s);
+				CHECK(timer.duration_elapsed<std::chrono::milliseconds>() < 5s);
 			}
 		}
 	}

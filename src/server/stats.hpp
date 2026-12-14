@@ -78,8 +78,7 @@ public:
 	}
 
 	[[nodiscard]] std::chrono::seconds uptime() const noexcept {
-		return std::chrono::duration_cast<std::chrono::seconds>(
-			started_.duration_elapsed());
+		return started_.duration_elapsed<std::chrono::seconds>();
 	}
 
 private:
