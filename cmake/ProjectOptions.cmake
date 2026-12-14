@@ -127,12 +127,3 @@ include(${CMAKE_CURRENT_LIST_DIR}/Warnings.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/Hardening.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/Coverage.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/Fuzzing.cmake)
-
-if(REDIS_BUILD_TESTS)
-    enable_testing()
-    add_subdirectory(test)
-endif()
-
-if(REDIS_INSTALL)
-    include(cmake/Install.cmake)
-endif()
