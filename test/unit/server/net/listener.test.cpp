@@ -166,18 +166,24 @@ private:
 		if constexpr (std::is_same_v<A, FailingAcceptor>)
 			return BasicListener<A>::create(
 				A(asio::make_strand(io.get_executor()), std::move(plan)),
-				io.get_executor(), "127.0.0.1", 0, std::move(services),
+				io.get_executor(),
+				"127.0.0.1",
+				0,
+				std::move(services),
 				threads > 1);
 		else
-			return BasicListener<A>::create(io.get_executor(), "127.0.0.1", 0,
-											std::move(services), threads > 1);
+			return BasicListener<A>::create(io.get_executor(),
+											"127.0.0.1",
+											0,
+											std::move(services),
+											threads > 1);
 	}
 
 	static std::unique_ptr<BasicListener<A>>
 	make_listener(asio::io_context &io, std::shared_ptr<Services> services,
 				  unsigned threads, std::shared_ptr<FaultPlan> plan) {
-		auto listener = create_listener(io, std::move(services), threads,
-										std::move(plan));
+		auto listener =
+			create_listener(io, std::move(services), threads, std::move(plan));
 		REQUIRE(listener.has_value());
 		return std::move(*listener);
 	}

@@ -78,7 +78,8 @@ public:
 	}
 
 	[[nodiscard]] std::string describe() const override {
-		return fmt::format("is a TTL of {}, or up to {} less", seconds_,
+		return fmt::format("is a TTL of {}, or up to {} less",
+						   seconds_,
 						   margin_);
 	}
 

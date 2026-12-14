@@ -2,8 +2,8 @@
 // hangs still ends in an abort (UC-018 A2, DX-100).
 //
 // Starts its own server binary, so it runs only where the suite is given one
-// (scripts/test/test_server.sh sets REDIS_TEST_SERVER_BIN) and only on POSIX, which
-// has fork(). Otherwise it skips.
+// (scripts/test/test_server.sh sets REDIS_TEST_SERVER_BIN) and only on POSIX,
+// which has fork(). Otherwise it skips.
 
 #include "core/config.hpp"
 #include "test_client.hpp"
@@ -28,9 +28,7 @@
 #include <unistd.h>
 
 using Catch::Matchers::ContainsSubstring;
-#endif
 
-#if !REDIS_WINDOWS
 namespace {
 
 namespace fs = std::filesystem;
@@ -228,9 +226,10 @@ TEST_CASE("TC-338: A failed REDIS_VERIFY is the report's reason",
 	CHECK(ending.signal == SIGABRT);
 
 	const std::string log = read_file(log_file);
-	const auto start  = log.find("=== REDIS BUG REPORT START");
-	const auto reason = log.find("Assertion failed: seam_fault_address == 0 at ");
-	const auto trace  = log.find("------ STACK TRACE ------");
+	const auto start      = log.find("=== REDIS BUG REPORT START");
+	const auto reason =
+		log.find("Assertion failed: seam_fault_address == 0 at ");
+	const auto trace = log.find("------ STACK TRACE ------");
 	REQUIRE(start != std::string::npos);
 	REQUIRE(reason != std::string::npos);
 	CHECK(start < reason);
@@ -254,10 +253,8 @@ TEST_CASE("TC-339: A trap is reported", "[crash][integration]") {
 	fs::create_directories(dir);
 	const fs::path log_file = dir / "server.log";
 
-	const auto ending = crash_with(binary,
-								   test_port() + 6,
-								   log_file,
-								   "REDIS_TEST_CRASH_TRAP");
+	const auto ending =
+		crash_with(binary, test_port() + 6, log_file, "REDIS_TEST_CRASH_TRAP");
 	// __builtin_trap(): ud2 on x86-64, brk on arm64.
 	CHECK((ending.signal == SIGILL || ending.signal == SIGTRAP));
 
