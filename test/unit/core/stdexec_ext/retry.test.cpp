@@ -468,7 +468,7 @@ SCENARIO("A hung attempt fails after its limit and is retried", "[retry]") {
 				CHECK(calls == 2);
 				REQUIRE(seen.size() == 1);
 				CHECK(seen[0] == std::errc::timed_out);
-				CHECK(timer.duration_elapsed<std::chrono::milliseconds>() < 5s);
+				CHECK_FALSE(timer.has_expired(5s));
 			}
 		}
 	}

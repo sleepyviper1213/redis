@@ -55,9 +55,10 @@ public:
 		return duration_elapsed<std::chrono::nanoseconds>().count();
 	}
 
-	/// True if more than \p timeout has elapsed since start or last restart().
-	[[nodiscard]] bool
-	has_expired(std::chrono::duration<double> timeout) const noexcept {
+	/// True if at least \p timeout has elapsed since start or last restart().
+	/// An exact integer compare in the clock's own unit; any coarser integer
+	/// duration converts to it implicitly.
+	[[nodiscard]] bool has_expired(Duration timeout) const noexcept {
 		return duration_elapsed() >= timeout;
 	}
 
