@@ -45,9 +45,5 @@ endif()
 
 if(REDIS_BUILD_TESTS)
     find_package(Catch2 3 CONFIG REQUIRED)
-    # Catch2Config.cmake puts its directory on CMAKE_MODULE_PATH only when the
-    # Catch2::Catch2 target does not exist yet, so a package that found Catch2
-    # first leaves include(Catch) without its module. Say where it is.
-    list(APPEND CMAKE_MODULE_PATH "${Catch2_DIR}")
     find_package(Hiredis REQUIRED)
 endif()
