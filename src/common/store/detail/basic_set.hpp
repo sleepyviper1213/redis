@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/utils/function_ref.hpp"
 #include "core/utils/transparent_hash.hpp"
 
 #include <absl/container/flat_hash_set.h>
@@ -146,8 +147,7 @@ public:
 	[[nodiscard]] bool empty() const { return size() == 0; }
 
 	/// Calls \p visitor with every member, in no defined order.
-	template <typename Visitor>
-	void for_each(Visitor &&visitor) const {
+	void for_each(function_ref<void(const String &)> visitor) const {
 		std::visit(
 			[&](const auto &table) {
 				for (const String &member : table) visitor(member);

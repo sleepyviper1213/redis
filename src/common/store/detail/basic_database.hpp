@@ -5,6 +5,7 @@
 #include "core/chrono/deadline_timer.hpp"
 #include "core/config.hpp"
 #include "core/error/failed.hpp"
+#include "core/utils/function_ref.hpp"
 #include "core/utils/thread_owner.hpp"
 
 #include <algorithm>
@@ -123,8 +124,7 @@ public:
 
 	/// Call \p fn(key) for each key remembered by track_expired() (expired or
 	/// evicted), then forget them.
-	template <typename Fn>
-	void drain_expired(Fn fn) {
+	void drain_expired(function_ref<void(std::string_view)> fn) {
 		for (const Key &key : expired_) fn(std::string_view(key));
 		expired_.clear();
 	}
@@ -473,9 +473,11 @@ public:
 	 * \brief Call \p fn(key, value, deadline) for every live key. \p deadline
 	 * is an std::optional<time_point>. Expired keys are skipped, not removed,
 	 * so this works on a const Database (snapshots iterate a forked copy).
+	 * The key's view stays valid while nothing writes to the database.
 	 */
-	template <typename Fn>
-	void for_each(Fn fn) const {
+	void for_each(function_ref<void(std::string_view, const Object &,
+									std::optional<time_point>)>
+					  fn) const {
 		const auto now = DateTime::current();
 		for (const auto &[key, value] : dict_) {
 			std::optional<time_point> deadline;
