@@ -36,8 +36,11 @@ struct FakeStack {
 	/// raw value \p caller_address when given), and \p return_address.
 	void link(std::size_t word, std::uintptr_t caller_address,
 			  std::uintptr_t return_address) {
-		words[word]     = caller_address;
-		words[word + 1] = return_address;
+		// Through a pointer, not words[]: GCC merges the identical link()
+		// bodies of every N and then reports -Warray-bounds against N = 6.
+		std::uintptr_t *const at = words.data() + word;
+		at[0]                    = caller_address;
+		at[1]                    = return_address;
 	}
 
 	bool read(std::uintptr_t address, FrameRecord &record) {
