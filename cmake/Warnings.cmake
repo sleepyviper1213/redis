@@ -65,6 +65,9 @@ set(REDIS_WARNINGS_GNU_EXTRA
     -Wmisleading-indentation
     -Wsuggest-override
     -Wno-interference-size
+    # GCC inlines stdexec's coroutine-frame operator new/delete into our
+    # coroutines and reports them as mismatched; they pair at runtime.
+    -Wno-mismatched-new-delete
     # Boost.Asio uses atomic_thread_fence, which ThreadSanitizer cannot model.
     -Wno-tsan)
 
