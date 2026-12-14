@@ -23,12 +23,12 @@ void make_due(test::Server &server, const std::string &key) {
 	server.db.set_expiry_enabled(true);
 }
 
-/// \p key has \p seconds left. TTL rounds to the nearest second, so the
-/// reading is exact unless half a second passed since the deadline was set.
+/// \p key has \p seconds left, less the time that passed since its deadline
+/// was set (see test::WithinTtl).
 void expect_ttl(test::Server &server, const std::string &key,
 				long long seconds) {
 	CAPTURE(key, seconds);
-	CHECK(server.run({"TTL", key}) == fmt::format(":{}\r\n", seconds));
+	CHECK_THAT(server.run({"TTL", key}), test::WithinTtl(seconds));
 }
 
 /// PTTL of \p key as a number, for checks that allow for time passing.
@@ -561,8 +561,7 @@ SCENARIO("Deadlines in the future are read back in their unit",
 
 		THEN("TC-088: TTL is in seconds") {
 			// now was rounded down, so up to a second less than 100 s.
-			const auto ttl = server.run({"TTL", "k"});
-			CHECK((ttl == ":100\r\n" || ttl == ":99\r\n"));
+			CHECK_THAT(server.run({"TTL", "k"}), test::WithinTtl(100));
 		}
 	}
 
