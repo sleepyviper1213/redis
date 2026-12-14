@@ -1,9 +1,9 @@
 // List commands: LPUSH, RPUSH, LPOP, RPOP, LLEN, LRANGE, LINDEX.
-#include "core/config.hpp"
 #include "command.hpp"
-#include "core/utils/parse_number.hpp"
-#include "common/store/object.hpp"
 #include "common/store/database.hpp" // IWYU pragma: keep
+#include "common/store/object.hpp"
+#include "core/config.hpp"
+#include "core/utils/parse_number.hpp"
 
 #include <algorithm>
 #include <array>
@@ -22,9 +22,7 @@ enum class End : bool { Head, Tail };
 template <End Where>
 Value push(CommandContext &ctx, Args args) {
 	const auto list = ctx.db.find_or_create<List>(args[1]);
-	if (!list) {
-		return reply::wrong_type();
-	}
+	if (!list) return reply::wrong_type();
 	for (const std::string_view element : args.subspan(2))
 		if constexpr (Where == End::Head) (*list)->emplace_front(element);
 		else (*list)->emplace_back(element);
@@ -43,17 +41,14 @@ Value pop(CommandContext &ctx, Args args) {
 	std::optional<int64_t> count;
 	if (args.size() == 3) {
 		const auto parsed = parse_integer(args[2]);
-		if (!parsed || *parsed < 0) {
+		if (!parsed || *parsed < 0)
 			return reply::error("ERR value is out of range, must be positive");
-		}
 		count = *parsed;
 	}
 
 	const std::string_view key = args[1];
 	const auto list            = ctx.db.find_as<List>(key);
-	if (!list) {
-		return reply::wrong_type();
-	}
+	if (!list) return reply::wrong_type();
 	if (*list == nullptr) {
 		// With a count the reply is an array, so its nil is the null array.
 		return count ? reply::nil_array() : reply::nil();
@@ -90,39 +85,30 @@ Value pop(CommandContext &ctx, Args args) {
 
 Value llen(CommandContext &ctx, Args args) {
 	const auto list = ctx.db.find_as<List>(args[1]);
-	if (!list) {
-		return reply::wrong_type();
-	}
-	return reply::integer(((*list) != nullptr) ? static_cast<int64_t>((*list)->size())
-									 : 0);
+	if (!list) return reply::wrong_type();
+	return reply::integer(
+		((*list) != nullptr) ? static_cast<int64_t>((*list)->size()) : 0);
 }
 
 // Converts a Redis list index (negative counts from the tail) to an offset.
-REDIS_ATTRIBUTE(const, hot) int64_t normalize_index(int64_t index, int64_t size) {
+REDIS_ATTRIBUTE(const, hot) int64_t normalize_index(int64_t index,
+													int64_t size) {
 	return index < 0 ? index + size : index;
 }
 
 Value lrange(CommandContext &ctx, Args args) {
 	const auto start_arg = parse_integer(args[2]);
 	const auto stop_arg  = parse_integer(args[3]);
-	if (!start_arg || !stop_arg) {
-		return reply::not_integer();
-	}
+	if (!start_arg || !stop_arg) return reply::not_integer();
 
 	const auto list = ctx.db.find_as<List>(args[1]);
-	if (!list) {
-		return reply::wrong_type();
-	}
-	if (*list == nullptr) {
-		return reply::array({});
-	}
+	if (!list) return reply::wrong_type();
+	if (*list == nullptr) return reply::array({});
 
 	const auto size  = static_cast<int64_t>((*list)->size());
 	const auto start = std::max<int64_t>(normalize_index(*start_arg, size), 0);
 	const auto stop  = std::min(normalize_index(*stop_arg, size), size - 1);
-	if (start > stop) {
-		return reply::array({});
-	}
+	if (start > stop) return reply::array({});
 
 	Value::Array range;
 	range.reserve(static_cast<size_t>(stop - start + 1));
@@ -135,31 +121,29 @@ Value lindex(CommandContext &ctx, Args args) {
 	// The key before the index, as in Redis: a missing key is nil and a wrong
 	// type an error whatever the index says.
 	const auto list = ctx.db.find_as<List>(args[1]);
-	if (!list) {
-		return reply::wrong_type();
-	}
-	if (*list == nullptr) {
-		return reply::nil();
-	}
+	if (!list) return reply::wrong_type();
+	if (*list == nullptr) return reply::nil();
 
 	const auto index_arg = parse_integer(args[2]);
-	if (!index_arg) {
-		return reply::not_integer();
-	}
+	if (!index_arg) return reply::not_integer();
 
 	const auto size  = static_cast<int64_t>((*list)->size());
 	const auto index = normalize_index(*index_arg, size);
-	if (index < 0 || index >= size) {
-		return reply::nil();
-	}
+	if (index < 0 || index >= size) return reply::nil();
 	return reply::bulk((**list)[static_cast<size_t>(index)]);
 }
 
 constexpr std::array COMMANDS{
-	CommandInfo{
-		.name = "LPUSH", .fn = push<End::Head>, .arity = -3, .is_write = true},
-	CommandInfo{
-		.name = "RPUSH", .fn = push<End::Tail>, .arity = -3, .is_write = true},
+	CommandInfo{.name        = "LPUSH",
+				.fn          = push<End::Head>,
+				.arity       = -3,
+				.is_write    = true,
+				.uses_memory = true},
+	CommandInfo{.name        = "RPUSH",
+				.fn          = push<End::Tail>,
+				.arity       = -3,
+				.is_write    = true,
+				.uses_memory = true},
 	CommandInfo{
 		.name = "LPOP", .fn = pop<End::Head>, .arity = -2, .is_write = true},
 	CommandInfo{

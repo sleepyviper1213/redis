@@ -8,6 +8,7 @@
 #include "core/utils/scope_guard.hpp"
 #include "server/diagnostics/current_command.hpp"
 #include "server/log_channels.hpp"
+#include "server/memory_limit.hpp"
 #include "server/persistence/append_only_file.hpp"
 #include "server/stats.hpp"
 
@@ -132,6 +133,14 @@ CommandHandler::Dispatched CommandHandler::dispatch(CommandContext &ctx,
 	}
 	// Debug builds: the thread that runs commands owns the keyspace.
 	ctx.db.claim_owner();
+	if (info.uses_memory && ctx.memory != nullptr &&
+		ctx.memory->make_room(ctx.db) == MemoryLimit::Room::Refused) {
+		// Redis' wording. Not run, so not logged; any keys evicted on the way
+		// are logged as DEL all the same.
+		return {.reply = reply::error("OOM command not allowed when used "
+									  "memory > 'maxmemory'."),
+				.ran   = nullptr};
+	}
 	// Its start also tells the watchdog how long the command has been running.
 	const TickTimer timer;
 	// For a crash report and the watchdog: which command is running.

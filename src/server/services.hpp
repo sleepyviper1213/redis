@@ -4,6 +4,7 @@
 #include "common/store/database.hpp" // IWYU pragma: keep
 #include "net/executor.hpp"
 #include "net/guard.hpp"
+#include "memory_limit.hpp"
 #include "persistence.hpp"
 #include "stats.hpp"
 
@@ -27,13 +28,16 @@ struct Services {
 	Services(std::filesystem::path dump_file, bool is_threaded,
 			 std::optional<AofConfig> aof_config = std::nullopt,
 			 NetLimits limits                    = {},
-			 bool is_config_set_enabled             = false)
+			 bool is_config_set_enabled             = false,
+			 MemoryLimitSettings memory_settings    = {})
 		: persistence(dump_file), // copies dump_file; move is below
 		  guard(limits),
 		  keyspace(is_threaded) {
 		ctx.is_config_set_enabled = is_config_set_enabled;
 		ctx.stats              = &stats;
 		ctx.guard              = &guard;
+		memory.configure(memory_settings, db);
+		ctx.memory = &memory;
 		if (aof_config)
 			aof.emplace(std::move(*aof_config), std::move(dump_file));
 	}
@@ -42,6 +46,8 @@ struct Services {
 	ServerStats stats;
 	SnapshotManager persistence;
 	CommandHandler handler;
+	/// maxmemory; checked by the dispatcher through ctx.
+	MemoryLimit memory;
 	/// Gets its aof once the log has been replayed; see AppendOnlyFile::load.
 	CommandContext ctx{.db = db, .persistence = persistence};
 	std::optional<AppendOnlyFile> aof;

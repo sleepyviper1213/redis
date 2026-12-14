@@ -61,7 +61,7 @@ The reusable algorithms NFR-008 names for new background work. Tests in `test/un
 | FR-022 | Transactions (`MULTI`, `EXEC`, `WATCH`) | Not testable yet; scenarios to be written when the feature is specified | None |
 | FR-023 | Lua scripting | Not testable yet; scenarios to be written when the feature is specified | None |
 | FR-024 | Clustering or replication | Not testable yet; scenarios to be written when the feature is specified | None |
-| FR-025 | Memory limit and eviction | Not testable yet; scenarios to be written when the feature is specified | None |
+| FR-025 | Memory limit and eviction | Moved to [memory_eviction](../memory_eviction/test_plan.md) (TC-359 to TC-372) | None yet |
 
 Until then a client that sends one of these commands gets `-ERR unknown command` (TC-255).
 

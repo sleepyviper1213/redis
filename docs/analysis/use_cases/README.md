@@ -41,6 +41,8 @@ prescribe a use case template; the one below is used throughout.
 | [UC-020](../../features/key_expiry/use_cases/uc_020_remove_expired_keys.md)              | Remove expired keys              | Server   | Lazy removal on access; sweep every 100 ms               | FR-006, NFR-010        |
 | [UC-021](../../features/key_expiry/use_cases/uc_021_keep_deadlines_across_restarts.md)   | Keep deadlines across restarts   | Operator | Snapshot, append-only file, restart                      | FR-006, FR-011, FR-012, NFR-010 |
 | [UC-022](../../features/key_expiry/use_cases/uc_022_monitor_key_expiry.md)               | Monitor key expiry               | Operator | `INFO stats`, `INFO keyspace`                            | FR-006, FR-007, NFR-010 |
+| [UC-023](../../features/memory_eviction/use_cases/uc_023_limit_memory.md)                | Limit memory                     | Operator | `--maxmemory`, `--maxmemory-policy`, `INFO`              | FR-025, FR-013         |
+| [UC-024](../../features/memory_eviction/use_cases/uc_024_evict_keys.md)                  | Evict keys under memory pressure | Server   | Sampled LRU before a write, or `OOM`                     | FR-025                 |
 
 ## Writing a use case
 

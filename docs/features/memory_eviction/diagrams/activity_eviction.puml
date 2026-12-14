@@ -1,0 +1,26 @@
+@startuml
+title Eviction before a command - FR-025
+
+start
+:Dispatcher has a command;
+if (maxmemory = 0\nor command not uses_memory?) then (yes)
+  :Run the command;
+  stop
+endif
+while (used_memory > maxmemory?) is (yes)
+  if (policy = noeviction?) then (yes)
+    :Reply -OOM, run nothing;
+    stop
+  endif
+  :Sample maxmemory-samples keys\n(all keys, or keys with a deadline);
+  :Merge into the pool of 16;
+  if (pool empty?) then (yes)
+    :Reply -OOM, run nothing;
+    stop
+  endif
+  :Erase the key idle longest;
+  :evicted_keys++, log DEL to the AOF;
+endwhile (no)
+:Run the command;
+stop
+@enduml

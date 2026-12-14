@@ -1,6 +1,7 @@
 #pragma once
 #include "core/stdexec_ext/task.hpp"
 #include "diagnostics/command_watchdog.hpp"
+#include "memory_limit_settings.hpp"
 #include "net/net_limits.hpp"
 #include "persistence/aof_config.hpp"
 #include "server_error.hpp"
@@ -32,6 +33,8 @@ struct ServerConfig {
 	std::optional<AofConfig> aof;
 	/// Client count, buffer and idle limits.
 	NetLimits limits;
+	/// maxmemory and what to do past it (FR-025).
+	MemoryLimitSettings memory;
 	/// Let clients change settings with CONFIG SET.
 	bool is_config_set_enabled = false;
 	/// Report a command that holds up the keyspace thread too long.

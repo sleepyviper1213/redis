@@ -6,6 +6,7 @@
 #include "core/chrono/elapsed_timer.hpp"
 #include "server/commands/command.hpp"
 #include "server/commands/handler.hpp"
+#include "server/memory_limit.hpp"
 #include "server/persistence/append_only_file.hpp"
 #include "server/persistence/snapshot_manager.hpp"
 
@@ -20,6 +21,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -863,6 +865,66 @@ SCENARIO("A base keeps a deadline that passes before the restart",
 				server.aof.after_batch();
 				CHECK(occurrences(server.log(), logged({"DEL", "short"})) == 1);
 				CHECK(server.run({"GET", "kept"}) == "$1\r\nv\r\n");
+			}
+		}
+	}
+}
+
+namespace {
+/// A MemoryLimit for \p db that counts 100 bytes per key.
+MemoryLimit per_key_limit(Database &db, std::size_t keys) {
+	MemoryLimit limit({}, [&db] { return db.size() * 100; });
+	limit.configure({.max_bytes = keys * 100,
+					 .policy    = MaxMemoryPolicy::AllKeysLru},
+					db);
+	return limit;
+}
+
+std::set<std::string> keys_of(const Database &db) {
+	std::set<std::string> keys;
+	db.for_each([&](std::string_view key, const Object & /*value*/,
+					const auto & /*deadline*/) { keys.emplace(key); });
+	return keys;
+}
+} // namespace
+
+SCENARIO("TC-370: evictions are logged as DEL, and a replay evicts nothing",
+		 "[aof][maxmemory]") {
+	GIVEN("a server with an append-only file and a limit of two keys") {
+		TempDir const dir;
+		test::TempFile const snapshot;
+		std::set<std::string> before;
+		{
+			AofServer server(dir.path(), snapshot.path());
+			MemoryLimit limit = per_key_limit(server.db, 2);
+			server.ctx.memory = &limit;
+			REQUIRE(server.start().has_value());
+			for (const char *key : {"a", "b", "c", "d"})
+				REQUIRE(server.run({"SET", key, "v"}) == "+OK\r\n");
+			REQUIRE(server.db.evicted_keys() == 1);
+			before = keys_of(server.db);
+
+			THEN("the evicted key is logged as a DEL before the write") {
+				const std::set<std::string> all{"a", "b", "c", "d"};
+				std::string evicted;
+				for (const auto &key : all)
+					if (!before.contains(key)) evicted = key;
+				CHECK(server.log() ==
+					  logged({"SET", "a", "v"}) + logged({"SET", "b", "v"}) +
+						  logged({"SET", "c", "v"}) +
+						  logged({"DEL", evicted}) + logged({"SET", "d", "v"}));
+			}
+		}
+
+		WHEN("it restarts under a limit of one key") {
+			AofServer server(dir.path(), snapshot.path());
+			MemoryLimit limit = per_key_limit(server.db, 1);
+			server.ctx.memory = &limit;
+			REQUIRE(server.start().has_value());
+
+			THEN("the replay reaches the keyspace it logged, evicting nothing") {
+				CHECK(keys_of(server.db) == before);
+				CHECK(server.db.evicted_keys() == 0);
 			}
 		}
 	}

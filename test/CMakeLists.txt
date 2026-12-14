@@ -41,6 +41,7 @@ add_executable(redis_unit_test
     unit/common/store/allocator.test.cpp
     unit/common/store/default_allocator.test.cpp
     unit/common/store/database.test.cpp
+    unit/common/store/eviction.test.cpp
     unit/server/persistence/aof.test.cpp
     unit/server/diagnostics/command_watchdog.test.cpp
     unit/server/diagnostics/unwind.test.cpp
@@ -51,6 +52,7 @@ add_executable(redis_unit_test
     unit/server/commands/info.test.cpp
     unit/server/commands/keyspace.test.cpp
     unit/server/commands/list.test.cpp
+    unit/server/commands/maxmemory.test.cpp
     unit/server/commands/reply.test.cpp
     unit/server/commands/set.test.cpp
     unit/server/commands/set_ttl.test.cpp

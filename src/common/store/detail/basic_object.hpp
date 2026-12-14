@@ -5,6 +5,7 @@
 #include "core/error/verify.hpp"
 #include "object_type.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -26,6 +27,10 @@ namespace redis::detail {
  * with string(), replaced with assign_string() and edited in place through
  * mutable_string(), which moves an embedded string to the heap first, as
  * Redis converts an embstr to raw on APPEND.
+ *
+ * Both layouts also carry a 24-bit access clock (lru_clock()), as robj's lru
+ * field does, for sampled LRU eviction (ADR-0017). Copies and moves carry it;
+ * replacing the value keeps it.
  *
  * With a stateless allocator (std::allocator) the object is 16 bytes, so a
  * keyspace slot (key + value) is 48 bytes. A stateful allocator is stored too
@@ -55,8 +60,12 @@ public:
 	using Set            = Types::Set;
 	using Hash           = Types::Hash;
 
-	/// The longest string stored inside the object rather than on the heap.
-	static constexpr std::size_t EMBEDDED_CAPACITY = 14;
+	/// The longest string stored inside the object rather than on the heap:
+	/// 16 bytes less the type, the size and the access clock.
+	static constexpr std::size_t EMBEDDED_CAPACITY = 11;
+
+	/// The access clock wraps at 2^24.
+	static constexpr uint32_t LRU_CLOCK_MASK = (1U << 24) - 1;
 
 	/// The tag of value type \p T.
 	template <typename T>
@@ -222,6 +231,23 @@ public:
 		return heap ? std::string_view(*heap) : std::string_view{};
 	}
 
+	/// The access clock last stored by set_lru_clock(); 0 for a new object.
+	[[nodiscard]] uint32_t lru_clock() const noexcept {
+		const auto &lru = repr_.heap.lru;
+		return uint32_t{lru[0]} | (uint32_t{lru[1]} << 8) |
+			   (uint32_t{lru[2]} << 16);
+	}
+
+	/// Store the low 24 bits of \p clock.
+	void set_lru_clock(uint32_t clock) noexcept {
+		// Through the active member: the clock sits in the common initial
+		// sequence, but only the active member may be written.
+		auto &lru = is_on_heap() ? repr_.heap.lru : repr_.embedded.lru;
+		lru[0]    = static_cast<uint8_t>(clock);
+		lru[1]    = static_cast<uint8_t>(clock >> 8);
+		lru[2]    = static_cast<uint8_t>(clock >> 16);
+	}
+
 	/// Make the value the string \p text, whatever it held before.
 	void assign_string(std::string_view text) {
 		if (text.size() <= EMBEDDED_CAPACITY) {
@@ -281,17 +307,22 @@ private:
 	/// of an embedded string.
 	static constexpr uint8_t HEAP = 0xFF;
 
-	// Two layouts of the same 16 bytes. Both start with the type and the size
-	// byte, so those can be read through either (a common initial sequence).
+	using LruBytes = std::array<uint8_t, 3>;
+
+	// Two layouts of the same 16 bytes. Both start with the type, the size
+	// byte and the access clock, so those can be read through either (a common
+	// initial sequence).
 	struct Embedded {
 		ObjectType type;
 		uint8_t size;
+		LruBytes lru;
 		char chars[EMBEDDED_CAPACITY];
 	};
 
 	struct Heap {
 		ObjectType type;
 		uint8_t size; // always HEAP
+		LruBytes lru;
 		void *ptr;
 	};
 
@@ -313,13 +344,16 @@ private:
 	}
 
 	void set_heap(ObjectType type, void *ptr) noexcept {
-		repr_.heap = Heap{.type = type, .size = HEAP, .ptr = ptr};
+		const LruBytes lru = repr_.heap.lru;
+		repr_.heap = Heap{.type = type, .size = HEAP, .lru = lru, .ptr = ptr};
 	}
 
 	void set_embedded(std::string_view text) noexcept {
 		REDIS_VERIFY(text.size() <= EMBEDDED_CAPACITY);
+		const LruBytes lru = repr_.heap.lru;
 		repr_.embedded = Embedded{.type  = ObjectType::String,
 								  .size  = static_cast<uint8_t>(text.size()),
+								  .lru   = lru,
 								  .chars = {}};
 		if (!text.empty())
 			std::memcpy(repr_.embedded.chars, text.data(), text.size());
@@ -405,7 +439,8 @@ private:
 	}
 
 	REDIS_NO_UNIQUE_ADDRESS Allocator alloc_;
-	Repr repr_;
+	// Zeroed, so the clock of a new object reads 0 (set_heap() keeps it).
+	Repr repr_{};
 };
 
 static_assert(sizeof(BasicObject<std::allocator<char>>) == 16,

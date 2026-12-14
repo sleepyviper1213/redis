@@ -2,6 +2,7 @@
 
 #include "core/utils/enum_name.hpp"
 #include "server/diagnostics/command_watchdog.hpp"
+#include "server/memory_limit_settings.hpp"
 #include "server/net/guard.hpp"
 #include "server/persistence/append_only_file.hpp"
 
@@ -156,6 +157,32 @@ CLI::App_p setup_cli_options() {
 		->group("Limits")
 		->check(CLI::NonNegativeNumber)
 		->default_val(0);
+
+	app->add_option("--maxmemory",
+					"Bytes the keyspace may use; past them, --maxmemory-policy "
+					"applies. 0 for no limit")
+		->envname("REDIS_MAXMEMORY")
+		->option_text("<bytes>")
+		->group("Limits")
+		->check(CLI::NonNegativeNumber)
+		->default_val(MemoryLimitSettings{}.max_bytes);
+	app->add_option("--maxmemory-policy",
+					"Past --maxmemory: 'noeviction' refuses writes that grow the "
+					"keyspace; 'allkeys-lru' evicts the least recently used "
+					"keys; 'volatile-lru' only those with a deadline")
+		->envname("REDIS_MAXMEMORY_POLICY")
+		->option_text("<policy>")
+		->group("Limits")
+		->check(CLI::IsMember({"noeviction", "allkeys-lru", "volatile-lru"}))
+		->default_val(std::string(format_as(MemoryLimitSettings{}.policy)));
+	app->add_option("--maxmemory-samples",
+					"Keys sampled to pick each one to evict; more is closer to "
+					"exact LRU and slower")
+		->envname("REDIS_MAXMEMORY_SAMPLES")
+		->option_text("<count>")
+		->group("Limits")
+		->check(CLI::PositiveNumber)
+		->default_val(MemoryLimitSettings{}.samples);
 
 	app->add_flag("--enable-config-set",
 				  "Let any client change settings with CONFIG SET (there is no "

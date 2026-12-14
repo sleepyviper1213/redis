@@ -16,6 +16,7 @@ class SnapshotManager;
 class AppendOnlyFile;
 class NetGuard;
 class ServerStats;
+class MemoryLimit;
 
 /// Everything a command may act on. A borrow: the owner (Services) keeps what
 /// it points to alive and never rebinds or assigns the context.
@@ -34,6 +35,9 @@ struct CommandContext {
 	ServerStats *stats = nullptr;
 	/// Connection counts and limits for INFO; null when there is no network.
 	const NetGuard *guard = nullptr;
+	/// The maxmemory limit, checked before a command that uses_memory; null
+	/// in a bare context and while a log is replayed, which never evict.
+	MemoryLimit *memory = nullptr;
 };
 
 /// Runs one command and returns its reply, which the dispatcher writes with
@@ -94,6 +98,10 @@ struct CommandInfo {
 	/// A command that is not deterministic (it reads the clock, picks at
 	/// random) must say what to log instead, with AppendOnlyFile::replace().
 	bool is_write = false;
+	/// May grow the keyspace: refused, or preceded by evictions, while it is
+	/// over maxmemory (Redis' "denyoom"). DEL, EXPIRE and the pops write but
+	/// never grow it, so they run whatever the memory.
+	bool uses_memory = false;
 };
 
 /// Command tables, one per family. Each lives with its implementations.

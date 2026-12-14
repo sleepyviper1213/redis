@@ -1,16 +1,16 @@
 // String commands: SET, GET, INCR and friends, MSET/MGET, APPEND, STRLEN.
-#include "core/config.hpp"
 #include "command.hpp"
-#include "core/error/failed.hpp"
-#include "core/utils/parse_number.hpp"
-#include "core/chrono/date_time.hpp"
-#include "core/chrono/deadline_timer.hpp"
-#include "common/store/object.hpp"
-#include "core/utils/ascii.hpp"
-#include "core/utils/checked.hpp"
-#include "detail/expire_time.hpp"
 #include "common/store/database.hpp" // IWYU pragma: keep
 #include "common/store/database_fwd.hpp"
+#include "common/store/object.hpp"
+#include "core/chrono/date_time.hpp"
+#include "core/chrono/deadline_timer.hpp"
+#include "core/config.hpp"
+#include "core/error/failed.hpp"
+#include "core/utils/ascii.hpp"
+#include "core/utils/checked.hpp"
+#include "core/utils/parse_number.hpp"
+#include "detail/expire_time.hpp"
 #include "server/persistence/append_only_file.hpp"
 
 #include <fmt/format.h>
@@ -141,15 +141,14 @@ Value set(CommandContext &ctx, Args args) {
 	if (opts->is_nx || opts->is_xx || opts->is_get) {
 		const auto current = ctx.db.find_string(key);
 		// SET ... GET must read a string first.
-		if (!current && opts->is_get) {
-			return reply::wrong_type();
-		}
+		if (!current && opts->is_get) return reply::wrong_type();
 		const bool is_existing = !current || *current != nullptr;
 
 		// With GET, the reply is the previous value (or nil) instead of OK. It
 		// is copied now, before the write below replaces what it views.
 		if (opts->is_get)
-			previous = is_existing ? reply::bulk((*current)->string()) : reply::nil();
+			previous =
+				is_existing ? reply::bulk((*current)->string()) : reply::nil();
 
 		if ((opts->is_nx && is_existing) || (opts->is_xx && !is_existing))
 			return opts->is_get ? std::move(previous) : reply::nil();
@@ -160,7 +159,8 @@ Value set(CommandContext &ctx, Args args) {
 	if (opts->deadline) {
 		// A past EXAT or PXAT keeps the key, as Redis does: it goes when it is
 		// read or swept (#48). Only the EXPIRE family deletes at once.
-		(void)ctx.db.set_expiry(key, DeadlineTimer::at(*opts->deadline),
+		(void)ctx.db.set_expiry(key,
+								DeadlineTimer::at(*opts->deadline),
 								Database::PastDeadline::Keep);
 	} else if (!opts->is_keep_ttl) ctx.db.persist(key);
 
@@ -178,12 +178,8 @@ Value set(CommandContext &ctx, Args args) {
 
 Value get(CommandContext &ctx, Args args) {
 	const auto value = ctx.db.find_string(args[1]);
-	if (!value) {
-		return reply::wrong_type();
-	}
-	if (*value == nullptr) {
-		return reply::nil();
-	}
+	if (!value) return reply::wrong_type();
+	if (*value == nullptr) return reply::nil();
 	return reply::bulk((*value)->string());
 }
 
@@ -191,26 +187,22 @@ Value get(CommandContext &ctx, Args args) {
 // result must not overflow.
 Value increment_by(CommandContext &ctx, std::string_view key, int64_t delta) {
 	const auto value = ctx.db.find_string(key);
-	if (!value) {
-		return reply::wrong_type();
-	}
+	if (!value) return reply::wrong_type();
 
 	int64_t current = 0;
 	if (*value != nullptr) {
 		const auto parsed = parse_integer((*value)->string());
-		if (!parsed) {
-			return reply::not_integer();
-		}
+		if (!parsed) return reply::not_integer();
 		current = *parsed;
 	}
 
 	const Checked<int64_t> sum = Checked<int64_t>(current) + delta;
-	if (sum.has_overflow()) {
+	if (sum.has_overflow())
 		return reply::error("ERR increment or decrement would overflow");
-	}
 	const int64_t result = sum.value();
 
-	if (*value != nullptr) { (*value)->assign_string(fmt::to_string(result));
+	if (*value != nullptr) {
+		(*value)->assign_string(fmt::to_string(result));
 	} else {
 		const fmt::format_int digits(result);
 		ctx.db.set(key, String(digits.data(), digits.size()));
@@ -228,9 +220,7 @@ Value decr(CommandContext &ctx, Args args) {
 
 Value incrby(CommandContext &ctx, Args args) {
 	const auto delta = parse_integer(args[2]);
-	if (!delta) {
-		return reply::not_integer();
-	}
+	if (!delta) return reply::not_integer();
 	return increment_by(ctx, args[1], *delta);
 }
 
@@ -244,9 +234,8 @@ Value decrby(CommandContext &ctx, Args args) {
 }
 
 Value mset(CommandContext &ctx, Args args) {
-	if (args.size() % 2 != 1) {
+	if (args.size() % 2 != 1)
 		return reply::error("ERR wrong number of arguments for 'mset' command");
-	}
 	for (size_t i = 1; i < args.size(); i += 2) {
 		ctx.db.set(args[i], String(args[i + 1]));
 		ctx.db.persist(args[i]);
@@ -269,9 +258,7 @@ Value mget(CommandContext &ctx, Args args) {
 
 Value append(CommandContext &ctx, Args args) {
 	const auto value = ctx.db.find_or_create_string(args[1]);
-	if (!value) {
-		return reply::wrong_type();
-	}
+	if (!value) return reply::wrong_type();
 	String &string = (*value)->mutable_string();
 	string.append(args[2]);
 	return reply::integer(static_cast<int64_t>(string.size()));
@@ -279,24 +266,50 @@ Value append(CommandContext &ctx, Args args) {
 
 Value strlen(CommandContext &ctx, Args args) {
 	const auto value = ctx.db.find_string(args[1]);
-	if (!value) {
-		return reply::wrong_type();
-	}
+	if (!value) return reply::wrong_type();
 	return reply::integer(((*value) != nullptr)
-					? static_cast<int64_t>((*value)->string().size())
-					: 0);
+							  ? static_cast<int64_t>((*value)->string().size())
+							  : 0);
 }
 
 constexpr std::array COMMANDS{
-	CommandInfo{.name = "SET", .fn = set, .arity = -3, .is_write = true},
+	CommandInfo{.name        = "SET",
+				.fn          = set,
+				.arity       = -3,
+				.is_write    = true,
+				.uses_memory = true},
 	CommandInfo{.name = "GET", .fn = get, .arity = 2},
-	CommandInfo{.name = "INCR", .fn = incr, .arity = 2, .is_write = true},
-	CommandInfo{.name = "DECR", .fn = decr, .arity = 2, .is_write = true},
-	CommandInfo{.name = "INCRBY", .fn = incrby, .arity = 3, .is_write = true},
-	CommandInfo{.name = "DECRBY", .fn = decrby, .arity = 3, .is_write = true},
-	CommandInfo{.name = "MSET", .fn = mset, .arity = -3, .is_write = true},
+	CommandInfo{.name        = "INCR",
+				.fn          = incr,
+				.arity       = 2,
+				.is_write    = true,
+				.uses_memory = true},
+	CommandInfo{.name        = "DECR",
+				.fn          = decr,
+				.arity       = 2,
+				.is_write    = true,
+				.uses_memory = true},
+	CommandInfo{.name        = "INCRBY",
+				.fn          = incrby,
+				.arity       = 3,
+				.is_write    = true,
+				.uses_memory = true},
+	CommandInfo{.name        = "DECRBY",
+				.fn          = decrby,
+				.arity       = 3,
+				.is_write    = true,
+				.uses_memory = true},
+	CommandInfo{.name        = "MSET",
+				.fn          = mset,
+				.arity       = -3,
+				.is_write    = true,
+				.uses_memory = true},
 	CommandInfo{.name = "MGET", .fn = mget, .arity = -2},
-	CommandInfo{.name = "APPEND", .fn = append, .arity = 3, .is_write = true},
+	CommandInfo{.name        = "APPEND",
+				.fn          = append,
+				.arity       = 3,
+				.is_write    = true,
+				.uses_memory = true},
 	CommandInfo{.name = "STRLEN", .fn = strlen, .arity = 2},
 };
 } // namespace

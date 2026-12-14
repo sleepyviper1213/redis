@@ -51,6 +51,17 @@ redis::NetLimits net_limits(const CLI::App &app) {
 	};
 }
 
+redis::MemoryLimitSettings memory_limit(const CLI::App &app) {
+	return redis::MemoryLimitSettings{
+		.max_bytes = app.get_option("--maxmemory")->as<size_t>(),
+		// The option only accepts the policies' names.
+		.policy = redis::parse_max_memory_policy(
+					  app.get_option("--maxmemory-policy")->as<std::string>())
+					  .value_or(redis::MaxMemoryPolicy::NoEviction),
+		.samples = app.get_option("--maxmemory-samples")->as<size_t>(),
+	};
+}
+
 /// Test seam for TC-262: REDIS_TEST_FAIL_HOUSEKEEPING_AFTER=<ticks> makes
 /// housekeeping fail after that many ticks. Not a documented option.
 std::optional<unsigned> test_fail_housekeeping_after() {
@@ -148,6 +159,7 @@ int run(int argc, char **argv) {
 			.io_threads = app->get_option("--io-threads")->as<unsigned>(),
 			.aof        = aof_config(*app),
 			.limits     = net_limits(*app),
+			.memory     = memory_limit(*app),
 			.is_config_set_enabled =
 				app->get_option("--enable-config-set")->as<bool>(),
 			.watchdog = {.threshold = std::chrono::milliseconds(

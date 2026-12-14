@@ -1,5 +1,5 @@
 // Connection and server commands: PING, ECHO, SAVE, BGSAVE, LASTSAVE,
-// CONFIG GET, CONFIG SET loglevel.
+// CONFIG GET, CONFIG SET loglevel and the maxmemory settings.
 #include "command.hpp"
 #include "common/store/allocator.hpp"
 #include "common/store/database.hpp" // IWYU pragma: keep
@@ -7,7 +7,9 @@
 #include "core/utils/ascii.hpp"
 #include "core/utils/enum_name.hpp"
 #include "core/utils/glob.hpp"
+#include "core/utils/parse_number.hpp"
 #include "server/log_channels.hpp"
+#include "server/memory_limit.hpp"
 #include "server/net/guard.hpp"
 #include "server/persistence/append_only_file.hpp"
 #include "server/persistence/persist_error.hpp"
@@ -22,6 +24,7 @@
 #include <chrono>
 #include <cstddef>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -75,13 +78,62 @@ Value bgrewriteaof(CommandContext &ctx, Args /*unused*/) {
 			   : reply_failure(result.error());
 }
 
-// CONFIG SET loglevel <level>: the one setting worth changing without a
-// restart, to look closer at a running server without losing its state.
-Value config_set(const CommandContext &ctx, Args args) {
+Value invalid_config_argument(std::string_view name, std::string_view value) {
+	return reply::error("ERR Invalid argument '{}' for CONFIG SET '{}'",
+						value,
+						ascii_lowered(name));
+}
+
+/// The maxmemory settings with \p name set to \p value; nullopt if \p value
+/// is not valid for it. \pre \p name is one of the three.
+std::optional<MemoryLimitSettings>
+with_memory_setting(MemoryLimitSettings settings, std::string_view name,
+					std::string_view value) {
+	if (iequals(name, "maxmemory-policy")) {
+		const auto policy = parse_max_memory_policy(ascii_lowered(value));
+		if (!policy) return std::nullopt;
+		settings.policy = *policy;
+		return settings;
+	}
+	const auto number = parse_integer(value);
+	if (!number || *number < 0) return std::nullopt;
+	if (iequals(name, "maxmemory")) {
+		settings.max_bytes = static_cast<std::size_t>(*number);
+	} else {
+		if (*number == 0) return std::nullopt;
+		settings.samples = static_cast<std::size_t>(*number);
+	}
+	return settings;
+}
+
+[[nodiscard]] bool is_memory_setting(std::string_view name) {
+	return iequals(name, "maxmemory") || iequals(name, "maxmemory-policy") ||
+		   iequals(name, "maxmemory-samples");
+}
+
+// CONFIG SET maxmemory | maxmemory-policy | maxmemory-samples <value>.
+Value config_set_memory(CommandContext &ctx, std::string_view name,
+						std::string_view value) {
+	if (ctx.memory == nullptr)
+		return reply::error("ERR Unsupported CONFIG parameter: {}", name);
+	const auto settings =
+		with_memory_setting(ctx.memory->settings(), name, value);
+	if (!settings) return invalid_config_argument(name, value);
+	ctx.memory->configure(*settings, ctx.db);
+	logging::logger_for(logging::channel::server)
+		.warn("{} changed to {} by CONFIG SET", ascii_lowered(name), value);
+	return reply::ok();
+}
+
+// CONFIG SET <name> <value>: the log level, to look closer at a running server
+// without losing its state, and the memory limit.
+Value config_set(CommandContext &ctx, Args args) {
 	if (!ctx.is_config_set_enabled) {
 		return reply::error("ERR CONFIG SET is disabled; start the server with "
 							"--enable-config-set to allow it");
 	}
+	if (is_memory_setting(args[2]))
+		return config_set_memory(ctx, args[2], args[3]);
 	if (!iequals(args[2], "loglevel"))
 		return reply::error("ERR Unsupported CONFIG parameter: {}", args[2]);
 	if (!logging::set_level(args[3])) {
@@ -103,13 +155,17 @@ Value config(CommandContext &ctx, Args args) {
 	if (!iequals(args[1], "GET") || args.size() != 3) {
 		return reply::error(
 			"ERR CONFIG supports only 'CONFIG GET <pattern>' and "
-			"'CONFIG SET loglevel <level>'");
+			"'CONFIG SET <parameter> <value>'");
 	}
 
 	// Views, except for the two path parts, which have to live somewhere.
 	const std::string filename = ctx.persistence.file().filename().string();
 	const std::string dir      = ctx.persistence.file().parent_path().string();
-	const std::array<std::pair<std::string_view, std::string_view>, 6>
+	const MemoryLimitSettings memory =
+		ctx.memory != nullptr ? ctx.memory->settings() : MemoryLimitSettings{};
+	const std::string max_bytes = fmt::format("{}", memory.max_bytes);
+	const std::string samples   = fmt::format("{}", memory.samples);
+	const std::array<std::pair<std::string_view, std::string_view>, 9>
 		parameters{{
 			{"appendonly", ctx.aof != nullptr ? "yes" : "no"},
 			{"appendfsync",
@@ -118,6 +174,9 @@ Value config(CommandContext &ctx, Args args) {
 			{"dbfilename", filename},
 			{"dir", dir},
 			{"loglevel", logging::level()},
+			{"maxmemory", max_bytes},
+			{"maxmemory-policy", format_as(memory.policy)},
+			{"maxmemory-samples", samples},
 			{"save", ""},
 		}};
 
@@ -155,7 +214,8 @@ std::string human_bytes(size_t bytes) {
 Value info(CommandContext &ctx, Args args) {
 	// "default" (and no argument at all) leaves out the sections that are long
 	// or costly, as Redis does; "all" and "everything" include them.
-	const auto wants = [&](std::string_view section, bool is_in_default = true) {
+	const auto wants = [&](std::string_view section,
+						   bool is_in_default = true) {
 		if (args.size() == 1) return is_in_default;
 		return std::ranges::any_of(args.subspan(1), [&](std::string_view name) {
 			if (iequals(name, section)) return true;
@@ -189,11 +249,21 @@ Value info(CommandContext &ctx, Args args) {
 	}
 	if (wants("memory")) {
 		begin("Memory");
-		const auto used = DefaultAllocator::bytes_in_use();
+		const auto used = ctx.memory != nullptr
+							  ? ctx.memory->used_bytes()
+							  : DefaultAllocator::bytes_in_use();
+		const MemoryLimitSettings limit = ctx.memory != nullptr
+											  ? ctx.memory->settings()
+											  : MemoryLimitSettings{};
 		fmt::format_to(std::back_inserter(text),
-					   "used_memory:{}\r\nused_memory_human:{}\r\n",
+					   "used_memory:{}\r\nused_memory_human:{}\r\n"
+					   "maxmemory:{}\r\nmaxmemory_human:{}\r\n"
+					   "maxmemory_policy:{}\r\n",
 					   used,
-					   human_bytes(used));
+					   human_bytes(used),
+					   limit.max_bytes,
+					   human_bytes(limit.max_bytes),
+					   format_as(limit.policy));
 	}
 	if (wants("stats")) {
 		begin("Stats");
@@ -213,9 +283,11 @@ Value info(CommandContext &ctx, Args args) {
 						   ctx.stats->ops_per_sec());
 		fmt::format_to(std::back_inserter(text),
 					   "expired_keys:{}\r\n"
+					   "evicted_keys:{}\r\n"
 					   "keyspace_hits:{}\r\n"
 					   "keyspace_misses:{}\r\n",
 					   ctx.db.expired_keys(),
+					   ctx.db.evicted_keys(),
 					   ctx.db.keyspace_hits(),
 					   ctx.db.keyspace_misses());
 	}

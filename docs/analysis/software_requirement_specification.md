@@ -434,7 +434,7 @@ The server logs enough to support debugging and post-mortem analysis, without re
 | FR-022 | Transactions                   | `MULTI`, `EXEC`, `WATCH`.                                                                                                                                                                  | Low      | Planned     |
 | FR-023 | Lua scripting                  | `EVAL` and script execution.                                                                                                                                                               | Low      | Planned     |
 | FR-024 | Clustering or replication      | Distributed setups.                                                                                                                                                                        | Low      | Planned     |
-| FR-025 | Memory limit and eviction      | `maxmemory` with an eviction policy.                                                                                                                                                       | Low      | Planned     |
+| FR-025 | Memory limit and eviction      | `maxmemory` with an eviction policy: `noeviction`, `allkeys-lru`, `volatile-lru` (sampled LRU); see [memory_eviction](../features/memory_eviction/README.md). | Low      | Implemented |
 
 ---
 

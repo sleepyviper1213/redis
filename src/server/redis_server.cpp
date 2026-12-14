@@ -1,5 +1,6 @@
 #include "redis_server.hpp"
 
+#include "core/chrono/elapsed_timer.hpp"
 #include "core/error/failed.hpp"
 #include "core/os/sandbox.hpp"
 #include "core/stdexec_ext/supervise.hpp"
@@ -20,7 +21,9 @@
 #include <fmt/format.h>
 #include <stdexec/execution.hpp>
 
+#include <chrono>
 #include <csignal>
+#include <cstdint>
 #include <exception>
 #include <expected>
 #include <functional>
@@ -180,7 +183,7 @@ RedisServer::RedisServer(Token /*only create()*/, ServerConfig config)
 	  command_watchdog_(diagnostics::ReportPolicy::Once, config_.watchdog),
 	  services_(std::make_shared<Services>(
 		  config_.dump_file, config_.io_threads > 1, config_.aof,
-		  config_.limits, config_.is_config_set_enabled)) {}
+		  config_.limits, config_.is_config_set_enabled, config_.memory)) {}
 
 std::expected<std::unique_ptr<RedisServer>, ServerError>
 RedisServer::create(ServerConfig config) {
@@ -188,8 +191,8 @@ RedisServer::create(ServerConfig config) {
 	try {
 		return std::make_unique<RedisServer>(Token{}, std::move(config));
 	} catch (const boost::system::system_error &e) {
-		REDIS_FAILED(ServerError{.kind = ServerKind::SetupFailed,
-								 .detail = e.what()});
+		REDIS_FAILED(
+			ServerError{.kind = ServerKind::SetupFailed, .detail = e.what()});
 	}
 }
 
@@ -320,9 +323,11 @@ stdexec_ext::InlineTask<void> RedisServer::cron() {
 	boost::asio::steady_timer timer(io_);
 	// Housekeeping touches the keyspace on its thread and comes back here.
 	detail::AsioContext back(io_.get_executor());
-	const auto services = services_;
+	const auto services   = services_;
 	const auto fail_after = config_.fail_housekeeping_after;
-	unsigned ticks = 0;
+	unsigned ticks        = 0;
+	// The access clock for LRU eviction: seconds since the server started.
+	const ElapsedTimer since_start;
 	while (true) {
 		timer.expires_after(CRON_PERIOD);
 		co_await timer.async_wait(exec::asio::use_sender);
@@ -333,7 +338,9 @@ stdexec_ext::InlineTask<void> RedisServer::cron() {
 
 		// Touches the keyspace, so it runs where commands run.
 		co_await services->keyspace.run_on(
-			[&services] {
+			[&services, &since_start] {
+				services->db.set_lru(
+					since_start.duration_elapsed<std::chrono::seconds>());
 				if (const auto expired =
 						services->db.active_expire_cycle(EXPIRE_KEYS_PER_RUN))
 					log().trace("Expired {} keys", expired);

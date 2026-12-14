@@ -151,7 +151,7 @@ Value spop(CommandContext &ctx, Args args) {
 }
 
 constexpr std::array COMMANDS{
-	CommandInfo{.name = "SADD", .fn = sadd, .arity = -3, .is_write = true},
+	CommandInfo{.name = "SADD", .fn = sadd, .arity = -3, .is_write = true, .uses_memory = true},
 	CommandInfo{.name = "SREM", .fn = srem, .arity = -3, .is_write = true},
 	CommandInfo{.name = "SCARD", .fn = scard, .arity = 2},
 	CommandInfo{.name = "SMEMBERS", .fn = smembers, .arity = 2},

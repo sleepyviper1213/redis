@@ -3,11 +3,14 @@
 #include "common/store/database_fwd.hpp"
 #include "core/chrono/date_time.hpp"
 #include "core/chrono/deadline_timer.hpp"
-#include "core/error/failed.hpp"
 #include "core/config.hpp"
+#include "core/error/failed.hpp"
 #include "core/utils/thread_owner.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <functional>
 #include <memory>
@@ -21,6 +24,12 @@
 namespace redis::detail {
 /// Returned when a command expects one value type and the key holds another.
 struct WrongType {};
+
+/// Which keys evict_one() may remove.
+enum class EvictFrom : uint8_t {
+	AllKeys,  ///< any key (allkeys-lru)
+	Volatile, ///< only keys with a deadline (volatile-lru)
+};
 
 /**
  * \brief One keyspace: keys mapped to typed values, with optional expiry.
@@ -36,6 +45,12 @@ struct WrongType {};
  *
  * Deadlines use the wall clock because EXPIREAT, PXAT and snapshot files
  * exchange absolute Unix times.
+ *
+ * Under a memory limit, keys are evicted by sampled LRU (ADR-0017): with
+ * track_lru() on, every lookup and store stamps the object with the current
+ * access clock, and evict_one() removes the key idle longest among a sample
+ * and a pool of candidates kept from earlier samples. The database does not
+ * measure memory; the caller evicts until it is under its limit.
  *
  * \tparam Allocator A standard allocator. Keys, values, the tables and the
  * deadline index all allocate from the one the database is constructed with.
@@ -106,8 +121,8 @@ public:
 		return !expired_.empty();
 	}
 
-	/// Call \p fn(key) for each key remembered by track_expired(), then forget
-	/// them.
+	/// Call \p fn(key) for each key remembered by track_expired() (expired or
+	/// evicted), then forget them.
 	template <typename Fn>
 	void drain_expired(Fn fn) {
 		for (const Key &key : expired_) fn(std::string_view(key));
@@ -130,6 +145,7 @@ public:
 			return nullptr;
 		}
 		++hits_;
+		touch(it->second);
 		return &it->second;
 	}
 
@@ -182,6 +198,7 @@ public:
 		if (!found || *found != nullptr) return found;
 		auto [it, _] =
 			dict_.emplace(make_key(key), Object::make_string(alloc_, {}));
+		touch(it->second);
 		return &it->second;
 	}
 
@@ -196,6 +213,7 @@ public:
 		if (!found || *found != nullptr) return found;
 		auto [it, _] =
 			dict_.emplace(make_key(key), Object::template make<T>(alloc_));
+		touch(it->second);
 		return it->second.template as<T>();
 	}
 
@@ -208,9 +226,13 @@ public:
 	void set(std::string_view key, Object value) {
 		owner_.check();
 		expire_if_due(key);
-		if (auto it = dict_.find(key); it != dict_.end())
+		if (auto it = dict_.find(key); it != dict_.end()) {
 			it->second = std::move(value);
-		else dict_.emplace(make_key(key), std::move(value));
+			touch(it->second);
+		} else {
+			auto [added, _] = dict_.emplace(make_key(key), std::move(value));
+			touch(added->second);
+		}
 	}
 
 	/**
@@ -282,6 +304,75 @@ public:
 		dict_.clear();
 		expires_.clear();
 		by_deadline_.clear();
+		pool_.clear();
+		hand_.reset();
+		volatile_hand_.reset();
+	}
+
+	// ---- eviction (ADR-0017) ----------------------------------------------
+
+	/// How many candidates evict_one() keeps between calls.
+	static constexpr size_t EVICTION_POOL_SIZE = 16;
+
+	/**
+	 * \brief Stamp objects with the access clock on every lookup and store.
+	 * Off by default: a GET then writes nothing, and a forked child shares
+	 * more pages. Keys stored while it was off read as idle since clock 0.
+	 */
+	void track_lru(bool is_on) noexcept { is_tracking_lru_ = is_on; }
+
+	[[nodiscard]] bool is_tracking_lru() const noexcept {
+		return is_tracking_lru_;
+	}
+
+	/// Set the access clock, in seconds; only the low 24 bits are kept. The
+	/// owner advances it (housekeeping), so a lookup does not read a clock.
+	void set_lru(std::chrono::seconds seconds) noexcept {
+		lru_clock_ =
+			static_cast<uint32_t>(seconds.count()) & Object::LRU_CLOCK_MASK;
+	}
+
+	[[nodiscard]] uint32_t lru_clock() const noexcept { return lru_clock_; }
+
+	/// Seconds since \p object was last stamped, modulo 2^24.
+	[[nodiscard]] std::chrono::seconds
+	idle(const Object &object) const noexcept {
+		return std::chrono::seconds{idle_since(object.lru_clock())};
+	}
+
+	/// Keys removed by evict_one().
+	[[nodiscard]] uint64_t evicted_keys() const noexcept {
+		return evicted_count_;
+	}
+
+	/**
+	 * \brief Remove the key idle longest among \p samples keys allowed by
+	 * \p from and the candidates pooled by earlier calls.
+	 *
+	 * The sample is the \p samples keys after where the last one ended, in
+	 * the table's own order, which is the order of the hashes: consecutive
+	 * entries are unrelated keys, and successive calls cover the whole table.
+	 * The evicted key counts in evicted_keys() and, with track_expired() on,
+	 * is remembered for drain_expired() like an expired one.
+	 *
+	 * \return false if no key could be removed: the table (all keys, or those
+	 *         with a deadline) is empty.
+	 */
+	bool evict_one(EvictFrom from, size_t samples) {
+		owner_.check();
+		if (from == EvictFrom::AllKeys) sample_into_pool(dict_, hand_, samples);
+		else sample_into_pool(expires_, volatile_hand_, samples);
+		while (!pool_.empty()) {
+			const auto best = pick_from_pool(from);
+			if (best == pool_.end()) break;
+			const Key key = std::move(best->key);
+			pool_.erase(best);
+			++evicted_count_;
+			if (is_tracking_expired_) expired_.push_back(key);
+			erase(key);
+			return true;
+		}
+		return false;
 	}
 
 	/// What set_expiry() does with a deadline that has already passed.
@@ -397,6 +488,14 @@ public:
 	}
 
 private:
+	/// A key that evict_one() may remove, and its clock when it was sampled.
+	struct Candidate {
+		Key key;
+		uint32_t clock;
+	};
+
+	using Pool = std::vector<Candidate, rebound<Candidate>>;
+
 	using DeadlineIndex = std::set<std::pair<time_point, Key>, std::less<>,
 								   rebound<std::pair<time_point, Key>>>;
 
@@ -407,16 +506,18 @@ private:
 	/// Whether \p options let a key, whose deadline is at \p it (end() if it
 	/// has none), get the deadline \p timer.
 	[[nodiscard]] bool is_allowed(ExpireOptions options,
-							  KeyMap<time_point>::const_iterator it,
-							  DeadlineTimer timer) const {
+								  KeyMap<time_point>::const_iterator it,
+								  DeadlineTimer timer) const {
 		if (!(options.is_nx || options.is_xx || options.is_gt || options.is_lt))
 			return true;
-		const bool has_deadline     = it != expires_.end();
-		const auto current = has_deadline ? it->second : time_point{};
+		const bool has_deadline = it != expires_.end();
+		const auto current      = has_deadline ? it->second : time_point{};
 		if (options.is_nx && has_deadline) return false;
 		if (options.is_xx && !has_deadline) return false;
-		if (options.is_gt && (!has_deadline || timer.date_time() <= current)) return false;
-		if (options.is_lt && has_deadline && timer.date_time() >= current) return false;
+		if (options.is_gt && (!has_deadline || timer.date_time() <= current))
+			return false;
+		if (options.is_lt && has_deadline && timer.date_time() >= current)
+			return false;
 		return true;
 	}
 
@@ -430,6 +531,82 @@ private:
 		note_expired(key);
 		erase(key);
 		return true;
+	}
+
+	void touch(Object &object) const noexcept {
+		if (is_tracking_lru_) object.set_lru_clock(lru_clock_);
+	}
+
+	[[nodiscard]] uint32_t idle_since(uint32_t clock) const noexcept {
+		return (lru_clock_ - clock) & Object::LRU_CLOCK_MASK;
+	}
+
+	/// Offer \p samples entries of \p table, starting at \p hand, to the pool,
+	/// and leave \p hand at the first entry not offered.
+	template <typename Table>
+	void sample_into_pool(const Table &table, std::optional<Key> &hand,
+						  size_t samples) {
+		if (table.empty()) return;
+		auto it = hand ? table.find(std::string_view(*hand)) : table.end();
+		if (it == table.end()) it = table.begin();
+		const size_t count = std::min(samples, table.size());
+		for (size_t i = 0; i < count; ++i) {
+			if (const auto found = dict_.find(std::string_view(it->first));
+				found != dict_.end())
+				offer(it->first, found->second.lru_clock());
+			if (++it == table.end()) it = table.begin();
+		}
+		hand.emplace(make_key(it->first));
+	}
+
+	/// Pool \p key unless the pool is full of keys idle longer.
+	void offer(const Key &key, uint32_t clock) {
+		const auto same = std::ranges::find_if(pool_, [&](const Candidate &c) {
+			return std::string_view(c.key) == std::string_view(key);
+		});
+		if (same != pool_.end()) {
+			same->clock = clock;
+			return;
+		}
+		if (pool_.size() < EVICTION_POOL_SIZE) {
+			pool_.push_back({.key = key, .clock = clock});
+			return;
+		}
+		const auto freshest =
+			std::ranges::min_element(pool_, {}, [&](const Candidate &c) {
+				return idle_since(c.clock);
+			});
+		if (idle_since(clock) > idle_since(freshest->clock))
+			*freshest = Candidate{.key = key, .clock = clock};
+	}
+
+	/**
+	 * \brief The pooled candidate idle longest that \p from still allows.
+	 * Candidates whose key is gone (or lost its deadline, for Volatile) are
+	 * dropped; one used since it was pooled gets its new clock and the choice
+	 * is made again.
+	 */
+	typename Pool::iterator pick_from_pool(EvictFrom from) {
+		while (!pool_.empty()) {
+			const auto best =
+				std::ranges::max_element(pool_, {}, [&](const Candidate &c) {
+					return idle_since(c.clock);
+				});
+			const std::string_view key(best->key);
+			const auto found = dict_.find(key);
+			if (found == dict_.end() ||
+				(from == EvictFrom::Volatile && !expires_.contains(key))) {
+				pool_.erase(best);
+				continue;
+			}
+			if (const uint32_t now = found->second.lru_clock();
+				now != best->clock) {
+				best->clock = now;
+				continue;
+			}
+			return best;
+		}
+		return pool_.end();
 	}
 
 	void note_expired(std::string_view key) {
@@ -447,11 +624,18 @@ private:
 	KeyMap<time_point> expires_;
 	DeadlineIndex by_deadline_;
 	std::vector<Key, rebound<Key>> expired_;
-	uint64_t hits_          = 0;
-	uint64_t misses_        = 0;
-	uint64_t expired_count_ = 0;
-	bool is_expiry_enabled_    = true;
-	bool is_tracking_expired_     = false;
+	Pool pool_{rebound<Candidate>(alloc_)};
+	/// Where the next sample of all keys / of keys with a deadline starts.
+	std::optional<Key> hand_;
+	std::optional<Key> volatile_hand_;
+	uint32_t lru_clock_       = 0;
+	uint64_t evicted_count_   = 0;
+	uint64_t hits_            = 0;
+	uint64_t misses_          = 0;
+	uint64_t expired_count_   = 0;
+	bool is_expiry_enabled_   = true;
+	bool is_tracking_expired_ = false;
+	bool is_tracking_lru_     = false;
 	REDIS_NO_UNIQUE_ADDRESS ThreadOwner owner_;
 };
 

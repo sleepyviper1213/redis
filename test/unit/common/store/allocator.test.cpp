@@ -134,7 +134,7 @@ SCENARIO("Short strings are embedded in the object", "[allocator]") {
 
 	Ledger ledger;
 	const Alloc alloc{1, &ledger};
-	const std::string_view longer = "longer than fourteen bytes";
+	const std::string_view longer = "longer than eleven bytes";
 
 	GIVEN("a string that fits in the object") {
 		{
@@ -237,7 +237,7 @@ SCENARIO("A database allocates keys, values and tables from one allocator",
 
 				THEN("the rest stay reachable") {
 					CHECK(db.size() == KEYS - 1);
-					CHECK(db.find("key:2:long enough to allocate") != nullptr);
+					CHECK(db.contains("key:2:long enough to allocate"));
 				}
 			}
 		}
