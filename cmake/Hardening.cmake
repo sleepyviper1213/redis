@@ -66,6 +66,13 @@ function(_redis_cxx_flag_supported flag out_var)
         elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
             set(CMAKE_REQUIRED_FLAGS "-Werror")
         endif()
+        # GCC warns "-Wformat-security ignored without -Wformat" for the bare
+        # flag, and the -Werror above turns that into a failed probe: the flag
+        # was silently dropped on GCC. -Wformat is in -Wall, so every real
+        # build has it.
+        if(flag MATCHES "format-security")
+            string(APPEND CMAKE_REQUIRED_FLAGS " -Wformat")
+        endif()
         check_cxx_compiler_flag("${flag}" ${_cachevar})
     endif()
     set(${out_var} ${${_cachevar}} PARENT_SCOPE)
