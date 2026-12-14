@@ -39,8 +39,12 @@ public:
 				 MOF_CONSTRAINT
 	(R, std::decay_t<F>, Args) move_only_function(F &&f) {
 		using VT = std::decay_t<F>;
+		// F's own type, not VT: a function passed by name binds as a reference,
+		// which decays to a pointer in VT but is never null itself.
+		using Given = std::remove_cvref_t<F>;
 
-		if constexpr (std::is_pointer_v<VT> || std::is_member_pointer_v<VT>) {
+		if constexpr (std::is_pointer_v<Given> ||
+					  std::is_member_pointer_v<Given>) {
 			if (f == nullptr) return;
 		}
 
@@ -49,9 +53,10 @@ public:
 		this->set_invoker(+[](MOF_CV detail::mof_storage &s MOF_REF, Args... a)
 							   MOF_NOEXCEPT -> R {
 			if constexpr (detail::mof_use_local<VT>) {
-				return std::invoke_r<R>(static_cast<MOF_INVOKE_QUAL VT &>(
-											*reinterpret_cast<MOF_INVOKE_QUAL VT *>(s.local)),
-										std::forward<Args>(a)...);
+				return std::invoke_r<R>(
+					static_cast<MOF_INVOKE_QUAL VT &>(
+						*reinterpret_cast<MOF_INVOKE_QUAL VT *>(s.local)),
+					std::forward<Args>(a)...);
 			} else {
 				return std::invoke_r<R>(static_cast<MOF_INVOKE_QUAL VT &>(
 											*static_cast<VT *>(s.remote)),
@@ -69,9 +74,10 @@ public:
 		this->set_invoker(+[](MOF_CV detail::mof_storage &s MOF_REF, Args... a)
 							   MOF_NOEXCEPT -> R {
 			if constexpr (detail::mof_use_local<T>) {
-				return std::invoke_r<R>(static_cast<MOF_INVOKE_QUAL T &>(
-											*reinterpret_cast<MOF_INVOKE_QUAL T *>(s.local)),
-										std::forward<Args>(a)...);
+				return std::invoke_r<R>(
+					static_cast<MOF_INVOKE_QUAL T &>(
+						*reinterpret_cast<MOF_INVOKE_QUAL T *>(s.local)),
+					std::forward<Args>(a)...);
 			} else {
 				return std::invoke_r<R>(static_cast<MOF_INVOKE_QUAL T &>(
 											*static_cast<T *>(s.remote)),
@@ -87,8 +93,8 @@ public:
 
 	move_only_function &operator=(const move_only_function &)
 		REDIS_DELETE("a move_only_function owns its callable and cannot "
-						"copy it. Move-assign "
-						"from it (std::move), or assign a fresh callable.");
+					 "copy it. Move-assign "
+					 "from it (std::move), or assign a fresh callable.");
 
 	move_only_function &operator=(std::nullptr_t) noexcept {
 		this->destroy();

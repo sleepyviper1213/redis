@@ -20,6 +20,8 @@ struct Big {
 
 	int operator()(int x) const noexcept { return base + x; }
 };
+
+int twice(int x) noexcept { return 2 * x; }
 } // namespace
 
 static_assert(!std::is_copy_constructible_v<move_only_function<void()>>);
@@ -81,6 +83,13 @@ SCENARIO("A move_only_function holds a callable it alone owns",
 	GIVEN("a target built in place") {
 		move_only_function<int(int)> f(std::in_place_type<Big>);
 		THEN("it is called") { CHECK(f(0) == 7); }
+	}
+
+	GIVEN("a function named directly, which binds as a reference") {
+		// A function reference is never null: the fallback must not test it
+		// as a pointer (clang: -Wtautological-pointer-compare).
+		const move_only_function<int(int) const noexcept> f = twice;
+		THEN("it is called") { CHECK(f(4) == 8); }
 	}
 
 	GIVEN("a null function pointer") {
