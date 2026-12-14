@@ -81,7 +81,7 @@ SCENARIO("Setting and clearing expiry",
 			REQUIRE(server.run({"EXPIRE", "k", "100"}) == ":1\r\n");
 
 			THEN("TTL reports it") {
-				CHECK(server.run({"TTL", "k"}) == ":100\r\n");
+				CHECK_THAT(server.run({"TTL", "k"}), test::WithinTtl(100s));
 			}
 
 			AND_WHEN("TC-104b: PERSIST removes it") {

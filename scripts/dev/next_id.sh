@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Hand out the next free project ID (docs/features/README.md#id-ranges).
 #
-#     scripts/next_id.sh TC        # one scenario ID, e.g. TC-322
-#     scripts/next_id.sh DX 2      # two design-choice IDs
+#     scripts/dev/next_id.sh TC        # one scenario ID, e.g. TC-322
+#     scripts/dev/next_id.sh DX 2      # two design-choice IDs
 #
 # Kinds: TC (scenarios), DX (design choices), LI (limits by design), AC
 # (acceptance criteria). IDs are never reused, but branches are worked on side by
@@ -14,7 +14,7 @@
 # a missing or stale counter file is harmless.
 set -euo pipefail
 
-usage() { echo "usage: scripts/next_id.sh TC|DX|LI|AC [count]" >&2; exit 2; }
+usage() { echo "usage: scripts/dev/next_id.sh TC|DX|LI|AC [count]" >&2; exit 2; }
 
 kind="${1:-}"
 count="${2:-1}"

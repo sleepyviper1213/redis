@@ -150,7 +150,7 @@ std::string escape(std::string_view text) {
 }
 
 /// The reference costs O(|pattern| * |text|); beyond this it is skipped.
-/// scripts/fuzz.sh caps the input at 4 KiB, which always fits.
+/// scripts/test/fuzz.sh caps the input at 4 KiB, which always fits.
 constexpr size_t MAX_REFERENCE_CELLS = size_t{1} << 23;
 
 } // namespace

@@ -2,7 +2,7 @@
 //
 // Starts its own server binary with --appendonly, kills it with SIGKILL, and
 // restarts it on the same directory. Runs only where the suite is given a
-// server binary (scripts/test_server.sh sets REDIS_TEST_SERVER_BIN), and only
+// server binary (scripts/test/test_server.sh sets REDIS_TEST_SERVER_BIN), and only
 // on POSIX, which has fork() and SIGKILL. Elsewhere it skips.
 
 #include "core/config.hpp"
@@ -82,7 +82,7 @@ TEST_CASE("TC-261: everysec keeps every write older than a second, always "
 		  "[appendfsync][integration]") {
 	const char *binary = std::getenv("REDIS_TEST_SERVER_BIN");
 	if (binary == nullptr)
-		SKIP("REDIS_TEST_SERVER_BIN is not set; run through scripts/test_server.sh");
+		SKIP("REDIS_TEST_SERVER_BIN is not set; run through scripts/test/test_server.sh");
 
 	const int port = test_port() + 2;
 	const fs::path dir =

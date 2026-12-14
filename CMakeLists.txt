@@ -11,17 +11,14 @@ project(
 # (unit tests; clang-cl's PDBs for Visual Studio's profilers); BGSAVE fails there. MSVC's cl.exe cannot build the code: the
 # REDIS_TRY macros need GNU statement expressions. Otherwise use WSL.
 if(NOT UNIX
-   AND NOT MINGW
-   AND NOT (WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang"))
+    AND NOT MINGW
+    AND NOT (WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang"))
     message(FATAL_ERROR "redis targets Unix-like systems (Linux, macOS). "
-                        "On Windows, build with MinGW, clang-cl or inside WSL.")
+        "On Windows, build with MinGW, clang-cl or inside WSL.")
 endif()
-
-list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 
 include(cmake/ProjectOptions.cmake)
 include(cmake/Dependencies.cmake)
-include(cmake/Fuzzing.cmake)
 
 add_subdirectory(src)
 

@@ -16,6 +16,7 @@
 
 #if REDIS_WINDOWS
 
+#include <fmt/format.h>
 #include <windows.h>
 
 #include <cstdint>
@@ -32,7 +33,7 @@ std::uint64_t in_image(const void *address) {
 	const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
 	const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
 	const auto *nt =
-		reinterpret_cast<const IMAGE_NT_HEADERS *>(base + dos->e_lfanew);
+		reinterpret_cast<const IMAGE_NT_HEADERS *>(base + static_cast<std::uintptr_t>(dos->e_lfanew));
 	const auto at = reinterpret_cast<std::uintptr_t>(address);
 	if (at < base || at >= base + nt->OptionalHeader.SizeOfImage) return 0;
 	return at - base;
@@ -40,34 +41,32 @@ std::uint64_t in_image(const void *address) {
 
 LONG WINAPI report(EXCEPTION_POINTERS *info) {
 	const EXCEPTION_RECORD *record = info->ExceptionRecord;
-	std::fprintf(stderr,
-				 "\n*** crash: exception 0x%08lx on thread %lu",
-				 record->ExceptionCode,
-				 GetCurrentThreadId());
+	fmt::print(stderr,
+			   "\n*** crash: exception 0x{:08x} on thread {}",
+			   record->ExceptionCode,
+			   GetCurrentThreadId());
 	if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION &&
 		record->NumberParameters >= 2) {
 		const auto kind = record->ExceptionInformation[0];
-		std::fprintf(stderr,
-					 ", %s of 0x%llx",
-					 kind == 0 ? "read" : kind == 1 ? "write" : "execute",
-					 static_cast<unsigned long long>(
-						 record->ExceptionInformation[1]));
+		fmt::print(stderr,
+				   ", {} of 0x{:x}",
+				   kind == 0 ? "read" : kind == 1 ? "write" : "execute",
+				   static_cast<std::uint64_t>(record->ExceptionInformation[1]));
 	}
-	std::fprintf(stderr,
-				 "\n*** faulting instruction: 0x%llx\n",
-				 static_cast<unsigned long long>(
-					 in_image(record->ExceptionAddress)));
+	fmt::print(stderr,
+			   "\n*** faulting instruction: 0x{:x}\n",
+			   in_image(record->ExceptionAddress));
 
 	// The filter runs on the faulting thread, so this walk passes through the
 	// exception dispatcher into the frames that crashed.
 	void *frames[96];
 	const USHORT count = RtlCaptureStackBackTrace(0, 96, frames, nullptr);
-	std::fprintf(stderr, "*** stack:");
+	fmt::print(stderr, "*** stack:");
 	for (USHORT i = 0; i < count; ++i) {
 		if (const auto at = in_image(frames[i]))
-			std::fprintf(stderr, " 0x%llx", static_cast<unsigned long long>(at));
+			fmt::print(stderr, " 0x{:x}", at);
 	}
-	std::fprintf(stderr, "\n");
+	fmt::print(stderr, "\n");
 	std::fflush(stderr);
 	return EXCEPTION_CONTINUE_SEARCH;
 }

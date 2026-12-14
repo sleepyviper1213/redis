@@ -30,7 +30,7 @@ TC-328 are retired with the simulated clocks (DX-93). TC-332 (DX-93) checks that
 (NFR-006, NFR-010.1).
 
 The differential test sends nothing that depends on time (master test plan §5.2). Scenarios marked Differential can
-join it only in a time-independent form. That is a change to `scripts/diff_test.py`, not part of this feature yet.
+join it only in a time-independent form. That is a change to `scripts/test/diff_test.py`, not part of this feature yet.
 
 ## Non-functional requirements and how each is checked
 

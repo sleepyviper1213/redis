@@ -1254,9 +1254,9 @@ void same_key_race(const Options &opt) {
 	for (const auto &e : errors)
 		if (!e.empty()) throw Failure(e);
 	if (!failure.empty()) throw Failure(failure);
-	std::printf("  %u rounds linearizable (checking took %.1f s)\n",
-				rounds,
-				std::chrono::duration<double>(checking).count());
+	fmt::print("  {} rounds linearizable (checking took {:.1f} s)\n",
+			   rounds,
+			   std::chrono::duration<double>(checking).count());
 }
 
 // --------------------------------------------------------------------------
@@ -1306,17 +1306,13 @@ int main(int argc, char **argv) {
 
 	std::random_device entropy;
 	if (opt.seed == 0) opt.seed = entropy() | 1U;
-	{
-		char id[16];
-		std::snprintf(id, sizeof id, "%08x", entropy());
-		opt.run_id = id;
-	}
+	opt.run_id = fmt::format("{:08x}", entropy());
 	if (opt.pipeline == 0) opt.pipeline = 1;
-	std::printf("stress: %u clients x %u requests, pipeline <= %u, seed %llu\n",
-				opt.clients,
-				opt.ops,
-				opt.pipeline,
-				static_cast<unsigned long long>(opt.seed));
+	fmt::print("stress: {} clients x {} requests, pipeline <= {}, seed {}\n",
+			   opt.clients,
+			   opt.ops,
+			   opt.pipeline,
+			   opt.seed);
 
 	Run run;
 	note_progress();
@@ -1327,13 +1323,13 @@ int main(int argc, char **argv) {
 		for (;;) {
 			std::this_thread::sleep_for(std::chrono::seconds(1));
 			if (now_ms() - g_progress_ms.load() > opt.stall_sec * 1000LL) {
-				std::fprintf(
+				fmt::print(
 					stderr,
-					"\nSTALLED: no verified reply for %u s. The server "
+					"\nSTALLED: no verified reply for {} s. The server "
 					"is hung, or a reply was never sent.\nreplay with "
-					"--seed %llu\n",
+					"--seed {}\n",
 					opt.stall_sec,
-					static_cast<unsigned long long>(opt.seed));
+					opt.seed);
 				std::fflush(stderr);
 				std::_Exit(2);
 			}
@@ -1343,11 +1339,11 @@ int main(int argc, char **argv) {
 	const auto started = Clock::now();
 	std::mt19937_64 rng(opt.seed);
 	try {
-		std::printf("phase 1: protocol (fragmentation, malformed input)\n");
+		fmt::print("phase 1: protocol (fragmentation, malformed input)\n");
 		fragmentation(opt, rng);
 		malformed(opt, rng);
 
-		std::printf("phase 2: load\n");
+		fmt::print("phase 2: load\n");
 		const Shared shared{
 			.counter_key = fmt::format("r{}:shared:counter", opt.run_id),
 			.set_key     = fmt::format("r{}:shared:set", opt.run_id)};
@@ -1368,7 +1364,7 @@ int main(int argc, char **argv) {
 		for (auto &t : threads) t.join();
 
 		if (run.failures.empty()) {
-			std::printf("phase 3: shared state\n");
+			fmt::print("phase 3: shared state\n");
 			long long incrs = 0, adds = 0;
 			for (const auto &w : run.workers) {
 				incrs += w->shared_incrs();
@@ -1395,9 +1391,9 @@ int main(int argc, char **argv) {
 		}
 
 		if (run.failures.empty() && opt.race_rounds > 0) {
-			std::printf("phase 4: same-key race (%u clients, %u rounds)\n",
-						opt.race_clients,
-						opt.race_rounds);
+			fmt::print("phase 4: same-key race ({} clients, {} rounds)\n",
+					   opt.race_clients,
+					   opt.race_rounds);
 			same_key_race(opt);
 		}
 	} catch (const std::exception &e) { run.failures.emplace_back(e.what()); }
@@ -1405,18 +1401,17 @@ int main(int argc, char **argv) {
 	const auto secs =
 		std::chrono::duration<double>(Clock::now() - started).count();
 	if (!run.failures.empty()) {
-		std::fprintf(stderr,
-					 "\nFAILED (%zu failure%s):\n",
-					 run.failures.size(),
-					 run.failures.size() == 1 ? "" : "s");
-		for (const auto &f : run.failures)
-			std::fprintf(stderr, "\n%s\n", f.c_str());
+		fmt::print(stderr,
+				   "\nFAILED ({} failure{}):\n",
+				   run.failures.size(),
+				   run.failures.size() == 1 ? "" : "s");
+		for (const auto &f : run.failures) fmt::print(stderr, "\n{}\n", f);
 		return 1;
 	}
-	std::printf("PASS: %llu replies verified in %.1f s (%.0f/s), seed %llu\n",
-				g_verified.load(),
-				secs,
-				static_cast<double>(g_verified.load()) / secs,
-				static_cast<unsigned long long>(opt.seed));
+	fmt::print("PASS: {} replies verified in {:.1f} s ({:.0f}/s), seed {}\n",
+			   g_verified.load(),
+			   secs,
+			   static_cast<double>(g_verified.load()) / secs,
+			   opt.seed);
 	return 0;
 }

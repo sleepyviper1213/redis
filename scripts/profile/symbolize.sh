@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Turn the frames of a crash report into functions and source lines (DX-98).
 #
-#     scripts/symbolize.sh redis_server.log     # or: ... < report.txt
+#     scripts/profile/symbolize.sh redis_server.log     # or: ... < report.txt
 #
 # The report prints each frame as "#<n> 0x<address> <binary>+0x<offset>",
 # the offset from where the binary was loaded, so the names are found here,

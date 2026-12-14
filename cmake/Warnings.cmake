@@ -10,6 +10,9 @@ include(CheckCXXCompilerFlag)
 set(REDIS_WARNINGS_MSVC
     /W4
     /permissive-
+    # Headers from vcpkg are external (CMake passes imported targets as
+    # /external:I); say nothing about them. GCC and Clang get the same from -isystem.
+    /external:W0
     /utf-8
     /Zc:__cplusplus
     /Zc:preprocessor
@@ -37,19 +40,24 @@ set(REDIS_WARNINGS_MSVC
 set(REDIS_WARNINGS_COMMON
     -Wall
     -Wextra
+    -Wpedantic
+    -Wsign-conversion
+    -Wold-style-cast
+    -Wcast-qual
     -Wundef
     -Wconversion
     -Wshadow
     -Wcast-align
     -Wdouble-promotion
     -Wformat=2
-    -Wformat-security
     -Wimplicit-fallthrough
     -Wnon-virtual-dtor
-    -Wnull-dereference
     -Woverloaded-virtual
     -Wunused)
 
+# -Wnull-dereference is Clang-only here (set in set_warnings). GCC derives it
+# from the optimiser after inlining and reports stdexec's __run_loop.hpp through
+# every test that runs a sender; -isystem does not silence it there.
 set(REDIS_WARNINGS_GNU_EXTRA
     -Wduplicated-branches
     -Wduplicated-cond
@@ -57,6 +65,9 @@ set(REDIS_WARNINGS_GNU_EXTRA
     -Wmisleading-indentation
     -Wsuggest-override
     -Wno-interference-size
+    # GCC inlines stdexec's coroutine-frame operator new/delete into our
+    # coroutines and reports them as mismatched; they pair at runtime.
+    -Wno-mismatched-new-delete
     # Boost.Asio uses atomic_thread_fence, which ThreadSanitizer cannot model.
     -Wno-tsan)
 
@@ -125,7 +136,7 @@ function(set_warnings target)
     endif()
 
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        set(_rd_warnings ${REDIS_WARNINGS_COMMON})
+        set(_rd_warnings ${REDIS_WARNINGS_COMMON} -Wnull-dereference)
 
         _redis_warning_flag_supported(-Wsuggest-override _has_suggest)
         if(_has_suggest)
@@ -172,12 +183,11 @@ function(set_warnings target)
                          ${REDIS_WARNINGS_GNU_EXTRA})
         if(REDIS_WARNINGS_AS_ERRORS)
             list(APPEND _rd_warnings -Werror)
-            # Both are produced by the -O2 optimiser after inlining, so they
-            # carry a header's location rather than a variable's and escape the
-            # -isystem suppression Boost is included with. Reported, never a
-            # gate - same rule as -Wunsafe-buffer-usage above.
-            list(APPEND _rd_warnings -Wno-error=null-dereference
-                                     -Wno-error=maybe-uninitialized)
+            # Produced by the -O2 optimiser after inlining, so it carries a
+            # header's location rather than a variable's and escapes the
+            # -isystem suppression Boost and stdexec are included with. Reported,
+            # never a gate - same rule as -Wunsafe-buffer-usage above.
+            list(APPEND _rd_warnings -Wno-error=maybe-uninitialized)
         endif()
         _redis_add_cxx_options(${target} PRIVATE ${_rd_warnings})
         return()

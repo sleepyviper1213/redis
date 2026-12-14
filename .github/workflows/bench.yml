@@ -1,6 +1,6 @@
 name: Benchmark
 
-# Runs scripts/bench_server.sh on Linux against Debian's redis-server, on
+# Runs scripts/bench/bench_server.sh on Linux against Debian's redis-server, on
 # demand, once per compiler. Each compiler has its own image, so neither
 # installs the other's toolchain. The runners are shared VMs, so only the gap
 # between the two servers in one job means anything, not the absolute numbers.
@@ -83,7 +83,7 @@ jobs:
         # checkout is at $GITHUB_WORKSPACE.
         run: echo "VCPKG_ROOT=$GITHUB_WORKSPACE/vcpkg" >> "$GITHUB_ENV"
       - name: Bootstrap vcpkg
-        run: scripts/bootstrap_vcpkg.sh
+        run: scripts/ci/bootstrap_vcpkg.sh
       - name: Restore the built dependencies
         # Named like ci.yml's cache (the configure preset), so what CI saved on
         # main is found here: a branch can read only its own caches and the
@@ -154,9 +154,9 @@ jobs:
           mkdir -p bench
           report="bench/${{ matrix.compiler }}.txt"
           echo "${{ matrix.compiler }}, runner: $(nproc) CPUs" | tee "$report"
-          bash scripts/bench_server.sh ${{ matrix.preset }}-release | tee -a "$report"
+          bash scripts/bench/bench_server.sh ${{ matrix.preset }}-release | tee -a "$report"
           echo | tee -a "$report"
-          bash scripts/bench_memory.sh ${{ matrix.preset }}-release | tee -a "$report"
+          bash scripts/bench/bench_memory.sh ${{ matrix.preset }}-release | tee -a "$report"
           { echo '```'; cat "$report"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the results
         # Even when a later step fails. One artifact per job here (jobs cannot

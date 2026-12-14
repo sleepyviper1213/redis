@@ -116,12 +116,12 @@ Each feature is identified by its requirement in the SRS and its use case [5]. S
 | Level           | Location                  | Runs against                  | Command                                      |
 |-----------------|---------------------------|-------------------------------|----------------------------------------------|
 | Unit            | `test/unit/`              | The code in-process           | `ctest --preset <preset>`                    |
-| Integration     | `test/integration/`       | A running server, via hiredis | `scripts/test_server.sh <workflow-preset>`   |
-| Stress          | `test/stress/`            | A running server              | `scripts/stress_server.sh <workflow-preset>` |
-| Differential    | `scripts/diff_test.py`    | This server and real Redis    | `scripts/diff_server.sh <workflow-preset>`   |
+| Integration     | `test/integration/`       | A running server, via hiredis | `scripts/test/test_server.sh <workflow-preset>`   |
+| Stress          | `test/stress/`            | A running server              | `scripts/test/stress_server.sh <workflow-preset>` |
+| Differential    | `scripts/test/diff_test.py`    | This server and real Redis    | `scripts/test/diff_server.sh <workflow-preset>`   |
 | Fuzz            | `test/fuzz/`              | Parsers and log replay in-process | `cmake --workflow --preset x86_64-linux-gnu-clang-fuzz`; CI job `fuzz` |
 | Static analysis | clang-tidy, cppcheck      | The source                    | CI job `x86_64-linux-gnu-clang-analysis`                |
-| Performance     | `scripts/bench_server.sh` | This server and real Redis    | See [4]                                      |
+| Performance     | `scripts/bench/bench_server.sh` | This server and real Redis    | See [4]                                      |
 
 **Unit tests** (`redis_unit_test`, 166 test cases) mirror `src/`: protocol (`common/resp`), keyspace
 (`common/store`), commands, network, persistence, diagnostics and the foundation library (`core`).
@@ -310,7 +310,7 @@ other levels run in CI and were not run for this report.
 | Level                     | Status in this report                                                                   |
 |---------------------------|-----------------------------------------------------------------------------------------|
 | Integration               | Not run. Runs on Linux and macOS in CI                                                  |
-| Stress, differential      | Not run. Run on Linux with `scripts/stress_server.sh` and `scripts/diff_server.sh`      |
+| Stress, differential      | Not run. Run on Linux with `scripts/test/stress_server.sh` and `scripts/test/diff_server.sh`      |
 | Static analysis           | Not run. CI job `x86_64-linux-gnu-clang-analysis`                                                  |
 | Performance               | See [4]                                                                                 |
 
@@ -322,7 +322,7 @@ other levels run in CI and were not run for this report.
 | A-2 | No automated test of option parsing and of precedence among command line, config file and environment (FR-013) | Medium  | Add tests that run the app with each source                  |
 | A-3 | The POSIX crash report is not tested (FR-016)                                                                | Low      | Crash a child on purpose and check the log                   |
 | A-4 | `x86_64-linux-gnu-gcc-asan` is off in CI                                                                                | Medium   | Re-enable when the GCC and stdexec problem is fixed          |
-| A-5 | Integration `save` tests TC-001 to TC-006 carry the hidden tag `[.]`, and `scripts/test_server.sh` runs the binary with no tag, so they never run by default | Medium | Run them explicitly (`"[save]"`), or fix them and remove the tag |
+| A-5 | Integration `save` tests TC-001 to TC-006 carry the hidden tag `[.]`, and `scripts/test/test_server.sh` runs the binary with no tag, so they never run by default | Medium | Run them explicitly (`"[save]"`), or fix them and remove the tag |
 | A-6 | No end-to-end test of the final save on `SIGTERM`, or of a non-zero exit when it fails (FR-017); `scripts/common.sh` `stop_server` does send `SIGTERM` and check exit status 0 after each run | Medium   | Script a test that starts, writes, signals and inspects the snapshot |
 | A-7 | Append-only file and client limits are tested in-process only                                                | Low      | Add integration tests for an `--appendonly` restart and `--maxclients` |
 | A-8 | Expiry (FR-006) has no live-server test; the differential test avoids time                                   | Low      | Add integration tests with short `PX` expiries               |

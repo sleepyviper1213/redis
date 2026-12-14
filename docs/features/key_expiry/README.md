@@ -5,7 +5,7 @@
 | Feature ID   | FEAT-EXP |
 | Status       | Implemented; documented retroactively (17 Nov 2026) |
 | Requirements | FR-006.1 to FR-006.12, NFR-010 (defined in the [SRS](../../analysis/software_requirement_specification.md#33-functional-requirements); not repeated here) |
-| Issue / epic | [#30](https://github.com/sleepyviper1213/redis/issues/30); all issues: [issues.md](issues.md) |
+| Issue / epic | [#30](https://github.com/sleepyviper1213/redis/issues/30); all issues: label `feat:key_expiry` |
 
 A key can be given a lifetime. Once its deadline passes it is gone for every command, and a periodic sweep removes
 it from memory. Deadlines survive a restart.
@@ -21,7 +21,6 @@ cases) are only referenced.
 | [design.md](design.md) | Design choices for this feature, with links to the ADRs and SDD sections |
 | [adr/](adr/) | Decisions: ADR-0005 |
 | [test_plan.md](test_plan.md) | Test scenarios TC-nn, levels, timing rules |
-| [issues.md](issues.md) | Generated list of the GitHub issues labelled `feat:key_expiry` (not edited by hand) |
 | [finding_45_set_past_deadline.md](finding_45_set_past_deadline.md) | Spike #45: `SET` with a past `EXAT`/`PXAT` in Redis 8.0.2; decision: follow Redis (#48) |
 | [traceability.md](traceability.md) | Acceptance criteria ↔ use case ↔ requirement ↔ test, and how each NFR is verified |
 | [diagrams/](diagrams/) | State, sequence and activity diagrams |

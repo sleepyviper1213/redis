@@ -32,7 +32,7 @@ SCENARIO("SET applies each expiration option",
 		WHEN("TC-093: a key is set with EX") {
 			REQUIRE(server.run({"SET", "k", "v", "EX", "100"}) == "+OK\r\n");
 			THEN("TC-104: its TTL is in seconds") {
-				CHECK(server.run({"TTL", "k"}) == ":100\r\n");
+				CHECK_THAT(server.run({"TTL", "k"}), test::WithinTtl(100s));
 			}
 		}
 
@@ -40,7 +40,7 @@ SCENARIO("SET applies each expiration option",
 			// Long enough not to pass during the test, even under a sanitizer.
 			REQUIRE(server.run({"SET", "k", "v", "PX", "100000"}) == "+OK\r\n");
 			THEN("its TTL is in milliseconds") {
-				CHECK(server.run({"TTL", "k"}) == ":100\r\n");
+				CHECK_THAT(server.run({"TTL", "k"}), test::WithinTtl(100s));
 				CHECK(pttl(server, "k") > 99'000);
 				CHECK(pttl(server, "k") <= 100'000);
 			}
@@ -99,7 +99,7 @@ SCENARIO("SET handles an existing TTL like Redis",
 			REQUIRE(server.run({"SET", "k", "v2", "KEEPTTL"}) == "+OK\r\n");
 			THEN("the TTL is kept and the key stays readable") {
 				CHECK(server.run({"GET", "k"}) == "$2\r\nv2\r\n");
-				CHECK(server.run({"TTL", "k"}) == ":100\r\n");
+				CHECK_THAT(server.run({"TTL", "k"}), test::WithinTtl(100s));
 			}
 		}
 	}
@@ -136,10 +136,10 @@ SCENARIO("SET option validation",
 					  "-ERR invalid expire time in 'set' command\r\n");
 				CHECK(server.run({"SET", "k", "v", "EX", "0", "EX", "100"}) ==
 					  "+OK\r\n");
-				CHECK(server.run({"TTL", "k"}) == ":100\r\n");
+				CHECK_THAT(server.run({"TTL", "k"}), test::WithinTtl(100s));
 				CHECK(server.run({"SET", "k", "w", "KEEPTTL", "KEEPTTL"}) ==
 					  "+OK\r\n");
-				CHECK(server.run({"TTL", "k"}) == ":100\r\n");
+				CHECK_THAT(server.run({"TTL", "k"}), test::WithinTtl(100s));
 			}
 		}
 
@@ -335,7 +335,7 @@ SCENARIO("A plain SET overwrites without looking at the old value",
 			REQUIRE(server.run({"SET", "k", "w", "KEEPTTL"}) == "+OK\r\n");
 
 			THEN("the TTL is kept") {
-				CHECK(server.run({"TTL", "k"}) == ":100\r\n");
+				CHECK_THAT(server.run({"TTL", "k"}), test::WithinTtl(100s));
 			}
 		}
 	}

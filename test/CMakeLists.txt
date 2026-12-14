@@ -74,7 +74,7 @@ if(REDIS_USE_JEMALLOC)
     target_sources(redis_unit_test PRIVATE unit/core/jemalloc_allocator.test.cpp)
 endif()
 target_link_libraries(redis_unit_test PRIVATE Catch2::Catch2WithMain
-                                              redis::server_lib)
+    redis::server_lib)
 target_include_directories(redis_unit_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 set_warnings(redis_unit_test)
 enable_coverage(redis_unit_test)
@@ -93,7 +93,7 @@ endif()
 add_subdirectory(fuzz)
 
 # Integration tests: drive a running redis_server through hiredis, the C client
-# real applications use. Run via scripts/test_server.sh, which starts the server.
+# real applications use. Run via scripts/test/test_server.sh, which starts the server.
 add_executable(redis_integration_test
     integration/appendfsync_bound.test.cpp
     integration/crash_report.test.cpp
@@ -106,9 +106,12 @@ add_executable(redis_integration_test
     integration/save.test.cpp
     integration/set.test.cpp
 )
-target_link_libraries(redis_integration_test PRIVATE Catch2::Catch2WithMain
-                                                     Hiredis::Hiredis fmt::fmt
-                                                     redis::server_lib)
+target_link_libraries(redis_integration_test
+    PRIVATE
+    Catch2::Catch2WithMain
+    hiredis::hiredis
+    fmt::fmt
+    redis::server_lib)
 if(WIN32)
     # A static hiredis does not carry its Windows sockets dependency.
     target_link_libraries(redis_integration_test PRIVATE ws2_32)
@@ -116,12 +119,16 @@ endif()
 copy_sanitizer_runtime(redis_integration_test)
 
 # Stress test: many clients checking every reply against a model, plus
-# fragmented and malformed input. Run via scripts/stress_server.sh, or directly
+# fragmented and malformed input. Run via scripts/test/stress_server.sh, or directly
 # against a running server. Unlike redis-benchmark it verifies the replies, and
 # on a failure names the client, the request and the first wrong byte.
 add_executable(redis_stress_test stress/stress.cpp)
-target_link_libraries(redis_stress_test PRIVATE Hiredis::Hiredis CLI11::CLI11
-                                               Threads::Threads fmt::fmt)
+target_link_libraries(redis_stress_test
+    PRIVATE
+    hiredis::hiredis
+    CLI11::CLI11
+    Threads::Threads
+    fmt::fmt)
 if(WIN32)
     target_link_libraries(redis_stress_test PRIVATE ws2_32)
 endif()

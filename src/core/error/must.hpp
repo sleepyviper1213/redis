@@ -44,7 +44,7 @@ template <typename E>
 
 #ifndef REDIS_EXPECT
 #define REDIS_EXPECT(expression, message)                                      \
-	({                                                                         \
+	__extension__({                                                            \
 		auto &&redis_must_result_ = (expression);                              \
 		if (!redis_must_result_.has_value()) [[unlikely]]                      \
 			::redis::detail::must_failed(redis_must_result_.error(), (message),\

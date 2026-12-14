@@ -13,6 +13,9 @@ include(CheckPIESupported)
 #   -O2 / -g / -pipe        — CMAKE_BUILD_TYPE owns these
 #   -Wl,-z,nodlopen         — would break dlopen()ed plugins, should there be any
 #   -fstrict-flex-arrays=3  — breaks C flexible-array idioms
+#   -Werror=format-security — the code formats with {fmt}, which checks its
+#                             format strings itself; only two test files still
+#                             call printf, with literal formats
 #   -mcet                   — obsolete; -fcf-protection supersedes it
 #
 # Stdlib hardening macros and _FORTIFY_SOURCE change inline functions in
@@ -182,9 +185,6 @@ if(_enable_hardening)
 
         # Fedora packaging metadata; skipped everywhere the plugin is absent.
         _redis_harden_cflag(-fplugin=annobin)
-
-        # RH: -Werror=format-security is a security flag, not a style warning.
-        _redis_harden_cflag(-Werror=format-security)
 
         # C only (RH CFLAGS). Harmless no-op on C++ TUs via COMPILE_LANGUAGE.
         _redis_cxx_flag_supported(-Werror=implicit-function-declaration _has_ifd)

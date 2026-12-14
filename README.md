@@ -7,11 +7,14 @@
 A Redis-compatible in-memory key-value server written from scratch in C++23.  
 Point `redis-cli`, `redis-benchmark`, or any Redis client library at it — no client changes required.
 
-On an Apple M1 MacBook Air it is 5–7 % behind real Redis on single-key writes, **11–27 % faster** on pipelined and random-key work, and 2–5× faster on `MGET` and `MSET`. Numbers and method are under [Performance](#performance).
+**Not implemented:** sorted sets, streams, pub/sub, transactions, replication, and multiple databases.  
+Snapshots use this project’s own format (not Redis RDB).
 
-![Throughput relative to Redis 7.2.8](docs/images/perf_vs_redis.svg)
-
-*Requests per second on a MacBook Air M1, Release build, Redis 7.2.8 on the same machine. One run of two rounds, so treat small gaps as ties. Full method and caveats are in the [Benchmark report](docs/evaluation/benchmark_report.md).*
+```sh
+git clone https://github.com/sleepyviper1213/redis.git && cd redis
+cmake --workflow --preset x86_64-linux-gnu-gcc-relwithdebinfo      # build + unit tests (needs vcpkg, see Build and run)
+scripts/dev/run.sh x86_64-linux-gnu-gcc-release -- --port 6379
+```
 
 ```console
 $ redis-cli -p 6379 SET greeting hello EX 60
@@ -19,6 +22,12 @@ OK
 $ redis-cli -p 6379 TTL greeting
 (integer) 60
 ```
+
+In one short run on an Apple M1 MacBook Air it is 5–7 % behind real Redis on single-key writes, **11–27 % faster** on pipelined and random-key work, and 2–5× faster on `MGET` and `MSET`. Numbers and method are under [Performance](#performance).
+
+![Throughput relative to Redis 7.2.8](docs/images/perf_vs_redis.svg)
+
+*Requests per second on a MacBook Air M1, Release build, Redis 7.2.8 on the same machine. One run of two rounds, so treat small gaps as ties. Full method and caveats are in the [Benchmark report](docs/evaluation/benchmark_report.md).*
 
 ## What it does
 
@@ -28,8 +37,7 @@ $ redis-cli -p 6379 TTL greeting
 - **Stays predictable** — One thread executes commands (like Redis), so there are no locks and every command is short and bounded
 - **Is built defensively** — Bounded input, crash reporter, hardened builds, and a self-imposed sandbox on Linux
 
-**Not implemented:** sorted sets, streams, pub/sub, transactions, replication, and multiple databases.  
-Snapshots use this project’s own format (not Redis RDB).
+See [Build and run](#build-and-run) for requirements and other platforms.
 
 ## Build and run
 
@@ -38,7 +46,7 @@ Snapshots use this project’s own format (not Redis RDB).
 ```sh
 git clone https://github.com/sleepyviper1213/redis.git && cd redis
 cmake --workflow --preset x86_64-linux-gnu-gcc-relwithdebinfo      # build + unit tests
-scripts/run.sh x86_64-linux-gnu-gcc-release -- --port 6379
+scripts/dev/run.sh x86_64-linux-gnu-gcc-release -- --port 6379
 ```
 
 On macOS use the `aarch64-apple-darwin-llvm` preset (requires Homebrew LLVM).  
@@ -76,7 +84,7 @@ All options can also be set via the corresponding environment variables.
 
 ## Performance
 
-Best of 2 rounds from `scripts/bench_server.sh` on a MacBook Air (Apple M1), macOS 14.2, LLVM 21, Release build with LTO, server code as in `main` at `8f5900d`. The server and `redis-benchmark` share the machine's cores, with 1 client thread; Redis 7.2.8 (Homebrew) runs alongside as the reference and the two servers take turns in each round. This is one short run (`RUNS=2`, not the 7 rounds the [protocol](docs/evaluation/benchmark_report.md) asks for), so read gaps under about 5 % as ties.
+Best of 2 rounds from `scripts/bench/bench_server.sh` on a MacBook Air (Apple M1), macOS 14.2, LLVM 21, Release build with LTO, server code as in `main` at `8f5900d`. The server and `redis-benchmark` share the machine's cores, with 1 client thread; Redis 7.2.8 (Homebrew) runs alongside as the reference and the two servers take turns in each round. This is one short run (`RUNS=2`, not the 7 rounds the [protocol](docs/evaluation/benchmark_report.md) asks for), so read gaps under about 5 % as ties.
 
 | Scenario | This server | Redis 7.2.8 | |
 |----------|------------:|------------:|--:|

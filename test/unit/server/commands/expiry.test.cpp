@@ -7,12 +7,14 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <fmt/format.h>
 
+#include <chrono>
 #include <string>
 
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::StartsWith;
 
 using namespace redis;
+using namespace std::chrono_literals;
 
 namespace {
 /// Give \p key a deadline already past, without waiting (DX-93): with expiry
@@ -23,12 +25,12 @@ void make_due(test::Server &server, const std::string &key) {
 	server.db.set_expiry_enabled(true);
 }
 
-/// \p key has \p seconds left. TTL rounds to the nearest second, so the
-/// reading is exact unless half a second passed since the deadline was set.
+/// \p key has \p seconds left, less the time that passed since its deadline
+/// was set (see test::WithinTtl).
 void expect_ttl(test::Server &server, const std::string &key,
-				long long seconds) {
+				std::chrono::seconds seconds) {
 	CAPTURE(key, seconds);
-	CHECK(server.run({"TTL", key}) == fmt::format(":{}\r\n", seconds));
+	CHECK_THAT(server.run({"TTL", key}), test::WithinTtl(seconds));
 }
 
 /// PTTL of \p key as a number, for checks that allow for time passing.
@@ -55,7 +57,7 @@ SCENARIO("Every value type takes a deadline", "[commands][expiry]") {
 				CHECK(server.run({"TYPE", "list"}) == "+list\r\n");
 				CHECK(server.run({"TYPE", "hash"}) == "+hash\r\n");
 				CHECK(server.run({"TYPE", "set"}) == "+set\r\n");
-				expect_ttl(server, "list", 100);
+				expect_ttl(server, "list", 100s);
 			}
 		}
 
@@ -64,7 +66,7 @@ SCENARIO("Every value type takes a deadline", "[commands][expiry]") {
 			server.run({"EXPIRE", "str", "500"});
 
 			THEN("the new one replaces the old") {
-				expect_ttl(server, "str", 500);
+				expect_ttl(server, "str", 500s);
 			}
 		}
 	}
@@ -129,14 +131,14 @@ SCENARIO("Options decide whether EXPIRE sets a deadline",
 		WHEN("TC-266: GT, NX, XX and LT are tried in turn (#41)") {
 			THEN("only the deadline that passes its option is set") {
 				CHECK(server.run({"EXPIRE", "k", "50", "GT"}) == ":0\r\n");
-				expect_ttl(server, "k", 100);
+				expect_ttl(server, "k", 100s);
 				CHECK(server.run({"EXPIRE", "k", "200", "GT"}) == ":1\r\n");
-				expect_ttl(server, "k", 200);
+				expect_ttl(server, "k", 200s);
 				CHECK(server.run({"EXPIRE", "k", "10", "NX"}) == ":0\r\n");
 				CHECK(server.run({"EXPIRE", "k", "10", "XX"}) == ":1\r\n");
 				CHECK(server.run({"EXPIRE", "k", "5", "LT"}) == ":1\r\n");
 				CHECK(server.run({"EXPIRE", "k", "9999", "LT"}) == ":0\r\n");
-				expect_ttl(server, "k", 5);
+				expect_ttl(server, "k", 5s);
 			}
 		}
 	}
@@ -154,8 +156,8 @@ SCENARIO("Options decide whether EXPIRE sets a deadline",
 				CHECK(server.run({"TTL", "b"}) == ":-1\r\n");
 				CHECK(server.run({"EXPIRE", "c", "10", "LT"}) == ":1\r\n");
 				CHECK(server.run({"EXPIRE", "d", "10", "NX"}) == ":1\r\n");
-				expect_ttl(server, "c", 10);
-				expect_ttl(server, "d", 10);
+				expect_ttl(server, "c", 10s);
+				expect_ttl(server, "d", 10s);
 			}
 		}
 	}
@@ -353,7 +355,7 @@ SCENARIO("Writes keep or drop a deadline", "[commands][expiry]") {
 
 			THEN("each keeps its deadline") {
 				for (const char *key : {"n", "list", "hash", "set"})
-					expect_ttl(server, key, 100);
+					expect_ttl(server, key, 100s);
 			}
 		}
 
@@ -561,8 +563,7 @@ SCENARIO("Deadlines in the future are read back in their unit",
 
 		THEN("TC-088: TTL is in seconds") {
 			// now was rounded down, so up to a second less than 100 s.
-			const auto ttl = server.run({"TTL", "k"});
-			CHECK((ttl == ":100\r\n" || ttl == ":99\r\n"));
+			CHECK_THAT(server.run({"TTL", "k"}), test::WithinTtl(100s));
 		}
 	}
 

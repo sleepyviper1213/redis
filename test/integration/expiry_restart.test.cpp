@@ -1,5 +1,5 @@
 // Key expiry across a restart. These are two phases of one scenario, run by
-// scripts/test_expiry_server.sh with a server restart between them, so both are
+// scripts/test/test_expiry_server.sh with a server restart between them, so both are
 // hidden from the normal run ([.]). Scenario IDs are those of
 // docs/features/key_expiry/test_plan.md; issue #43.
 //

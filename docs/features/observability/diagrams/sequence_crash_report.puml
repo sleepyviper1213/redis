@@ -1,7 +1,7 @@
 @startuml
 title Crash Report - Redis-like Server
 
-' Crash report (SDD 10.2, DX-55, DX-81, DX-96, DX-97). Shows install_crash_handler
+' Crash report (SDD 10.2, DX-55, DX-100, DX-96, DX-97). Shows install_crash_handler
 ' at startup, then a fatal signal, with a failed REDIS_VERIFY as one way to
 ' reach SIGABRT. POSIX only; Windows builds have no handler. The handler
 ' writes with write(2) only, not through the logger.

@@ -70,7 +70,7 @@
         },
         {
             "name": "aarch64-apple-darwin-llvm-profile",
-            "description": "RelWithDebInfo in the plain tree: uninstrumented, with symbols, for scripts/profile_server.sh",
+            "description": "RelWithDebInfo in the plain tree: uninstrumented, with symbols, for scripts/profile/profile_server.sh",
             "configurePreset": "aarch64-apple-darwin-llvm",
             "configuration": "RelWithDebInfo",
             "targets": ["redis_server"]

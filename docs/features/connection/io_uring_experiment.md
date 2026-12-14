@@ -15,7 +15,7 @@ sends files, while replies come from memory.
 
 ## Stage 1: profile the non-pipelined case
 
-**Method.** The Profile workflow (`.github/workflows/profile.yml`) runs `scripts/profile_server_linux.sh` with the
+**Method.** The Profile workflow (`.github/workflows/profile.yml`) runs `scripts/profile/profile_server_linux.sh` with the
 `clients` scenario: 50 clients, no pipelining, `SET`. RelWithDebInfo with frame pointers, `perf record` with call
 graphs, and `perf stat` counters over the same window, once per compiler.
 

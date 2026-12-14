@@ -1,0 +1,4 @@
+# Problems found when scripts/ci/check_docs.py was added. Each needs a decision
+# from the doc's owner, so none is fixed by the check. Delete a line when its
+# problem is fixed; a line that matches nothing fails the check.
+
