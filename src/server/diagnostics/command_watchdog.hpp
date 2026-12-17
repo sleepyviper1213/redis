@@ -70,7 +70,8 @@ public:
 	~CommandWatchdog()                                  = default;
 
 	/// Whether run() watches anything: a threshold is set.
-	[[nodiscard]] bool is_enabled() const noexcept;
+	[[nodiscard("ignoring whether a threshold is set wastes the call")]]
+	bool is_enabled() const noexcept;
 
 	/**
 	 * \brief Look every period until stopped. Without a threshold, it
@@ -82,7 +83,8 @@ public:
 	 *         stopped, and on the watchdog's own thread (see monitor()), so
 	 *         whoever must carry on elsewhere hops back with continues_on().
 	 */
-	[[nodiscard]] stdexec::sender auto run() REDIS_LIFETIMEBOUND {
+	[[nodiscard("the watchdog does not run until the sender is started")]]
+	stdexec::sender auto run() REDIS_LIFETIMEBOUND {
 		// Named once, so the type below and the sender returned agree: every
 		// lambda expression is a type of its own.
 		const auto report = [this](const Stall &stall) noexcept {

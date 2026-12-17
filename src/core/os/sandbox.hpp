@@ -24,7 +24,8 @@ enum class SandboxKind : std::uint8_t {
 using SandboxError = Failure<SandboxKind>;
 
 /// "sandbox: cannot open <path>: <reason>", "sandbox: Landlock failed: ...".
-[[nodiscard]] std::string display(const SandboxError &error);
+[[nodiscard("dropping the sandbox error text wastes the call")]]
+std::string display(const SandboxError &error);
 
 /// Whether a restriction is now in force.
 enum class Confinement : std::uint8_t {
@@ -32,7 +33,8 @@ enum class Confinement : std::uint8_t {
 	NotSupported, ///< this platform, kernel or (sanitizer) build has none
 };
 
-[[nodiscard]] std::string_view format_as(Confinement confinement) noexcept;
+[[nodiscard("dropping the confinement name wastes the call")]]
+std::string_view format_as(Confinement confinement) noexcept;
 
 /// The paths the process keeps, and how.
 struct SandboxPaths {
@@ -50,7 +52,8 @@ struct SandboxPaths {
  * any. A path that does not exist is skipped. A kernel without Landlock gives
  * NotSupported, not an error: the seccomp filter still applies.
  */
-[[nodiscard]] std::expected<Confinement, SandboxError>
+[[nodiscard("ignoring it hides whether the paths were confined")]]
+std::expected<Confinement, SandboxError>
 confine_paths(const SandboxPaths &paths);
 
 /**
@@ -62,10 +65,12 @@ confine_paths(const SandboxPaths &paths);
  * Call it once everything is set up: the data loaded, the port bound. Sockets
  * cannot be created, nor programs started, after it.
  */
-[[nodiscard]] std::expected<Confinement, SandboxError> confine_syscalls();
+[[nodiscard("ignoring it hides whether the system calls were confined")]]
+std::expected<Confinement, SandboxError> confine_syscalls();
 
 /// The name of system call \p number on this platform, or "" if it has none
 /// here. Async-signal-safe: the crash handler names a refused call with it.
-[[nodiscard]] std::string_view syscall_name(long number) noexcept;
+[[nodiscard("dropping the system call name wastes the call")]]
+std::string_view syscall_name(long number) noexcept;
 
 } // namespace redis::os

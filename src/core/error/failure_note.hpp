@@ -25,7 +25,8 @@ inline constexpr std::size_t FAILURE_NOTE_SIZE = 512;
  * its size (": <message>" left out when the message is empty).
  * \return The number of characters written. Allocates nothing.
  */
-[[nodiscard]] inline std::size_t
+[[nodiscard("the count is the only sign of how much of the note was written")]]
+inline std::size_t
 format_failure_note(std::span<char> out, std::string_view condition,
 					std::string_view message, std::string_view file,
 					std::uint_least32_t line) noexcept {
@@ -80,7 +81,8 @@ inline void record_failure(std::string_view condition, std::string_view message,
 
 /// The recorded failure, or empty if there is none (or it is still being
 /// written). Async-signal-safe.
-[[nodiscard]] inline std::string_view failure_note() noexcept {
+[[nodiscard("dropping the recorded failure note wastes the call")]]
+inline std::string_view failure_note() noexcept {
 	namespace note = failure_note_detail;
 	if (note::state.load(std::memory_order_acquire) != 2) return {};
 	return {note::text.data(), note::size};

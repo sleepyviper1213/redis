@@ -35,12 +35,14 @@ inline constexpr std::array ALL_CHANNELS{
 
 /// The name each channel prints under, in enumerator order. Put these in
 /// settings::channels before init().
-[[nodiscard]] inline std::vector<std::string> channel_names() {
+[[nodiscard("dropping the channel names wastes the call")]]
+inline std::vector<std::string> channel_names() {
 	return {"server", "net", "commands", "persistence"};
 }
 
 /// The logger for \p which. Cheap; do not keep the reference across init().
-[[nodiscard]] inline spdlog::logger &logger_for(channel which) noexcept {
+[[nodiscard("dropping the logger wastes the call")]]
+inline spdlog::logger &logger_for(channel which) noexcept {
 	return logger_at(static_cast<std::size_t>(which));
 }
 

@@ -49,7 +49,8 @@ public:
 	 */
 	void stop();
 
-	[[nodiscard]] bool is_threaded() const noexcept {
+	[[nodiscard("ignoring whether there is a thread pool wastes the call")]]
+	bool is_threaded() const noexcept {
 		return pool_.has_value();
 	}
 

@@ -184,9 +184,8 @@ constexpr auto DRAIN_LIMIT = 10s;
 /// work that finished on the keyspace thread are queued on it. False if it did
 /// not within DRAIN_LIMIT.
 template <class Guard>
-[[nodiscard]] bool drain(net::io_context &io, Guard &guard,
-						 detail::AsioContext &back,
-						 stdexec::simple_counting_scope &scope) {
+bool drain(net::io_context &io, Guard &guard, detail::AsioContext &back,
+		   stdexec::simple_counting_scope &scope) {
 	exec::start_detached(
 		stdexec::starts_on(back.get_scheduler(), scope.join()) |
 		stdexec::then([&guard] { guard.reset(); }));

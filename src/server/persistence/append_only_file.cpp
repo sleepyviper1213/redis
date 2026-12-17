@@ -578,11 +578,11 @@ void AppendOnlyFile::cancel_rewrite() {
 			   ignored);
 }
 
-[[nodiscard]] bool AppendOnlyFile::is_rewrite_in_progress() const noexcept {
+bool AppendOnlyFile::is_rewrite_in_progress() const noexcept {
 	return child_.has_value();
 }
 
-[[nodiscard]] FsyncPolicy AppendOnlyFile::fsync_policy() const noexcept {
+FsyncPolicy AppendOnlyFile::fsync_policy() const noexcept {
 	return config_.fsync;
 }
 

@@ -106,7 +106,7 @@ with_memory_setting(MemoryLimitSettings settings, std::string_view name,
 	return settings;
 }
 
-[[nodiscard]] bool is_memory_setting(std::string_view name) {
+bool is_memory_setting(std::string_view name) {
 	return iequals(name, "maxmemory") || iequals(name, "maxmemory-policy") ||
 		   iequals(name, "maxmemory-samples");
 }

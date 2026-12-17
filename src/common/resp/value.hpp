@@ -16,7 +16,7 @@ namespace redis::resp {
 /**
  * \brief Internal low-level redis value enum.
  */
-class [[nodiscard]] Value {
+class [[nodiscard("a dropped Value loses the reply or request")]] Value {
 public:
 	using Array = std::vector<Value>;
 
@@ -28,7 +28,8 @@ public:
 	 * Array, Null
 	 * - RESP3 extends with typed Null, Boolean, Double, BulkError, etc.
 	 */
-	enum class [[nodiscard]] Type : uint8_t {
+	enum class [[nodiscard(
+		"dropping the kind wastes the call")]] Type : uint8_t {
 		// RESP2
 		/** Simple string reply, e.g. +OK\r\n */
 		SimpleString,
@@ -99,22 +100,26 @@ public:
 	 * \return The integer payload.
 	 * \note is_integer().
 	 */
-	[[nodiscard]] int64_t as_integer() const;
+	[[nodiscard("dropping the integer payload wastes the call")]]
+	int64_t as_integer() const;
 
 	/** \return The array payload.
 	 * \note is_array(). */
-	[[nodiscard]] const Array &as_array() const;
+	[[nodiscard("dropping the array payload wastes the call")]]
+	const Array &as_array() const;
 
 	/** \return The string payload (simple, error, or bulk).
 	 * \note
 	 * is_simple_string(), is_bulk_string(), or is_error().
 	 */
-	[[nodiscard]] const std::string &as_string() const;
+	[[nodiscard("dropping the string payload wastes the call")]]
+	const std::string &as_string() const;
 
 	/** \return The double payload.
 	 * \note is_double().
 	 */
-	[[nodiscard]] double as_double() const;
+	[[nodiscard("dropping the double payload wastes the call")]]
+	double as_double() const;
 	/** @} */
 
 	/** \return The current value type tag. */
@@ -126,36 +131,45 @@ public:
 	 * @{
 	 */
 	/** \brief Returns true if the value is Null or NullArray; false otherwise. */
-	[[nodiscard]] bool is_null() const;
+	[[nodiscard("ignoring whether the value is null wastes the call")]]
+	bool is_null() const;
 
 	/** \brief Returns true if the value is a simple or bulk error; false
 	 * otherwise. */
-	[[nodiscard]] bool is_error() const;
+	[[nodiscard("ignoring whether the value is an error wastes the call")]]
+	bool is_error() const;
 
 	/** \brief Returns true if the value is an array; false otherwise. */
-	[[nodiscard]] bool is_array() const;
+	[[nodiscard("ignoring whether the value is an array wastes the call")]]
+	bool is_array() const;
 
 	/** \brief Returns true if the value is a string; false otherwise. */
-	[[nodiscard]] bool is_string() const;
+	[[nodiscard("ignoring whether the value is a string wastes the call")]]
+	bool is_string() const;
 
 	/** \brief Returns true if the value is a bulk string; false otherwise. */
-	[[nodiscard]] bool is_bulk_string() const;
+	[[nodiscard("ignoring whether the value is a bulk string wastes the call")]]
+	bool is_bulk_string() const;
 
 	/** \brief Returns true if the value is a simple string; false otherwise. */
-	[[nodiscard]] bool is_simple_string() const;
+	[[nodiscard("ignoring whether it is a simple string wastes the call")]]
+	bool is_simple_string() const;
 
 	/** \brief Returns true if the value is an integer; false otherwise. */
-	[[nodiscard]] bool is_integer() const;
+	[[nodiscard("ignoring whether the value is an integer wastes the call")]]
+	bool is_integer() const;
 
 	/** \brief Returns true if the value is a double; false otherwise. */
-	[[nodiscard]] bool is_double() const;
+	[[nodiscard("ignoring whether the value is a double wastes the call")]]
+	bool is_double() const;
 	/** @} */
 
 	/**
 	 * \return The integer payload.
 	 * \note is_integer().
 	 */
-	[[nodiscard]] std::expected<int64_t, std::errc> try_as_integer() const;
+	[[nodiscard("the error is the only sign the value is not an integer")]]
+	std::expected<int64_t, std::errc> try_as_integer() const;
 
 protected:
 	/** \brief Construct an empty value with explicit type; for internal use. */

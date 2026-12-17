@@ -99,7 +99,7 @@ struct level_choice {
  * silencing the log - one wrong character in REDIS_LOGLEVEL and the server
  * runs with logging disabled and says nothing about it.
  */
-[[nodiscard]] level_choice read_level(const std::string &name) {
+level_choice read_level(const std::string &name) {
 	const auto parsed = spdlog::level::from_str(name);
 	if (parsed != spdlog::level::off || name == "off")
 		return {.level = parsed, .is_recognised = true};
@@ -117,8 +117,8 @@ struct level_choice {
  * spdlog's built-in logger, which writes to stdout. The caller emits it once
  * the real logger is in place.
  */
-[[nodiscard]] std::vector<spdlog::sink_ptr> make_sinks(const settings &config,
-													   std::string &degraded) {
+std::vector<spdlog::sink_ptr> make_sinks(const settings &config,
+										 std::string &degraded) {
 	std::vector<spdlog::sink_ptr> sinks;
 	sinks.push_back(std::make_shared<spdlog::sinks::stderr_color_sink_mt>());
 
@@ -147,7 +147,7 @@ struct level_choice {
  * @note @c async_logger overrides @c clone, so the channels derived from this
  *       logger are asynchronous too.
  */
-[[nodiscard]] std::shared_ptr<spdlog::logger>
+std::shared_ptr<spdlog::logger>
 make_logger_object(const settings &config,
 				   std::vector<spdlog::sink_ptr> sinks) {
 	if (!config.is_async)
@@ -169,9 +169,9 @@ make_logger_object(const settings &config,
 
 /// @brief Assemble a logger over @p sinks with @p config's presentation and
 ///        buffering policy. Does not install it.
-[[nodiscard]] std::shared_ptr<spdlog::logger>
-make_logger(const settings &config, std::vector<spdlog::sink_ptr> sinks,
-			spdlog::level::level_enum level) {
+std::shared_ptr<spdlog::logger> make_logger(const settings &config,
+											std::vector<spdlog::sink_ptr> sinks,
+											spdlog::level::level_enum level) {
 	auto logger = make_logger_object(config, std::move(sinks));
 	if (config.is_structured) {
 		logger->set_formatter(std::make_unique<json_line_formatter>());

@@ -12,7 +12,7 @@ namespace redis {
 
 /// An object holding the collection \p value, using \p value's allocator.
 template <typename T>
-[[nodiscard]] auto make_object(T value) { // NOLINT(performance-unnecessary-value-param)
+auto make_object(T value) { // NOLINT(performance-unnecessary-value-param)
 	using Allocator = std::allocator_traits<
 		typename T::allocator_type>::template rebind_alloc<char>;
 	return detail::BasicObject<Allocator>::template make<T>(
@@ -23,7 +23,8 @@ template <typename T>
 /// \return The collection as a \p T, or nullptr if \p object holds another
 ///         type.
 template <typename T, typename Allocator>
-[[nodiscard]] T *object_as(detail::BasicObject<Allocator> &object) noexcept {
+[[nodiscard("dropping the typed pointer wastes the call")]]
+T *object_as(detail::BasicObject<Allocator> &object) noexcept {
 	return object.template as<T>();
 }
 
@@ -31,8 +32,8 @@ template <typename T, typename Allocator>
  * \brief The name the TYPE command reports for \p object.
  */
 template <typename Allocator>
-[[nodiscard]] std::string_view
-type_name(const detail::BasicObject<Allocator> &object) {
+[[nodiscard("dropping the TYPE name wastes the call")]]
+std::string_view type_name(const detail::BasicObject<Allocator> &object) {
 	constexpr std::string_view names[] = {"string", "list", "set", "hash"};
 	return names[static_cast<std::size_t>(object.type())];
 }

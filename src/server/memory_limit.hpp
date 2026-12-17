@@ -41,11 +41,15 @@ public:
 						 UsedBytes used = &DefaultAllocator::bytes_in_use)
 		: settings_(settings), used_(std::move(used)) {}
 
-	[[nodiscard]] const MemoryLimitSettings &settings() const noexcept {
+	[[nodiscard("dropping the configured limit and policy wastes the call")]]
+	const MemoryLimitSettings &settings() const noexcept {
 		return settings_;
 	}
 
-	[[nodiscard]] std::size_t used_bytes() const { return used_(); }
+	[[nodiscard("dropping the bytes the keyspace uses wastes the call")]]
+	std::size_t used_bytes() const {
+		return used_();
+	}
 
 	/// Apply \p settings, and turn access tracking in \p db on or off to match
 	/// the policy.
@@ -55,7 +59,8 @@ public:
 	}
 
 	/// Evict from \p db until it is under the limit, as the policy allows.
-	[[nodiscard]] Room make_room(Database &db) const {
+	[[nodiscard("ignoring it runs a command that must be refused")]]
+	Room make_room(Database &db) const {
 		if (settings_.max_bytes == 0) return Room::Enough;
 		for (std::size_t evicted = 0; used_() > settings_.max_bytes;
 			 ++evicted) {
@@ -66,7 +71,8 @@ public:
 	}
 
 private:
-	[[nodiscard]] bool evict_one(Database &db) const {
+	[[nodiscard("false is the only sign nothing could be evicted")]]
+	bool evict_one(Database &db) const {
 		switch (settings_.policy) {
 		case MaxMemoryPolicy::NoEviction: return false;
 		case MaxMemoryPolicy::AllKeysLru:

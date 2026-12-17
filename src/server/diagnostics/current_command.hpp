@@ -39,7 +39,8 @@ struct CurrentCommand {
 };
 
 /// The record as it is now. Async-signal-safe: a few loads, no allocation.
-[[nodiscard]] CurrentCommand current_command() noexcept;
+[[nodiscard("dropping the command running now wastes the call")]]
+CurrentCommand current_command() noexcept;
 
 /// The command running now and since when, as the watchdog sees it.
 using CommandHeartbeat = stdexec_ext::HeartbeatSlot<CurrentCommand, TickClock>;
@@ -50,5 +51,6 @@ using CommandHeartbeat = stdexec_ext::HeartbeatSlot<CurrentCommand, TickClock>;
  * never a mix of two commands; see HeartbeatSlot. The name is whole, not cut
  * short as current_command()'s is.
  */
-[[nodiscard]] const CommandHeartbeat &command_heartbeat() noexcept;
+[[nodiscard("dropping the slot the watchdog reads wastes the call")]]
+const CommandHeartbeat &command_heartbeat() noexcept;
 } // namespace redis::diagnostics

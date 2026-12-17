@@ -89,12 +89,14 @@ public:
 	 * keys. Call on the thread that will start the server; the keyspace is
 	 * handed over afterwards.
 	 */
-	[[nodiscard]] std::expected<void, persistence::PersistError>
+	[[nodiscard("the error is the only sign the log failed to load")]]
+	std::expected<void, persistence::PersistError>
 	load(CommandContext &ctx, const CommandHandler &handler);
 
 	/// Create \p dir if it is missing, private to its owner. load() does it;
 	/// main() does it first when the sandbox will confine files to it.
-	[[nodiscard]] static std::expected<void, persistence::PersistError>
+	[[nodiscard("the error is the only sign the directory was not created")]]
+	static std::expected<void, persistence::PersistError>
 	create_directory(const std::filesystem::path &dir);
 
 	/**
@@ -143,7 +145,8 @@ public:
 	 * \brief Start rewriting the log into a snapshot (BGREWRITEAOF).
 	 * \return Why not, if one is already running or it cannot start.
 	 */
-	[[nodiscard]] std::expected<void, persistence::PersistError>
+	[[nodiscard("the error is the only sign the rewrite did not start")]]
+	std::expected<void, persistence::PersistError>
 	start_rewrite(const Database &db);
 
 	/// Collect a finished rewrite, if any. Never blocks.
@@ -152,12 +155,15 @@ public:
 	/// Kill a running rewrite and clean up after it.
 	void cancel_rewrite();
 
-	[[nodiscard]] bool is_rewrite_in_progress() const noexcept;
+	[[nodiscard("ignoring whether a rewrite child is running wastes the call")]]
+	bool is_rewrite_in_progress() const noexcept;
 
-	[[nodiscard]] FsyncPolicy fsync_policy() const noexcept;
+	[[nodiscard("dropping the configured fsync policy wastes the call")]]
+	FsyncPolicy fsync_policy() const noexcept;
 
 	/// The files the manifest lists, base first. For tests and diagnostics.
-	[[nodiscard]] std::vector<std::filesystem::path> files() const;
+	[[nodiscard("dropping the files in the manifest wastes the call")]]
+	std::vector<std::filesystem::path> files() const;
 
 private:
 	struct Manifest {
@@ -166,26 +172,30 @@ private:
 		uint64_t seq = 0; ///< the highest number used in a file name
 	};
 
-	[[nodiscard]] static std::expected<void, persistence::PersistError>
+	[[nodiscard("the error is the only sign the replay of the file stopped")]]
+	static std::expected<void, persistence::PersistError>
 	replay(const std::filesystem::path &file, bool is_last, CommandContext &ctx,
 		   const CommandHandler &handler, size_t &commands);
 
-	[[nodiscard]] std::expected<void, persistence::PersistError>
-	open_for_append();
+	[[nodiscard("the error is the only sign the log was not opened")]]
+	std::expected<void, persistence::PersistError> open_for_append();
 
 	void write_out();
 	void sync_now();
 	void sync_loop(const std::stop_token &stop);
 	void finish_rewrite(const os::ChildResult &result);
 
-	[[nodiscard]] std::filesystem::path path_of(std::string_view name) const {
+	[[nodiscard("dropping the log file path wastes the call")]]
+	std::filesystem::path path_of(std::string_view name) const {
 		return config_.dir / name;
 	}
 
-	[[nodiscard]] static std::expected<Manifest, persistence::PersistError>
+	[[nodiscard("the error is the only sign the manifest could not be read")]]
+	static std::expected<Manifest, persistence::PersistError>
 	read_manifest(const std::filesystem::path &file);
 
-	[[nodiscard]] std::expected<void, persistence::PersistError>
+	[[nodiscard("the error is the only sign the manifest was not written")]]
+	std::expected<void, persistence::PersistError>
 	write_manifest(const Manifest &manifest) const;
 
 	AofConfig config_;

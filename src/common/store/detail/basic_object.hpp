@@ -46,7 +46,7 @@ namespace redis::detail {
  * string() an empty view, and it must not be visited.
  */
 template <typename Allocator>
-class BasicObject {
+class [[nodiscard("a dropped object frees its value at once")]] BasicObject {
 	using Types  = BasicValueTypes<Allocator>;
 	using traits = std::allocator_traits<Allocator>;
 
@@ -69,7 +69,8 @@ public:
 
 	/// The tag of value type \p T.
 	template <typename T>
-	[[nodiscard]] static constexpr ObjectType type_of() noexcept {
+	[[nodiscard("dropping the type tag of T wastes the call")]]
+	static constexpr ObjectType type_of() noexcept {
 		if constexpr (std::is_same_v<T, String>) {
 			{ return ObjectType::String; }
 		} else if constexpr (std::is_same_v<T, List>) {
@@ -85,8 +86,7 @@ public:
 	/// An object holding a collection \p T built from \p args with storage
 	/// from \p alloc.
 	template <typename T, typename... Args>
-	[[nodiscard]] static BasicObject make(const Allocator &alloc,
-										  Args &&...args) {
+	static BasicObject make(const Allocator &alloc, Args &&...args) {
 		static_assert(!std::is_same_v<T, String>, "use make_string()");
 		BasicObject object(alloc);
 		object.set_heap(type_of<T>(),
@@ -95,8 +95,8 @@ public:
 	}
 
 	/// An object holding a copy of \p text, embedded when it is short enough.
-	[[nodiscard]] static BasicObject make_string(const Allocator &alloc,
-												 std::string_view text) {
+	static BasicObject make_string(const Allocator &alloc,
+								   std::string_view text) {
 		BasicObject object(alloc);
 		object.assign_string(text);
 		return object;
@@ -196,19 +196,27 @@ public:
 
 	friend void swap(BasicObject &a, BasicObject &b) noexcept { a.swap(b); }
 
-	[[nodiscard]] allocator_type get_allocator() const noexcept {
+	[[nodiscard("dropping the object allocator wastes the call")]]
+	allocator_type get_allocator() const noexcept {
 		return alloc_;
 	}
 
-	[[nodiscard]] ObjectType type() const noexcept { return repr_.heap.type; }
+	[[nodiscard("dropping the type tag wastes the call")]]
+	ObjectType type() const noexcept {
+		return repr_.heap.type;
+	}
 
 	/// Whether the value is a string stored inside the object.
-	[[nodiscard]] bool is_embedded() const noexcept { return !is_on_heap(); }
+	[[nodiscard("ignoring whether the string is embedded wastes the call")]]
+	bool is_embedded() const noexcept {
+		return !is_on_heap();
+	}
 
 	/// \return The collection as a \p T, or nullptr if the object holds another
 	///         type or was moved from.
 	template <typename T>
-	[[nodiscard]] T *as() noexcept {
+	[[nodiscard("dropping the typed pointer wastes the call")]]
+	T *as() noexcept {
 		static_assert(!std::is_same_v<T, String>,
 					  "a string may be embedded: use string()");
 		if (type() != type_of<T>()) return nullptr;
@@ -216,7 +224,8 @@ public:
 	}
 
 	template <typename T>
-	[[nodiscard]] const T *as() const noexcept {
+	[[nodiscard("dropping the typed pointer wastes the call")]]
+	const T *as() const noexcept {
 		static_assert(!std::is_same_v<T, String>,
 					  "a string may be embedded: use string()");
 		if (type() != type_of<T>()) return nullptr;
@@ -224,7 +233,8 @@ public:
 	}
 
 	/// The string. \pre type() is ObjectType::String.
-	[[nodiscard]] std::string_view string() const noexcept {
+	[[nodiscard("dropping the view of the string value wastes the call")]]
+	std::string_view string() const noexcept {
 		REDIS_VERIFY(type() == ObjectType::String);
 		if (!is_on_heap()) return {repr_.embedded.chars, repr_.embedded.size};
 		const auto *heap = static_cast<const String *>(repr_.heap.ptr);
@@ -232,7 +242,8 @@ public:
 	}
 
 	/// The access clock last stored by set_lru_clock(); 0 for a new object.
-	[[nodiscard]] uint32_t lru_clock() const noexcept {
+	[[nodiscard("dropping the stored access clock wastes the call")]]
+	uint32_t lru_clock() const noexcept {
 		const auto &lru = repr_.heap.lru;
 		return uint32_t{lru[0]} | (uint32_t{lru[1]} << 8) |
 			   (uint32_t{lru[2]} << 16);
@@ -268,7 +279,8 @@ public:
 
 	/// The string as a heap String, for editing in place. An embedded string
 	/// is moved to the heap first. \pre type() is ObjectType::String.
-	[[nodiscard]] String &mutable_string() {
+	[[nodiscard("the reference is the only way to edit the string in place")]]
+	String &mutable_string() {
 		REDIS_VERIFY(type() == ObjectType::String);
 		if (!is_on_heap() || repr_.heap.ptr == nullptr) {
 			auto *heap = create<String>(string());
@@ -339,7 +351,8 @@ private:
 		set_heap(ObjectType::String, nullptr);
 	}
 
-	[[nodiscard]] bool is_on_heap() const noexcept {
+	[[nodiscard("ignoring whether the value is on the heap wastes the call")]]
+	bool is_on_heap() const noexcept {
 		return repr_.heap.size == HEAP;
 	}
 
@@ -362,7 +375,8 @@ private:
 	/// Allocate a T and build it by uses-allocator construction, so a
 	/// container gets this object's allocator.
 	template <typename T, typename... Args>
-	[[nodiscard]] T *create(Args &&...args) {
+	[[nodiscard("dropping it leaks the new value")]]
+	T *create(Args &&...args) {
 		using value_traits = std::allocator_traits<rebound<T>>;
 		rebound<T> alloc(alloc_);
 		T *place = value_traits::allocate(alloc, 1);
@@ -387,7 +401,8 @@ private:
 	}
 
 	/// A copy of \p source's heap value in storage from this allocator.
-	[[nodiscard]] void *clone(const BasicObject &source) {
+	[[nodiscard("dropping it leaks the copied value")]]
+	void *clone(const BasicObject &source) {
 		const void *ptr = source.repr_.heap.ptr;
 		if (ptr == nullptr) return nullptr;
 		switch (source.type()) {
@@ -404,7 +419,8 @@ private:
 	}
 
 	/// \p source's heap value, moved into storage from this allocator.
-	[[nodiscard]] void *move_across(BasicObject &source) {
+	[[nodiscard("dropping it leaks the moved value")]]
+	void *move_across(BasicObject &source) {
 		void *ptr = source.repr_.heap.ptr;
 		switch (source.type()) {
 		case ObjectType::String:

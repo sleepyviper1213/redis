@@ -27,7 +27,8 @@ struct AbslStringHash {
 	/// Abseil's hash mixes every bit, so unordered_dense need not mix again.
 	using is_avalanching = void;
 
-	[[nodiscard]] size_t operator()(std::string_view text) const noexcept {
+	[[nodiscard("dropping the hash of the text wastes the call")]]
+	size_t operator()(std::string_view text) const noexcept {
 		return absl::Hash<std::string_view>{}(text);
 	}
 };
@@ -113,7 +114,8 @@ public:
 			table_);
 	}
 
-	[[nodiscard]] allocator_type get_allocator() const {
+	[[nodiscard("dropping the set allocator wastes the call")]]
+	allocator_type get_allocator() const {
 		return std::visit(
 			[](const auto &table) -> allocator_type {
 				return table.get_allocator();
@@ -121,7 +123,8 @@ public:
 			table_);
 	}
 
-	[[nodiscard]] bool contains(std::string_view member) const {
+	[[nodiscard("ignoring whether the set holds the member wastes the call")]]
+	bool contains(std::string_view member) const {
 		return std::visit(
 			[&](const auto &table) { return table.contains(member); },
 			table_);
@@ -139,12 +142,16 @@ public:
 			table_);
 	}
 
-	[[nodiscard]] size_t size() const {
+	[[nodiscard("dropping the count of members wastes the call")]]
+	size_t size() const {
 		return std::visit([](const auto &table) { return table.size(); },
 						  table_);
 	}
 
-	[[nodiscard]] bool empty() const { return size() == 0; }
+	[[nodiscard("ignoring whether the set has no members wastes the call")]]
+	bool empty() const {
+		return size() == 0;
+	}
 
 	/// Calls \p visitor with every member, in no defined order.
 	void for_each(function_ref<void(const String &)> visitor) const {
@@ -158,7 +165,8 @@ public:
 	/// Removes a uniformly random member and returns it. The set must not be
 	/// empty. With SetTable::Convert the first call turns the set into a
 	/// node-based one, an O(size) copy, so that every later call is O(1).
-	[[nodiscard]] String take_random() {
+	[[nodiscard("dropping it loses the member it removed")]]
+	String take_random() {
 		if constexpr (Table == SetTable::Convert) convert_to_nodes();
 		if (auto *nodes = std::get_if<Nodes>(&table_))
 			return take_random_node(*nodes);
@@ -168,12 +176,14 @@ public:
 	}
 
 	/// Whether the members are on the dense table (for tests).
-	[[nodiscard]] bool is_dense() const {
+	[[nodiscard("ignoring whether the table is dense wastes the call")]]
+	bool is_dense() const {
 		return std::holds_alternative<Dense>(table_);
 	}
 
 	/// Whether the members are on the node-based table (for tests).
-	[[nodiscard]] bool is_node_based() const {
+	[[nodiscard("ignoring whether the table is node-based wastes the call")]]
+	bool is_node_based() const {
 		return std::holds_alternative<Nodes>(table_);
 	}
 

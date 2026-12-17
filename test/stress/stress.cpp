@@ -473,11 +473,11 @@ public:
 		}
 	}
 
-	[[nodiscard]] long long shared_incrs() const { return shared_incrs_; }
+	long long shared_incrs() const { return shared_incrs_; }
 
-	[[nodiscard]] long long shared_adds() const { return shared_adds_; }
+	long long shared_adds() const { return shared_adds_; }
 
-	[[nodiscard]] std::string trace() const {
+	std::string trace() const {
 		std::string out;
 		for (const auto &line : trace_)
 			fmt::format_to(std::back_inserter(out), "    {}\n", line);
@@ -518,19 +518,19 @@ private:
 		bool large = false;
 	};
 
-	[[nodiscard]] std::string str_key(unsigned k) const {
+	std::string str_key(unsigned k) const {
 		return fmt::format("{}k{}", prefix_, k);
 	}
 
-	[[nodiscard]] std::string counter_key(unsigned k) const {
+	std::string counter_key(unsigned k) const {
 		return fmt::format("{}n{}", prefix_, k);
 	}
 
-	[[nodiscard]] std::string list_key(unsigned k) const {
+	std::string list_key(unsigned k) const {
 		return fmt::format("{}l{}", prefix_, k);
 	}
 
-	[[nodiscard]] std::string set_key(unsigned k) const {
+	std::string set_key(unsigned k) const {
 		return fmt::format("{}s{}", prefix_, k);
 	}
 
@@ -1104,11 +1104,11 @@ public:
 		}
 	}
 
-	[[nodiscard]] const std::vector<lin::Op> &ops() const { return ops_; }
+	const std::vector<lin::Op> &ops() const { return ops_; }
 
 	/// This round's requests and replies, one per line, times relative to
 	/// \p origin.
-	[[nodiscard]] std::string describe(std::int64_t origin) const {
+	std::string describe(std::int64_t origin) const {
 		std::string out;
 		for (size_t i = 0; i < ops_.size(); ++i)
 			fmt::format_to(

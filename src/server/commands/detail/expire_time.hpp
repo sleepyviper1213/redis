@@ -21,8 +21,9 @@ enum class ExpireBase : bool { Relative, Absolute };
  * itself saturates; the commands reject instead, so a client is told rather
  * than silently given a key that never expires.)
  */
-[[nodiscard]] inline std::optional<DeadlineTimer>
-expire_time(int64_t amount, ExpireUnit unit, ExpireBase base) noexcept {
+[[nodiscard("nullopt is the only sign the deadline overflowed")]]
+inline std::optional<DeadlineTimer> expire_time(int64_t amount, ExpireUnit unit,
+												ExpireBase base) noexcept {
 	constexpr int64_t MS_PER_S = 1000;
 	Checked<int64_t> millis    = amount;
 	if (unit == ExpireUnit::Seconds) millis *= MS_PER_S;

@@ -24,11 +24,11 @@ struct FakeStack {
 	alignas(16) std::array<std::uintptr_t, N> words{};
 	std::size_t reads_outside = 0;
 
-	[[nodiscard]] std::uintptr_t address_of(std::size_t word) const {
+	std::uintptr_t address_of(std::size_t word) const {
 		return reinterpret_cast<std::uintptr_t>(&words[word]);
 	}
 
-	[[nodiscard]] StackRange range() const {
+	StackRange range() const {
 		return {.low = address_of(0), .high = address_of(0) + sizeof(words)};
 	}
 

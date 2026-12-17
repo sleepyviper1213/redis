@@ -42,7 +42,7 @@ namespace redis {
  * caller that has to ask is a caller that moved.
  */
 template <typename T, typename Allocator = std::allocator<T>>
-class indirect {
+class [[nodiscard("a dropped indirect frees its object at once")]] indirect {
 	using traits = std::allocator_traits<Allocator>;
 
 	/// @brief Is @p U this type, or the tag that selects an in-place
@@ -260,34 +260,46 @@ public:
 	/// `T *const` on a const object, which yields `T &` and handed out mutable
 	/// access to a const indirect's value.
 	/// @pre Not valueless.
-	[[nodiscard]] constexpr T &operator*() & noexcept { return *p_; }
-
-	[[nodiscard]] constexpr const T &operator*() const & noexcept {
+	[[nodiscard("dropping the owned value wastes the call")]]
+	constexpr T &operator*() & noexcept {
 		return *p_;
 	}
 
-	[[nodiscard]] constexpr T &&operator*() && noexcept {
+	[[nodiscard("dropping the owned value wastes the call")]]
+	constexpr const T &operator*() const & noexcept {
+		return *p_;
+	}
+
+	[[nodiscard("dropping the owned value wastes the call")]]
+	constexpr T &&operator*() && noexcept {
 		return std::move(*p_);
 	}
 
-	[[nodiscard]] constexpr const T &&operator*() const && noexcept {
+	[[nodiscard("dropping the owned value wastes the call")]]
+	constexpr const T &&operator*() const && noexcept {
 		return std::move(*p_);
 	}
 
 	/// @pre Not valueless.
-	[[nodiscard]] constexpr const_pointer operator->() const noexcept {
+	[[nodiscard("dropping the owned value wastes the call")]]
+	constexpr const_pointer operator->() const noexcept {
 		return p_;
 	}
 
 	/// @pre Not valueless.
-	[[nodiscard]] constexpr pointer operator->() noexcept { return p_; }
+	[[nodiscard("dropping the owned value wastes the call")]]
+	constexpr pointer operator->() noexcept {
+		return p_;
+	}
 
 	/// @brief Whether this owns nothing because it was moved from.
-	[[nodiscard]] constexpr bool valueless_after_move() const noexcept {
+	[[nodiscard("ignoring whether it was moved from wastes the call")]]
+	constexpr bool valueless_after_move() const noexcept {
 		return p_ == nullptr;
 	}
 
-	[[nodiscard]] constexpr allocator_type get_allocator() const noexcept {
+	[[nodiscard("dropping the allocator wastes the call")]]
+	constexpr allocator_type get_allocator() const noexcept {
 		return alloc_;
 	}
 
@@ -354,8 +366,8 @@ private:
 	}
 
 	template <typename... Args>
-	[[nodiscard]] static constexpr pointer create(Allocator &alloc,
-												  Args &&...args) {
+	[[nodiscard("dropping the pointer leaks the allocation and its object")]]
+	static constexpr pointer create(Allocator &alloc, Args &&...args) {
 		pointer memory = traits::allocate(alloc, 1);
 		try {
 			traits::construct(alloc, memory, std::forward<Args>(args)...);
@@ -374,13 +386,13 @@ template <typename T>
 indirect(T) -> indirect<T>;
 
 template <typename T, typename... Args>
-[[nodiscard]] constexpr indirect<T> make_indirect(Args &&...args) {
+constexpr indirect<T> make_indirect(Args &&...args) {
 	return indirect<T>(std::in_place, std::forward<Args>(args)...);
 }
 
 template <typename T, typename Alloc, typename... Args>
-[[nodiscard]] constexpr indirect<T, Alloc> allocate_indirect(const Alloc &alloc,
-															 Args &&...args) {
+constexpr indirect<T, Alloc> allocate_indirect(const Alloc &alloc,
+											   Args &&...args) {
 	return indirect<T, Alloc>(std::allocator_arg,
 							  alloc,
 							  std::in_place,
@@ -401,8 +413,8 @@ template <typename T, typename Alloc>
 struct hash<redis::indirect<T, Alloc>> {
 	/// @pre The argument is not valueless - the standard leaves hashing one
 	///      undefined rather than giving it a value, and so does this.
-	[[nodiscard]] size_t
-	operator()(const redis::indirect<T, Alloc> &value) const
+	[[nodiscard("dropping the hash wastes the call")]]
+	size_t operator()(const redis::indirect<T, Alloc> &value) const
 		noexcept(noexcept(hash<T>{}(*value))) {
 		return hash<T>{}(*value);
 	}

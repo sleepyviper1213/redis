@@ -25,7 +25,7 @@ void CommandWatchdog::log_stall(const Stall &stall) noexcept {
 				.count());
 }
 
-[[nodiscard]] bool CommandWatchdog::is_enabled() const noexcept {
+bool CommandWatchdog::is_enabled() const noexcept {
 	return context_.has_value();
 }
 } // namespace redis::diagnostics

@@ -27,15 +27,16 @@ inline constexpr std::array<std::pair<std::string_view, MaxMemoryPolicy>, 3>
 		{"volatile-lru", MaxMemoryPolicy::VolatileLru},
 	}};
 
-[[nodiscard]] constexpr std::string_view
-format_as(MaxMemoryPolicy policy) noexcept {
+[[nodiscard("dropping the policy name wastes the call")]]
+constexpr std::string_view format_as(MaxMemoryPolicy policy) noexcept {
 	for (const auto &[name, value] : MAX_MEMORY_POLICY_NAMES)
 		if (value == policy) return name;
 	return "unknown";
 }
 
 /// The policy named \p name, matched exactly (Redis names are lower case).
-[[nodiscard]] constexpr std::optional<MaxMemoryPolicy>
+[[nodiscard("nullopt is the only sign the name is unknown")]]
+constexpr std::optional<MaxMemoryPolicy>
 parse_max_memory_policy(std::string_view name) noexcept {
 	for (const auto &[candidate, value] : MAX_MEMORY_POLICY_NAMES)
 		if (candidate == name) return value;

@@ -23,6 +23,46 @@ Wording lives in one place per module, `format_as` or `display()` of the `Failur
 message and an `ERR` reply say the same thing ([SDD §14.5](software_design_document.md#145-error-handling)). Error
 paths do not allocate their message: the kind and the fields carry the facts, and the text is built when printed.
 
+## Results that must be used: `[[nodiscard("why")]]`
+
+Every `[[nodiscard]]` says why the value must not be dropped, so the warning tells the reader what they lose. It
+states the consequence of dropping it, not what the function does:
+
+```cpp
+[[nodiscard("ignoring whether the key exists wastes the call")]]
+bool contains(std::string_view key) const;
+[[nodiscard("the error is the only sign the write failed")]]
+std::expected<void, PersistError> flush();
+```
+
+The reason is a few words in lower case, as the compiler prints it after "ignoring return value". It names the value
+being lost, so it stays specific to the function. The attribute goes on its own line above the declaration
+(clang-format's `BreakAfterAttributes: Leave` keeps it there), so a short getter stays on one line; keep the reason
+short enough that the attribute line fits in 80 columns, as clang-format would otherwise split the string. The common
+cases:
+
+| The function | Reason, in substance |
+|--------------|----------------------|
+| Only reads (a getter, a query, a pure computation) | dropping *the value* wastes the call |
+| Only answers a yes/no question | ignoring whether *the question* wastes the call |
+| Changes state and reports how | ignoring it hides *what happened* |
+| Can fail (`std::expected`, an error code) | the error is the only sign *the operation* failed |
+| Makes something that owns a resource (a factory) | dropping it *releases the resource* at once |
+| Returns a sender | *the work* does not run until the sender is started |
+| Returns a guard | dropping it ends the scope at once |
+
+**On the type, when the type is the reason.** A type whose value is always a mistake to drop carries the attribute
+itself, and the functions that return it by value do not repeat it. This covers errors (`Failure<Kind>`), owning
+handles (`Fd`, `indirect`, `ScopeGuard`, `BasicListener`), and values that only exist as results (`DateTime`,
+`BasicDeadlineTimer`, `Checked`, `resp::Value`). A type returned by a single function stays unmarked, and the function
+carries the attribute. `std::expected`, `bool` and other standard types cannot be marked, so their functions keep it.
+The type's attribute applies only to returns by value, not to references or pointers.
+
+**In headers only.** A `.cpp` file has none. An out-of-line definition would repeat the declaration that callers
+see. A helper local to the file is called only by that file's own code.
+
+clang-tidy's `modernize-use-nodiscard` accepts a function whose return type is marked.
+
 ## Fallible construction: `create()`
 
 A constructor cannot return an error, so a type whose setup can fail would either throw or be built half-ready and

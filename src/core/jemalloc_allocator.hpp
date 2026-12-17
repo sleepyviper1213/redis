@@ -36,7 +36,8 @@ public:
 	constexpr JemallocAllocator( // NOLINT(google-explicit-constructor)
 		const JemallocAllocator<U> & /*other*/) noexcept {}
 
-	[[nodiscard]] T *allocate(std::size_t count) {
+	[[nodiscard("dropping the pointer leaks the allocation")]]
+	T *allocate(std::size_t count) {
 		if (count > max_count()) throw std::bad_array_new_length();
 		const std::size_t size = count * sizeof(T);
 		// jemalloc cannot allocate zero bytes; one is what std::allocator
@@ -63,7 +64,8 @@ public:
 
 	/// Bytes jemalloc reserved through any JemallocAllocator and not yet got
 	/// back, by usable size.
-	[[nodiscard]] static std::size_t bytes_in_use() noexcept {
+	[[nodiscard("dropping the bytes in use wastes the call")]]
+	static std::size_t bytes_in_use() noexcept {
 		return in_use_.load(std::memory_order_relaxed);
 	}
 

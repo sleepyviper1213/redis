@@ -30,7 +30,8 @@ class SaveFile {
 public:
 	/// Begin replacing \p target, writing to \p temp, which must be in the same
 	/// directory (a rename cannot cross filesystems).
-	[[nodiscard]] static std::expected<SaveFile, SaveError>
+	[[nodiscard("dropping it removes the temporary file at once")]]
+	static std::expected<SaveFile, SaveError>
 	open(const std::filesystem::path &target,
 		 const std::filesystem::path &temp);
 
@@ -40,12 +41,15 @@ public:
 
 	/// For code that writes to a stream. After a failed write the stream is
 	/// bad; commit() then reports it.
-	[[nodiscard]] std::ostream &stream() noexcept;
+	[[nodiscard("without the stream nothing can be written")]]
+	std::ostream &stream() noexcept;
 
-	[[nodiscard]] std::expected<void, SaveError> write(std::string_view data);
+	[[nodiscard("the error is the only sign the data was not written")]]
+	std::expected<void, SaveError> write(std::string_view data);
 
 	/// Make the new content the target's. Do not use the SaveFile afterwards.
-	[[nodiscard]] std::expected<void, SaveError> commit();
+	[[nodiscard("the error is the only sign the file was not saved")]]
+	std::expected<void, SaveError> commit();
 
 private:
 	struct Impl;

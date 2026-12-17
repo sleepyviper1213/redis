@@ -55,7 +55,7 @@ public:
 		if (!drained_) drain_within(5s);
 	}
 
-	[[nodiscard]] NetGuard &guard() { return services_->guard; }
+	NetGuard &guard() { return services_->guard; }
 
 	/// Cancels the session, as the listener's stop() does.
 	void stop() { sessions_.stop(); }

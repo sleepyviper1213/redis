@@ -213,7 +213,8 @@ namespace retry_policy {
 
 /// Try again straight away, up to \p max_attempts attempts in all. Its type
 /// is deduced.
-[[nodiscard]] inline RetryFunc auto immediately(size_t max_attempts) {
+[[nodiscard("nothing retries until the policy is used")]]
+inline RetryFunc auto immediately(size_t max_attempts) {
 	return [max_attempts](size_t failures, const std::exception_ptr &) {
 		return stdexec::just(failures < max_attempts);
 	};
@@ -227,9 +228,10 @@ namespace retry_policy {
  *         `backoff_delay(100ms, 5s, n)` is in milliseconds.
  */
 template <class Duration>
-[[nodiscard]] constexpr Duration
-backoff_delay(Duration initial, std::type_identity_t<Duration> cap,
-			  size_t failures) noexcept {
+[[nodiscard("dropping the backoff delay wastes the call")]]
+constexpr Duration backoff_delay(Duration initial,
+								 std::type_identity_t<Duration> cap,
+								 size_t failures) noexcept {
 	if (initial <= Duration::zero()) return Duration::zero();
 	Duration delay = std::min(initial, cap);
 	for (size_t i = 1; i < failures && delay < cap; ++i)
@@ -288,7 +290,8 @@ private:
 /// Full jitter over \p engine (see FullJitter), as exponential_backoff()'s
 /// last argument: `full_jitter(std::mt19937_64{seed})`.
 template <std::uniform_random_bit_generator Engine>
-[[nodiscard]] FullJitter<Engine> full_jitter(Engine engine) {
+[[nodiscard("the jitter does nothing until it is passed to a retry")]]
+FullJitter<Engine> full_jitter(Engine engine) {
 	return FullJitter<Engine>(std::move(engine));
 }
 
@@ -333,7 +336,8 @@ struct ExponentialBackoff {
  */
 template <class Scheduler, class Duration, class J = NoJitter>
 	requires TimedScheduler<Scheduler, Duration> && Jitter<J, Duration>
-[[nodiscard]] RetryFunc auto
+[[nodiscard("nothing retries until the policy is used")]]
+RetryFunc auto
 exponential_backoff(Scheduler scheduler, size_t max_attempts, Duration initial,
 					std::type_identity_t<Duration> cap, J jitter = {}) {
 	return ExponentialBackoff<Scheduler, Duration, J>{.scheduler = std::move(scheduler),

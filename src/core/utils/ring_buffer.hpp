@@ -181,28 +181,58 @@ public:
 
 	friend void swap(RingBuffer &a, RingBuffer &b) noexcept { a.swap(b); }
 
-	[[nodiscard]] allocator_type get_allocator() const noexcept {
+	[[nodiscard("dropping the allocator wastes the call")]]
+	allocator_type get_allocator() const noexcept {
 		return alloc_;
 	}
 
-	[[nodiscard]] size_type size() const noexcept { return size_; }
-	[[nodiscard]] bool empty() const noexcept { return size_ == 0; }
-	[[nodiscard]] size_type capacity() const noexcept { return capacity_; }
+	[[nodiscard("dropping the element count wastes the call")]]
+	size_type size() const noexcept {
+		return size_;
+	}
+
+	[[nodiscard("ignoring whether the buffer is empty wastes the call")]]
+	bool empty() const noexcept {
+		return size_ == 0;
+	}
+
+	[[nodiscard("dropping the capacity wastes the call")]]
+	size_type capacity() const noexcept {
+		return capacity_;
+	}
 
 	/// \pre \p i < size().
-	[[nodiscard]] T &operator[](size_type i) noexcept {
-		REDIS_VERIFY(i < size_);
-		return data_[slot(i)];
-	}
-	[[nodiscard]] const T &operator[](size_type i) const noexcept {
+	[[nodiscard("dropping the element wastes the call")]]
+	T &operator[](size_type i) noexcept {
 		REDIS_VERIFY(i < size_);
 		return data_[slot(i)];
 	}
 
-	[[nodiscard]] T &front() noexcept { return (*this)[0]; }
-	[[nodiscard]] const T &front() const noexcept { return (*this)[0]; }
-	[[nodiscard]] T &back() noexcept { return (*this)[size_ - 1]; }
-	[[nodiscard]] const T &back() const noexcept { return (*this)[size_ - 1]; }
+	[[nodiscard("dropping the element wastes the call")]]
+	const T &operator[](size_type i) const noexcept {
+		REDIS_VERIFY(i < size_);
+		return data_[slot(i)];
+	}
+
+	[[nodiscard("dropping the front element wastes the call")]]
+	T &front() noexcept {
+		return (*this)[0];
+	}
+
+	[[nodiscard("dropping the front element wastes the call")]]
+	const T &front() const noexcept {
+		return (*this)[0];
+	}
+
+	[[nodiscard("dropping the back element wastes the call")]]
+	T &back() noexcept {
+		return (*this)[size_ - 1];
+	}
+
+	[[nodiscard("dropping the back element wastes the call")]]
+	const T &back() const noexcept {
+		return (*this)[size_ - 1];
+	}
 
 	template <typename... Args>
 	T &emplace_back(Args &&...args) {
@@ -257,10 +287,25 @@ public:
 		if (n > capacity_) reallocate(std::bit_ceil(n));
 	}
 
-	[[nodiscard]] iterator begin() noexcept { return {this, 0}; }
-	[[nodiscard]] iterator end() noexcept { return {this, size_}; }
-	[[nodiscard]] const_iterator begin() const noexcept { return {this, 0}; }
-	[[nodiscard]] const_iterator end() const noexcept { return {this, size_}; }
+	[[nodiscard("dropping the begin iterator wastes the call")]]
+	iterator begin() noexcept {
+		return {this, 0};
+	}
+
+	[[nodiscard("dropping the end iterator wastes the call")]]
+	iterator end() noexcept {
+		return {this, size_};
+	}
+
+	[[nodiscard("dropping the begin iterator wastes the call")]]
+	const_iterator begin() const noexcept {
+		return {this, 0};
+	}
+
+	[[nodiscard("dropping the end iterator wastes the call")]]
+	const_iterator end() const noexcept {
+		return {this, size_};
+	}
 
 	friend bool operator==(const RingBuffer &a, const RingBuffer &b) {
 		return a.size_ == b.size_ && std::equal(a.begin(), a.end(), b.begin());
@@ -292,7 +337,8 @@ private:
 		size_     = std::exchange(other.size_, 0);
 	}
 
-	[[nodiscard]] size_type slot(size_type i) const noexcept {
+	[[nodiscard("dropping the storage slot wastes the call")]]
+	size_type slot(size_type i) const noexcept {
 		return (head_ + i) & (capacity_ - 1);
 	}
 

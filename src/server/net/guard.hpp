@@ -22,7 +22,8 @@ enum class Violation : uint8_t {
 	Count_, ///< Number of kinds; not a violation.
 };
 
-[[nodiscard]] std::string_view format_as(Violation violation) noexcept;
+[[nodiscard("dropping the violation name wastes the call")]]
+std::string_view format_as(Violation violation) noexcept;
 
 /**
  * \brief The admission-control layer between the network and the session logic.
@@ -40,7 +41,8 @@ public:
 	/// Proof of admission: only admit() makes one. Movable, and gives the
 	/// client slot back when the last holder lets go (a moved-from ticket
 	/// holds nothing).
-	class [[nodiscard]] Ticket {
+	class [[nodiscard("a dropped ticket gives the client slot back at once")]]
+	Ticket {
 	private:
 		friend class NetGuard;
 
@@ -61,17 +63,19 @@ public:
 	NetGuard &operator=(const NetGuard &) = delete;
 
 	/// A slot for one more client, or TooManyClients.
-	[[nodiscard]] std::expected<Ticket, Violation> admit() noexcept;
+	[[nodiscard("dropping the ticket gives the client slot back at once")]]
+	std::expected<Ticket, Violation> admit() noexcept;
 
 	/// Whether \p pending buffered, unparsed bytes are within the limit.
-	[[nodiscard]] std::expected<void, Violation>
-	check_input(size_t pending) const noexcept;
+	[[nodiscard("the error is the only sign the query buffer is too big")]]
+	std::expected<void, Violation> check_input(size_t pending) const noexcept;
 
 	/// Whether \p replies bytes of unsent replies are within the limit.
-	[[nodiscard]] std::expected<void, Violation>
-	check_output(size_t replies) const noexcept;
+	[[nodiscard("the error is the only sign replies are over the limit")]]
+	std::expected<void, Violation> check_output(size_t replies) const noexcept;
 
-	[[nodiscard]] const NetLimits &limits() const noexcept;
+	[[nodiscard("dropping the configured limits wastes the call")]]
+	const NetLimits &limits() const noexcept;
 
 	/// Log and count a violation by the client \p peer. \p observed is the
 	/// measured value that exceeded the limit (0 when there is none).
@@ -79,13 +83,16 @@ public:
 				size_t observed) noexcept;
 
 	/// How many times \p violation has been recorded.
-	[[nodiscard]] uint64_t count(Violation violation) const noexcept;
+	[[nodiscard("dropping the violation count wastes the call")]]
+	uint64_t count(Violation violation) const noexcept;
 
 	/// Connections admitted since the server started.
-	[[nodiscard]] uint64_t admitted() const noexcept;
+	[[nodiscard("dropping the count of connections admitted wastes the call")]]
+	uint64_t admitted() const noexcept;
 
 	/// Clients currently admitted.
-	[[nodiscard]] size_t clients() const noexcept;
+	[[nodiscard("dropping the client count wastes the call")]]
+	size_t clients() const noexcept;
 
 private:
 	NetLimits limits_;

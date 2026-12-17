@@ -23,7 +23,7 @@ public:
 	explicit FileBuf(DurableFile &file) : file_(file) { reset_buffer(); }
 
 	/// Write what is buffered to the file.
-	[[nodiscard]] std::error_code flush_pending() {
+	std::error_code flush_pending() {
 		const auto pending = static_cast<std::size_t>(pptr() - pbase());
 		if (pending == 0) return {};
 		if (const auto err =

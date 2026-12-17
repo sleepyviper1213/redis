@@ -50,23 +50,21 @@ std::expected<NetGuard::Ticket, Violation> NetGuard::admit() noexcept {
 	return Ticket{this};
 }
 
-[[nodiscard]] std::expected<void, Violation>
+std::expected<void, Violation>
 NetGuard::check_input(size_t pending) const noexcept {
 	if (pending > limits_.max_query_buffer)
 		REDIS_FAILED(Violation::QueryBufferFull);
 	return {};
 }
 
-[[nodiscard]] std::expected<void, Violation>
+std::expected<void, Violation>
 NetGuard::check_output(size_t replies) const noexcept {
 	if (replies > limits_.max_output_buffer)
 		REDIS_FAILED(Violation::OutputBufferFull);
 	return {};
 }
 
-[[nodiscard]] const NetLimits &NetGuard::limits() const noexcept {
-	return limits_;
-}
+const NetLimits &NetGuard::limits() const noexcept { return limits_; }
 
 void NetGuard::record(Violation violation, std::string_view peer,
 					  size_t observed) noexcept {
@@ -80,16 +78,16 @@ void NetGuard::record(Violation violation, std::string_view peer,
 			   limit_of(limits_, violation));
 }
 
-[[nodiscard]] uint64_t NetGuard::count(Violation violation) const noexcept {
+uint64_t NetGuard::count(Violation violation) const noexcept {
 	return counts_[static_cast<size_t>(violation)].load(
 		std::memory_order_relaxed);
 }
 
-[[nodiscard]] uint64_t NetGuard::admitted() const noexcept {
+uint64_t NetGuard::admitted() const noexcept {
 	return admitted_.load(std::memory_order_relaxed);
 }
 
-[[nodiscard]] size_t NetGuard::clients() const noexcept {
+size_t NetGuard::clients() const noexcept {
 	return clients_.load(std::memory_order_relaxed);
 }
 

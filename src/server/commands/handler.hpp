@@ -27,8 +27,8 @@ public:
 	 * RESP-encoded reply. Malformed requests yield an error reply, never a
 	 * throw.
 	 */
-	[[nodiscard]] std::string execute(CommandContext &ctx,
-									  const resp::Value &request) const;
+	[[nodiscard("dropping the reply leaves the client without one")]]
+	std::string execute(CommandContext &ctx, const resp::Value &request) const;
 
 	/**
 	 * \brief Like the above, but appends the reply to \p out.

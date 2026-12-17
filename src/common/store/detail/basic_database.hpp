@@ -84,7 +84,8 @@ public:
 		  by_deadline_(typename DeadlineIndex::allocator_type(alloc)),
 		  expired_(rebound<Key>(alloc)) {}
 
-	[[nodiscard]] allocator_type get_allocator() const noexcept {
+	[[nodiscard("dropping the keyspace allocator wastes the call")]]
+	allocator_type get_allocator() const noexcept {
 		return alloc_;
 	}
 
@@ -118,7 +119,8 @@ public:
 	 */
 	void track_expired(bool is_on) noexcept { is_tracking_expired_ = is_on; }
 
-	[[nodiscard]] bool has_expired() const noexcept {
+	[[nodiscard("ignoring whether keys await draining wastes the call")]]
+	bool has_expired() const noexcept {
 		return !expired_.empty();
 	}
 
@@ -133,7 +135,8 @@ public:
 	 * \brief Look up \p key, removing it first if it has expired.
 	 * \return The value, or nullptr if the key does not exist.
 	 */
-	[[nodiscard]] Object *find(std::string_view key) {
+	[[nodiscard("dropping the object found wastes the lookup")]]
+	Object *find(std::string_view key) {
 		owner_.check();
 		if (expire_if_due(key)) {
 			++misses_;
@@ -151,12 +154,19 @@ public:
 
 	/// Lookups that found a key / did not (an expired key counts as not),
 	/// including those made on the way to a write. For INFO.
-	[[nodiscard]] uint64_t keyspace_hits() const noexcept { return hits_; }
+	[[nodiscard("dropping the keyspace hit count wastes the call")]]
+	uint64_t keyspace_hits() const noexcept {
+		return hits_;
+	}
 
-	[[nodiscard]] uint64_t keyspace_misses() const noexcept { return misses_; }
+	[[nodiscard("dropping the keyspace miss count wastes the call")]]
+	uint64_t keyspace_misses() const noexcept {
+		return misses_;
+	}
 
 	/// Keys removed because their deadline passed, lazily or actively.
-	[[nodiscard]] uint64_t expired_keys() const noexcept {
+	[[nodiscard("dropping the count of expired keys wastes the call")]]
+	uint64_t expired_keys() const noexcept {
 		return expired_count_;
 	}
 
@@ -166,7 +176,8 @@ public:
 	 *         another type.
 	 */
 	template <typename T>
-	[[nodiscard]] std::expected<T *, WrongType> find_as(std::string_view key) {
+	[[nodiscard("the error is the only sign the key holds another type")]]
+	std::expected<T *, WrongType> find_as(std::string_view key) {
 		Object *object = find(key);
 		if (object == nullptr) return nullptr;
 		if (T *value = object->template as<T>()) return value;
@@ -180,8 +191,8 @@ public:
 	 * \return nullptr if the key does not exist; WrongType if it holds
 	 *         another type.
 	 */
-	[[nodiscard]] std::expected<Object *, WrongType>
-	find_string(std::string_view key) {
+	[[nodiscard("the error is the only sign the key holds another type")]]
+	std::expected<Object *, WrongType> find_string(std::string_view key) {
 		Object *object = find(key);
 		if (object == nullptr || object->type() == ObjectType::String)
 			return object;
@@ -192,7 +203,8 @@ public:
 	 * \brief Like find_string(), but stores an empty string when the key is
 	 * missing. Used by APPEND.
 	 */
-	[[nodiscard]] std::expected<Object *, WrongType>
+	[[nodiscard("the error is the only sign the key holds another type")]]
+	std::expected<Object *, WrongType>
 	find_or_create_string(std::string_view key) {
 		auto found = find_string(key);
 		if (!found || *found != nullptr) return found;
@@ -207,8 +219,8 @@ public:
 	 * missing. Used by commands that write to collections (LPUSH, SADD, ...).
 	 */
 	template <typename T>
-	[[nodiscard]] std::expected<T *, WrongType>
-	find_or_create(std::string_view key) {
+	[[nodiscard("the error is the only sign the key holds another type")]]
+	std::expected<T *, WrongType> find_or_create(std::string_view key) {
 		auto found = find_as<T>(key);
 		if (!found || *found != nullptr) return found;
 		auto [it, _] =
@@ -277,16 +289,23 @@ public:
 		if (empty) erase(key);
 	}
 
-	[[nodiscard]] bool contains(std::string_view key) {
+	[[nodiscard("ignoring whether the key exists wastes the call")]]
+	bool contains(std::string_view key) {
 		return find(key) != nullptr;
 	}
 
 	/// Number of keys, including expired ones not yet removed.
-	[[nodiscard]] size_t size() const noexcept { return dict_.size(); }
+	[[nodiscard("dropping the count of keys wastes the call")]]
+	size_t size() const noexcept {
+		return dict_.size();
+	}
 
 	/// Number of keys with an expiry set, including expired ones not yet
 	/// removed.
-	[[nodiscard]] size_t expiring() const noexcept { return expires_.size(); }
+	[[nodiscard("dropping the count of keys with an expiry wastes the call")]]
+	size_t expiring() const noexcept {
+		return expires_.size();
+	}
 
 	/**
 	 * \brief Ask the CPU to start loading the table memory a lookup of \p key
@@ -321,7 +340,8 @@ public:
 	 */
 	void track_lru(bool is_on) noexcept { is_tracking_lru_ = is_on; }
 
-	[[nodiscard]] bool is_tracking_lru() const noexcept {
+	[[nodiscard("ignoring whether LRU stamping is on wastes the call")]]
+	bool is_tracking_lru() const noexcept {
 		return is_tracking_lru_;
 	}
 
@@ -332,16 +352,20 @@ public:
 			static_cast<uint32_t>(seconds.count()) & Object::LRU_CLOCK_MASK;
 	}
 
-	[[nodiscard]] uint32_t lru_clock() const noexcept { return lru_clock_; }
+	[[nodiscard("dropping the access clock wastes the call")]]
+	uint32_t lru_clock() const noexcept {
+		return lru_clock_;
+	}
 
 	/// Seconds since \p object was last stamped, modulo 2^24.
-	[[nodiscard]] std::chrono::seconds
-	idle(const Object &object) const noexcept {
+	[[nodiscard("ignoring how long the object has been idle wastes the call")]]
+	std::chrono::seconds idle(const Object &object) const noexcept {
 		return std::chrono::seconds{idle_since(object.lru_clock())};
 	}
 
 	/// Keys removed by evict_one().
-	[[nodiscard]] uint64_t evicted_keys() const noexcept {
+	[[nodiscard("dropping the count of evicted keys wastes the call")]]
+	uint64_t evicted_keys() const noexcept {
 		return evicted_count_;
 	}
 
@@ -391,7 +415,8 @@ public:
 	};
 
 	/// What set_expiry() did.
-	enum class [[nodiscard]] ExpiryResult : uint8_t {
+	enum class [[nodiscard("ignoring it hides whether the deadline was "
+						   "set")]] ExpiryResult : uint8_t {
 		Refused, ///< no such key, or the options said no: nothing changed
 		Deleted, ///< the deadline was already past: the key is gone
 		Set,     ///< the key has the deadline
@@ -441,7 +466,8 @@ public:
 	 * \brief The deadline of \p key, or std::nullopt if it has none. The key
 	 * must exist; check with contains() or find() first.
 	 */
-	[[nodiscard]] std::optional<time_point> expiry(std::string_view key) const {
+	[[nodiscard("dropping the key's deadline wastes the lookup")]]
+	std::optional<time_point> expiry(std::string_view key) const {
 		owner_.check();
 		const auto it = expires_.find(key);
 		if (it == expires_.end()) return std::nullopt;
@@ -501,15 +527,17 @@ private:
 	using DeadlineIndex = std::set<std::pair<time_point, Key>, std::less<>,
 								   rebound<std::pair<time_point, Key>>>;
 
-	[[nodiscard]] Key make_key(std::string_view key) const {
+	[[nodiscard("dropping an owned copy of the key wastes the call")]]
+	Key make_key(std::string_view key) const {
 		return Key(key, rebound<char>(alloc_));
 	}
 
 	/// Whether \p options let a key, whose deadline is at \p it (end() if it
 	/// has none), get the deadline \p timer.
-	[[nodiscard]] bool is_allowed(ExpireOptions options,
-								  KeyMap<time_point>::const_iterator it,
-								  DeadlineTimer timer) const {
+	[[nodiscard("ignoring whether the options allow it wastes the call")]]
+	bool is_allowed(ExpireOptions options,
+					KeyMap<time_point>::const_iterator it,
+					DeadlineTimer timer) const {
 		if (!(options.is_nx || options.is_xx || options.is_gt || options.is_lt))
 			return true;
 		const bool has_deadline = it != expires_.end();
@@ -539,7 +567,8 @@ private:
 		if (is_tracking_lru_) object.set_lru_clock(lru_clock_);
 	}
 
-	[[nodiscard]] uint32_t idle_since(uint32_t clock) const noexcept {
+	[[nodiscard("dropping the seconds idle since the clock wastes the call")]]
+	uint32_t idle_since(uint32_t clock) const noexcept {
 		return (lru_clock_ - clock) & Object::LRU_CLOCK_MASK;
 	}
 

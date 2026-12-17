@@ -22,17 +22,18 @@ namespace redis {
  * to_std_sys_milliseconds(). from_std_time_point() rejects at compile time
  * the one input type that would be unsafe.
  */
-class DateTime {
+class [[nodiscard("a dropped DateTime wastes the call that made it")]]
+DateTime {
 public:
 	/// The Unix epoch.
 	DateTime() noexcept = default;
 
 	/// The current time, from std::chrono::system_clock.
-	[[nodiscard]] static DateTime current() noexcept;
+	static DateTime current() noexcept;
 
 	/// Construction from Unix timestamps; seconds saturate on overflow.
-	[[nodiscard]] static DateTime from_msecs_since_epoch(int64_t ms) noexcept;
-	[[nodiscard]] static DateTime from_secs_since_epoch(int64_t secs) noexcept;
+	static DateTime from_msecs_since_epoch(int64_t ms) noexcept;
+	static DateTime from_secs_since_epoch(int64_t secs) noexcept;
 
 	/**
 	 * \brief From a standard system-clock time point of any integral
@@ -45,7 +46,7 @@ public:
 	 * would be undefined behaviour, so such a time point does not compile.
 	 */
 	template <typename Duration>
-	[[nodiscard]] static DateTime
+	static DateTime
 	from_std_time_point(std::chrono::sys_time<Duration> tp) noexcept {
 		static_assert(std::is_integral_v<typename Duration::rep>,
 					  "a floating-point time point cannot be converted safely");
@@ -69,13 +70,15 @@ public:
 
 	/// The instants before and after every other one. A DateTime is never
 	/// "null" or invalid: arithmetic that would leave the range lands here.
-	[[nodiscard]] static DateTime distant_past() noexcept;
-	[[nodiscard]] static DateTime distant_future() noexcept;
+	static DateTime distant_past() noexcept;
+	static DateTime distant_future() noexcept;
 
-	[[nodiscard]] int64_t to_msecs_since_epoch() const noexcept;
+	[[nodiscard("dropping the milliseconds since the epoch wastes the call")]]
+	int64_t to_msecs_since_epoch() const noexcept;
 
 	/// Whole seconds, rounded down
-	[[nodiscard]] int64_t to_secs_since_epoch() const noexcept;
+	[[nodiscard("dropping the whole seconds since the epoch wastes the call")]]
+	int64_t to_secs_since_epoch() const noexcept;
 
 	/**
 	 * \brief This instant as a standard system-clock time point, for
@@ -90,16 +93,19 @@ public:
 	 * conversions overflow. Compare with distant_past() / distant_future()
 	 * first, or stay in milliseconds.
 	 */
-	[[nodiscard]] std::chrono::sys_time<std::chrono::milliseconds>
+	[[nodiscard("dropping the system-clock time point wastes the call")]]
+	std::chrono::sys_time<std::chrono::milliseconds>
 	to_std_sys_milliseconds() const noexcept;
 
 	/// This instant moved by \p ms / \p secs, saturating.
-	[[nodiscard]] DateTime add_msecs(int64_t ms) const noexcept;
-	[[nodiscard]] DateTime add_secs(int64_t secs) const noexcept;
+	DateTime add_msecs(int64_t ms) const noexcept;
+	DateTime add_secs(int64_t secs) const noexcept;
 
 	/// Milliseconds from this instant to \p other, negative if \p other is
 	/// earlier; saturating.
-	[[nodiscard]] int64_t msecs_to(DateTime other) const noexcept;
+	[[nodiscard(
+		"dropping the milliseconds between the instants wastes the call")]]
+	int64_t msecs_to(DateTime other) const noexcept;
 
 	friend std::strong_ordering operator<=>(DateTime,
 											DateTime) noexcept = default;

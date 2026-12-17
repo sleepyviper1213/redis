@@ -72,7 +72,7 @@ public:
 	}
 
 	/// What was recorded, if anything.
-	[[nodiscard]] std::optional<std::string> &message() { return message_; }
+	std::optional<std::string> &message() { return message_; }
 
 private:
 	std::once_flag once_;

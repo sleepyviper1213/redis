@@ -89,7 +89,8 @@ public:
 		std::error_code ignored;
 		fs::remove_all(path_, ignored);
 	}
-	[[nodiscard]] const fs::path &path() const { return path_; }
+
+	const fs::path &path() const { return path_; }
 
 private:
 	fs::path path_;

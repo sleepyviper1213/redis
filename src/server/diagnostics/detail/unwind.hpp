@@ -19,7 +19,8 @@ namespace redis::diagnostics::detail {
 
 /// Where frame records may be: the stack, or everything when it is unknown
 /// (the read then rejects what is not mapped).
-struct StackRange {
+struct [[nodiscard("dropping the stack bounds wastes the call")]]
+StackRange {
 	std::uintptr_t low  = 0;
 	std::uintptr_t high = std::numeric_limits<std::uintptr_t>::max();
 };

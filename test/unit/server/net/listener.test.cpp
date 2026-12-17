@@ -143,7 +143,7 @@ public:
 	void stop() { listener_->stop(); }
 
 	/// Whether the accept loop ended with an error rather than by stopping.
-	[[nodiscard]] bool loop_failed() const { return loop_failed_; }
+	bool loop_failed() const { return loop_failed_; }
 
 	/// Requires the accept loop and every session to finish within \p limit;
 	/// see test::require_finishes_within.

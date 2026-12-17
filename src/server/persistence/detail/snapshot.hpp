@@ -13,8 +13,9 @@ namespace redis::persistence::detail {
  * before renaming it into place. Unique per process, so a SAVE and a BGSAVE
  * child never share one. A save that is killed leaves it behind.
  */
-[[nodiscard]] std::filesystem::path
-snapshot_temp_path(const std::filesystem::path &file, os::pid_type pid);
+[[nodiscard("dropping the temporary snapshot path wastes the call")]]
+std::filesystem::path snapshot_temp_path(const std::filesystem::path &file,
+										 os::pid_type pid);
 
 /**
  * \brief Write every live key of \p db to \p file, atomically.
@@ -28,7 +29,8 @@ snapshot_temp_path(const std::filesystem::path &file, os::pid_type pid);
  *
  * The format is this project's own (see snapshot.cpp), not Redis' RDB.
  */
-[[nodiscard]] std::expected<void, PersistError>
+[[nodiscard("the error is the only sign the snapshot was not saved")]]
+std::expected<void, PersistError>
 save_snapshot(const Database &db, const std::filesystem::path &file);
 
 /**
@@ -40,7 +42,8 @@ save_snapshot(const Database &db, const std::filesystem::path &file);
  * after it may still refer to such keys, and are followed by the DEL that
  * removes them.
  */
-[[nodiscard]] std::expected<void, PersistError>
+[[nodiscard("the error is the only sign the snapshot was not loaded")]]
+std::expected<void, PersistError>
 load_snapshot(Database &db, const std::filesystem::path &file,
 			  bool is_keeping_expired = false);
 

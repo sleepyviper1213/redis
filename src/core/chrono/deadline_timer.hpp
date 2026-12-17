@@ -20,7 +20,8 @@ namespace detail {
  * overflowing. Integral counts only: a floating-point count could be NaN.
  */
 template <class To, class Rep, class Period>
-[[nodiscard]] constexpr To
+[[nodiscard("dropping the clamped duration wastes the call")]]
+constexpr To
 saturating_duration_cast(std::chrono::duration<Rep, Period> d) noexcept {
 	static_assert(std::is_integral_v<Rep> &&
 					  std::is_integral_v<typename To::rep>,
@@ -51,20 +52,21 @@ saturating_duration_cast(std::chrono::duration<Rep, Period> d) noexcept {
  * deadlines that are Unix times (DeadlineTimer); TickClock on the hot path.
  */
 template <Clock C = std::chrono::steady_clock>
-class BasicDeadlineTimer {
+class [[nodiscard("a deadline that is dropped is never checked")]]
+BasicDeadlineTimer {
 public:
 	using clock      = C;
 	using duration   = typename C::duration;
 	using time_point = typename C::time_point;
 
 	/// A deadline at \p deadline.
-	[[nodiscard]] static BasicDeadlineTimer at(time_point deadline) noexcept {
+	static BasicDeadlineTimer at(time_point deadline) noexcept {
 		return BasicDeadlineTimer(deadline);
 	}
 
 	/// A deadline \p from_now after now; saturating. Negative is in the past.
 	template <class Rep, class Period>
-	[[nodiscard]] static BasicDeadlineTimer
+	static BasicDeadlineTimer
 	after(std::chrono::duration<Rep, Period> from_now) noexcept {
 		const auto now = C::now().time_since_epoch().count();
 		const auto by =
@@ -73,22 +75,28 @@ public:
 	}
 
 	/// A deadline that never passes.
-	[[nodiscard]] static BasicDeadlineTimer forever() noexcept {
+	static BasicDeadlineTimer forever() noexcept {
 		return BasicDeadlineTimer(time_point::max());
 	}
 
-	[[nodiscard]] time_point deadline() const noexcept { return deadline_; }
+	[[nodiscard("dropping the deadline wastes the call")]]
+	time_point deadline() const noexcept {
+		return deadline_;
+	}
 
-	[[nodiscard]] bool is_forever() const noexcept {
+	[[nodiscard("ignoring whether the deadline never passes wastes the call")]]
+	bool is_forever() const noexcept {
 		return deadline_ == time_point::max();
 	}
 
-	[[nodiscard]] bool has_expired() const noexcept {
+	[[nodiscard("ignoring whether the deadline has passed wastes the call")]]
+	bool has_expired() const noexcept {
 		return C::now() >= deadline_;
 	}
 
 	/// Time left, clamped to zero once the deadline has passed.
-	[[nodiscard]] duration remaining_time() const noexcept {
+	[[nodiscard("dropping the time left before the deadline wastes the call")]]
+	duration remaining_time() const noexcept {
 		const auto left = sub_sat(deadline_.time_since_epoch().count(),
 								  C::now().time_since_epoch().count());
 		return left > 0 ? duration(left) : duration::zero();
@@ -98,33 +106,33 @@ public:
 	// EXPIREAT, PXAT, snapshot and append-only-file deadlines).
 
 	/// A deadline at \p deadline.
-	[[nodiscard]] static BasicDeadlineTimer at(DateTime deadline) noexcept
+	static BasicDeadlineTimer at(DateTime deadline) noexcept
 		requires std::same_as<C, WallTime>
 	{
 		return at(deadline.to_std_sys_milliseconds());
 	}
 
 	/// A deadline at an absolute Unix time (EXPIREAT, PEXPIREAT); saturating.
-	[[nodiscard]] static BasicDeadlineTimer at_s(int64_t unix_secs) noexcept
+	static BasicDeadlineTimer at_s(int64_t unix_secs) noexcept
 		requires std::same_as<C, WallTime>
 	{
 		return at(DateTime::from_secs_since_epoch(unix_secs));
 	}
 
-	[[nodiscard]] static BasicDeadlineTimer at_ms(int64_t unix_ms) noexcept
+	static BasicDeadlineTimer at_ms(int64_t unix_ms) noexcept
 		requires std::same_as<C, WallTime>
 	{
 		return at(DateTime::from_msecs_since_epoch(unix_ms));
 	}
 
 	/// A deadline \p secs / \p millis after now (EXPIRE, PEXPIRE); saturating.
-	[[nodiscard]] static BasicDeadlineTimer after_s(int64_t secs) noexcept
+	static BasicDeadlineTimer after_s(int64_t secs) noexcept
 		requires std::same_as<C, WallTime>
 	{
 		return after(std::chrono::seconds(secs));
 	}
 
-	[[nodiscard]] static BasicDeadlineTimer after_ms(int64_t millis) noexcept
+	static BasicDeadlineTimer after_ms(int64_t millis) noexcept
 		requires std::same_as<C, WallTime>
 	{
 		return after(std::chrono::milliseconds(millis));
@@ -132,14 +140,15 @@ public:
 
 	/// The deadline as milliseconds since the Unix epoch, for the wire and
 	/// the files, which exchange POSIX times.
-	[[nodiscard]] int64_t millis_since_epoch() const noexcept
+	[[nodiscard("dropping the deadline as Unix milliseconds wastes the call")]]
+	int64_t millis_since_epoch() const noexcept
 		requires std::same_as<C, WallTime>
 	{
 		return deadline_.time_since_epoch().count();
 	}
 
 	/// The deadline as a DateTime: exact, both being Unix milliseconds.
-	[[nodiscard]] DateTime date_time() const noexcept
+	DateTime date_time() const noexcept
 		requires std::same_as<C, WallTime>
 	{
 		return DateTime::from_msecs_since_epoch(millis_since_epoch());

@@ -23,9 +23,13 @@ public:
 		return ctx_ && !ctx_->err;
 	}
 
-	[[nodiscard]] bool valid() const { return ctx_ && !ctx_->err; }
+	[[nodiscard("ignoring whether the connection is usable wastes the call")]]
+	bool valid() const {
+		return ctx_ && !ctx_->err;
+	}
 
-	[[nodiscard]] const char *error() const {
+	[[nodiscard("dropping the connection error message wastes the call")]]
+	const char *error() const {
 		return ctx_ ? ctx_->errstr : "No context";
 	}
 
@@ -49,9 +53,15 @@ public:
 			redisCommand(context.ctx_.get(), format, args...)));
 	}
 
-	[[nodiscard]] bool valid() const { return rep_ != nullptr; }
+	[[nodiscard("ignoring whether a reply arrived wastes the call")]]
+	bool valid() const {
+		return rep_ != nullptr;
+	}
 
-	[[nodiscard]] redisReply *get() const { return rep_.get(); }
+	[[nodiscard("dropping the reply wastes the call")]]
+	redisReply *get() const {
+		return rep_.get();
+	}
 
 private:
 	struct Deleter {
@@ -75,11 +85,15 @@ public:
 		if (!context_.connect(host, port)) error_ = context_.error();
 	}
 
-	[[nodiscard]] bool is_connected() const {
+	[[nodiscard("ignoring whether the client connected wastes the call")]]
+	bool is_connected() const {
 		return context_.valid() && error_.empty();
 	}
 
-	[[nodiscard]] const std::string &last_error() const { return error_; }
+	[[nodiscard("dropping the last error message wastes the call")]]
+	const std::string &last_error() const {
+		return error_;
+	}
 
 	// raw command
 	template <typename... Args>

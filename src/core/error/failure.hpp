@@ -32,8 +32,8 @@ namespace redis {
  * outlive the failing call.
  */
 template <typename Kind>
-    requires std::is_scoped_enum_v<Kind>
-struct Failure {
+	requires std::is_scoped_enum_v<Kind>
+struct [[nodiscard("a dropped error is never reported")]] Failure {
 	Kind kind;
 	/// What the system said, when a call failed.
 	std::error_code cause{};

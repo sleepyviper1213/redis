@@ -44,13 +44,14 @@ public:
 		stat.nanos += static_cast<uint64_t>(took.count());
 	}
 
-	[[nodiscard]] uint64_t commands_processed() const noexcept {
+	[[nodiscard("dropping the count of commands processed wastes the call")]]
+	uint64_t commands_processed() const noexcept {
 		return commands_.load(std::memory_order_relaxed);
 	}
 
 	/// The per-command figures, by name.
-	[[nodiscard]] std::vector<std::pair<std::string_view, CommandStat>>
-	by_command() const {
+	[[nodiscard("dropping the per-command figures wastes the call")]]
+	std::vector<std::pair<std::string_view, CommandStat>> by_command() const {
 		std::vector<std::pair<std::string_view, CommandStat>> all(
 			per_command_.begin(), per_command_.end());
 		std::ranges::sort(all, std::less<>{}, &decltype(all)::value_type::first);
@@ -73,11 +74,13 @@ public:
 		sampled_.start();
 	}
 
-	[[nodiscard]] uint64_t ops_per_sec() const noexcept {
+	[[nodiscard("dropping the sampled ops per second wastes the call")]]
+	uint64_t ops_per_sec() const noexcept {
 		return ops_per_sec_.load(std::memory_order_relaxed);
 	}
 
-	[[nodiscard]] std::chrono::seconds uptime() const noexcept {
+	[[nodiscard("dropping the uptime wastes the call")]]
+	std::chrono::seconds uptime() const noexcept {
 		return started_.duration_elapsed<std::chrono::seconds>();
 	}
 

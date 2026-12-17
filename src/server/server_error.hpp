@@ -35,8 +35,10 @@ struct ServerError {
 
 /// `{}`: the sentence. `{:?}` / `{:#?}`: the kind, the source error in its own
 /// Debug form, and the detail. @see DisplayDebugFormatter
-[[nodiscard]] std::string display(const ServerError &error);
-[[nodiscard]] std::string debug_repr(const ServerError &error, bool is_pretty);
+[[nodiscard("dropping the error sentence wastes the call")]]
+std::string display(const ServerError &error);
+[[nodiscard("dropping the debug text wastes the call")]]
+std::string debug_repr(const ServerError &error, bool is_pretty);
 
 } // namespace redis
 

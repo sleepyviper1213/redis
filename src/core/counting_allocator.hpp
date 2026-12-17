@@ -32,7 +32,8 @@ public:
 	constexpr CountingAllocator( // NOLINT(google-explicit-constructor)
 		const CountingAllocator<U> & /*other*/) noexcept {}
 
-	[[nodiscard]] T *allocate(std::size_t count) {
+	[[nodiscard("dropping the pointer leaks the allocation")]]
+	T *allocate(std::size_t count) {
 		T *block = std::allocator<T>{}.allocate(count);
 		in_use_.fetch_add(count * sizeof(T), std::memory_order_relaxed);
 		return block;
@@ -51,7 +52,8 @@ public:
 
 	/// Bytes allocated through any CountingAllocator and not yet freed. This is
 	/// what was asked for; the allocator's own bookkeeping is not included.
-	[[nodiscard]] static std::size_t bytes_in_use() noexcept {
+	[[nodiscard("dropping the bytes in use wastes the call")]]
+	static std::size_t bytes_in_use() noexcept {
 		return in_use_.load(std::memory_order_relaxed);
 	}
 

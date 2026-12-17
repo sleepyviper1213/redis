@@ -67,7 +67,8 @@ public:
 	WithinTtlMatcher(std::chrono::seconds seconds, std::chrono::seconds margin)
 		: seconds_(seconds), margin_(margin) {}
 
-	[[nodiscard]] bool match(std::string_view reply) const {
+	[[nodiscard("ignoring whether the TTL matches wastes the call")]]
+	bool match(std::string_view reply) const {
 		constexpr std::string_view END = "\r\n";
 		if (!reply.starts_with(':') || !reply.ends_with(END)) return false;
 		const auto number =
@@ -77,7 +78,8 @@ public:
 		return left <= seconds_ && left >= seconds_ - margin_;
 	}
 
-	[[nodiscard]] std::string describe() const override {
+	[[nodiscard("dropping the description wastes the call")]]
+	std::string describe() const override {
 		return fmt::format("is a TTL of {}, or up to {} less",
 						   seconds_,
 						   margin_);
@@ -89,9 +91,9 @@ private:
 };
 
 /// CHECK_THAT(server.run({"TTL", key}), WithinTtl(100s)).
-[[nodiscard]] inline WithinTtlMatcher
-WithinTtl(std::chrono::seconds seconds,
-		  std::chrono::seconds margin = TTL_MARGIN) {
+[[nodiscard("dropping the matcher wastes the call")]]
+inline WithinTtlMatcher WithinTtl(std::chrono::seconds seconds,
+								  std::chrono::seconds margin = TTL_MARGIN) {
 	return {seconds, margin};
 }
 

@@ -61,7 +61,8 @@ public:
 	Conversation &operator=(Conversation &&)      = delete;
 	~Conversation()                               = default;
 
-	[[nodiscard]] std::span<char> read_buffer() noexcept;
+	[[nodiscard("without the buffer nothing can be read")]]
+	std::span<char> read_buffer() noexcept;
 
 	/**
 	 * \brief Take in the first \p bytes of read_buffer().
@@ -69,7 +70,8 @@ public:
 	 * (threaded) no complete request, and when the client is over its query
 	 * buffer limit, which ends the conversation and is counted.
 	 */
-	[[nodiscard]] bool ingest_read_bytes(size_t bytes);
+	[[nodiscard("false is the only sign there is nothing to run")]]
+	bool ingest_read_bytes(size_t bytes);
 
 	/**
 	 * \brief Execute what ingest_read_bytes() took in.
@@ -80,7 +82,8 @@ public:
 	 */
 	void execute_ingested_requests();
 
-	[[nodiscard]] std::string_view unsent_replies() const noexcept;
+	[[nodiscard("dropping the unsent replies wastes the call")]]
+	std::string_view unsent_replies() const noexcept;
 
 	void discard_sent_replies() noexcept { replies_.clear(); }
 
@@ -99,9 +102,11 @@ public:
 	/// End, keeping the replies: an I/O failure the session has logged.
 	void end_keeping_replies() noexcept { is_done_ = true; }
 
-	[[nodiscard]] bool is_over() const noexcept;
+	[[nodiscard("ignoring whether the conversation has ended wastes the call")]]
+	bool is_over() const noexcept;
 
-	[[nodiscard]] std::string_view peer() const noexcept;
+	[[nodiscard("dropping the peer address wastes the call")]]
+	std::string_view peer() const noexcept;
 
 	static constexpr size_t READ_CHUNK_SIZE = 16uz * 1024;
 	static_assert(READ_CHUNK_SIZE > 0, "a read needs room");

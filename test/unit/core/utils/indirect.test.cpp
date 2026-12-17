@@ -46,7 +46,7 @@ struct indirect_tagged_allocator {
 	explicit indirect_tagged_allocator(const indirect_tagged_allocator<U> &o)
 		: tag(o.tag) {}
 
-	[[nodiscard]] T *allocate(std::size_t n) {
+	T *allocate(std::size_t n) {
 		return static_cast<T *>(::operator new(n * sizeof(T)));
 	}
 

@@ -31,11 +31,12 @@ public:
 	~SnapshotManager();
 
 	/// Synchronous save (SAVE). Blocks the caller until the file is durable.
-	[[nodiscard]] std::expected<void, persistence::PersistError>
-	save(const Database &db);
+	[[nodiscard("the error is the only sign the save failed")]]
+	std::expected<void, persistence::PersistError> save(const Database &db);
 
 	/// Start a background save (BGSAVE). Fails if one is already running.
-	[[nodiscard]] std::expected<void, persistence::PersistError>
+	[[nodiscard("the error is the only sign the save did not start")]]
+	std::expected<void, persistence::PersistError>
 	background_save(const Database &db);
 
 	/// Collect a finished background save, if any. Never blocks.
@@ -49,15 +50,17 @@ public:
 	void cancel_background_save();
 
 	/// Load the snapshot file into \p db. A missing file is not an error.
-	[[nodiscard]] std::expected<void, persistence::PersistError>
-	load(Database &db);
+	[[nodiscard("the error is the only sign the snapshot was not loaded")]]
+	std::expected<void, persistence::PersistError> load(Database &db);
 
-	[[nodiscard]] bool is_background_save_in_progress() const noexcept;
+	[[nodiscard("ignoring whether a save is running wastes the call")]]
+	bool is_background_save_in_progress() const noexcept;
 
 	/// Time of the last successful snapshot; server start if there was none.
-	[[nodiscard]] DateTime last_snapshot() const noexcept;
+	DateTime last_snapshot() const noexcept;
 
-	[[nodiscard]] const std::filesystem::path &file() const noexcept;
+	[[nodiscard("dropping the snapshot file path wastes the call")]]
+	const std::filesystem::path &file() const noexcept;
 
 private:
 	void finish_background_save(const os::ChildResult &result);

@@ -46,7 +46,8 @@ public:
 
 	/// Completes once every session has finished. Only meaningful after
 	/// stop(), or once every client has left.
-	[[nodiscard]] stdexec::sender auto drained() noexcept {
+	[[nodiscard("nothing waits for the sessions until the sender is started")]]
+	stdexec::sender auto drained() noexcept {
 		return stdexec::starts_on(drain_context_.get_scheduler(),
 								  scope_.join());
 	}

@@ -28,13 +28,15 @@ public:
 	TimerScheduler(AsioContext &context, boost::asio::steady_timer &timer)
 		: context_(&context), timer_(&timer) {}
 
-	[[nodiscard]] auto schedule() const {
+	[[nodiscard("nothing is scheduled until the sender is started")]]
+	auto schedule() const {
 		return stdexec::schedule(context_->get_scheduler());
 	}
 
 	/// The timer's clock: what exec::now() reads, and what the waits are
 	/// timed on.
-	[[nodiscard]] static std::chrono::steady_clock::time_point now() noexcept {
+	[[nodiscard("dropping the current steady time wastes the call")]]
+	static std::chrono::steady_clock::time_point now() noexcept {
 		return std::chrono::steady_clock::now();
 	}
 
@@ -43,7 +45,8 @@ public:
 	 * is armed then, not when this is called, so one sender restarted every
 	 * round waits the whole time each round.
 	 */
-	[[nodiscard]] stdexec::sender auto
+	[[nodiscard("the timer is not armed until the sender is started")]]
+	stdexec::sender auto
 	schedule_after(std::chrono::steady_clock::duration after) const {
 		return stdexec::just() | stdexec::let_value([timer = timer_, after] {
 				   timer->expires_after(after);

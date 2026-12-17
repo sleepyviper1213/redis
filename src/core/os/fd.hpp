@@ -24,7 +24,8 @@ enum class FdNumber : int {
 };
 
 /// True for a number that names a descriptor.
-[[nodiscard]] constexpr bool is_valid(FdNumber number) noexcept {
+[[nodiscard("ignoring whether the number names a descriptor wastes the call")]]
+constexpr bool is_valid(FdNumber number) noexcept {
 	return std::to_underlying(number) >= 0;
 }
 
@@ -40,7 +41,7 @@ enum class FdNumber : int {
  * The system calls speak int: adopt() takes one in from them and native()
  * hands one back, and those two are the only places that cross.
  */
-class Fd {
+class [[nodiscard("a dropped Fd closes its descriptor at once")]] Fd {
 public:
 	constexpr Fd() noexcept = default;
 	constexpr explicit Fd(FdNumber number) noexcept : number_(number) {}
@@ -60,24 +61,30 @@ public:
 
 	/// Take over what open(), pipe(), socket() and the like returned: a
 	/// descriptor, or -1 for failure (which owns nothing).
-	[[nodiscard]] static constexpr Fd adopt(int native) noexcept {
+	static constexpr Fd adopt(int native) noexcept {
 		return Fd(native >= 0 ? FdNumber{native} : FdNumber::none);
 	}
 
 	/// The descriptor's number. Still owned by this.
-	[[nodiscard]] constexpr FdNumber get() const noexcept { return number_; }
+	[[nodiscard("dropping the descriptor's number wastes the call")]]
+	constexpr FdNumber get() const noexcept {
+		return number_;
+	}
 
 	/// The number as the system calls take it. Still owned by this.
-	[[nodiscard]] constexpr int native() const noexcept {
+	[[nodiscard("dropping the descriptor's number wastes the call")]]
+	constexpr int native() const noexcept {
 		return std::to_underlying(number_);
 	}
 
-	[[nodiscard]] constexpr bool is_open() const noexcept {
+	[[nodiscard("ignoring whether a descriptor is held wastes the call")]]
+	constexpr bool is_open() const noexcept {
 		return is_valid(number_);
 	}
 
 	/// Give the descriptor up without closing it; the caller now owns it.
-	[[nodiscard]] constexpr FdNumber release() noexcept {
+	[[nodiscard("dropping the number leaks the released descriptor")]]
+	constexpr FdNumber release() noexcept {
 		return std::exchange(number_, FdNumber::none);
 	}
 

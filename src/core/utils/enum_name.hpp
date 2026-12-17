@@ -35,7 +35,8 @@ inline constexpr auto qualified_type_name =
 ///         is not one.
 template <typename E>
 	requires std::is_enum_v<E>
-[[nodiscard]] constexpr std::string_view enum_name(E value) noexcept {
+[[nodiscard("dropping the enumerator name wastes the call")]]
+constexpr std::string_view enum_name(E value) noexcept {
 	for (const auto &[name, enumerator] : detail::enumerators<E>)
 		if (enumerator == value) return name;
 	return {};
@@ -45,8 +46,8 @@ template <typename E>
 ///         names.
 template <typename E>
 	requires std::is_enum_v<E>
-[[nodiscard]] constexpr std::optional<E>
-enum_cast(std::string_view name) noexcept {
+[[nodiscard("nullopt is the only sign no enumerator has that name")]]
+constexpr std::optional<E> enum_cast(std::string_view name) noexcept {
 	for (const auto &[candidate, enumerator] : detail::enumerators<E>)
 		if (candidate == name) return enumerator;
 	return std::nullopt;
@@ -55,7 +56,8 @@ enum_cast(std::string_view name) noexcept {
 /// \return The names of the enumerators of \p E, in declaration order.
 template <typename E>
 	requires std::is_enum_v<E>
-[[nodiscard]] constexpr auto enum_names() noexcept {
+[[nodiscard("dropping the enumerator names wastes the call")]]
+constexpr auto enum_names() noexcept {
 	constexpr auto &all = detail::enumerators<E>;
 	std::array<std::string_view, all.size()> names{};
 	for (std::size_t i = 0; i < all.size(); ++i) names[i] = all[i].first;
@@ -66,7 +68,8 @@ template <typename E>
 ///         redis::PersistKind.
 template <typename E>
 	requires std::is_enum_v<E>
-[[nodiscard]] constexpr std::string_view enum_type_name() noexcept {
+[[nodiscard("dropping the enum type name wastes the call")]]
+constexpr std::string_view enum_type_name() noexcept {
 	constexpr std::string_view name =
 		detail::qualified_type_name<E>.string_view();
 	constexpr auto colons = name.rfind("::");

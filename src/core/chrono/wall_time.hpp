@@ -25,7 +25,8 @@ struct WallTime {
 
 	static constexpr bool is_steady = false;
 
-	[[nodiscard]] static time_point now() noexcept {
+	[[nodiscard("dropping the current wall-clock time wastes the call")]]
+	static time_point now() noexcept {
 		return DateTime::current().to_std_sys_milliseconds();
 	}
 };

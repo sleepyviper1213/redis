@@ -26,7 +26,8 @@ struct TickClock {
 
 	static constexpr bool is_steady = true;
 
-	[[nodiscard]] static time_point now() noexcept REDIS_NONBLOCKING;
+	[[nodiscard("dropping the current tick wastes the call")]]
+	static time_point now() noexcept REDIS_NONBLOCKING;
 };
 
 } // namespace redis

@@ -12,7 +12,8 @@ namespace redis {
 struct TransparentStringHash {
 	using is_transparent = void;
 
-	[[nodiscard]] size_t operator()(std::string_view text) const noexcept {
+	[[nodiscard("dropping the hash wastes the call")]]
+	size_t operator()(std::string_view text) const noexcept {
 		return std::hash<std::string_view>{}(text);
 	}
 };

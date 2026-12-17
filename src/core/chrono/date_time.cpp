@@ -29,9 +29,7 @@ DateTime DateTime::distant_future() noexcept {
 	return DateTime(std::numeric_limits<int64_t>::max());
 }
 
-[[nodiscard]] int64_t DateTime::to_msecs_since_epoch() const noexcept {
-	return ms_;
-}
+int64_t DateTime::to_msecs_since_epoch() const noexcept { return ms_; }
 
 
 int64_t DateTime::to_secs_since_epoch() const noexcept {
@@ -39,7 +37,7 @@ int64_t DateTime::to_secs_since_epoch() const noexcept {
 	return (ms_ % MS_PER_S < 0) ? secs - 1 : secs;
 }
 
-[[nodiscard]] std::chrono::sys_time<std::chrono::milliseconds>
+std::chrono::sys_time<std::chrono::milliseconds>
 DateTime::to_std_sys_milliseconds() const noexcept {
 	return std::chrono::sys_time<std::chrono::milliseconds>(
 		std::chrono::milliseconds(ms_));

@@ -17,7 +17,8 @@ enum class ListenKind : std::uint8_t {
 
 using ListenError = Failure<ListenKind>;
 
-[[nodiscard]] std::string display(const ListenError &error);
+[[nodiscard("dropping the error sentence wastes the call")]]
+std::string display(const ListenError &error);
 
 /// What can go wrong with a client's connection, or in the loop that accepts
 /// them. [cause] is what the system said; [quoted] stands in for it when all
@@ -37,7 +38,8 @@ using ConnectionError = Failure<ConnectionKind>;
 
 /// The sentence for \p error: the log line, and (behind "ERR ") the reply to a
 /// client that sent something that is not RESP.
-[[nodiscard]] std::string display(const ConnectionError &error);
+[[nodiscard("dropping the error sentence wastes the call")]]
+std::string display(const ConnectionError &error);
 
 /**
  * \brief The ConnectionError of kind \p kind that \p error stands for: a
@@ -48,8 +50,8 @@ using ConnectionError = Failure<ConnectionKind>;
  * one again is the only way to read it: this is the one place that does, so
  * that every caller handles every kind of exception alike.
  */
-[[nodiscard]] ConnectionError connection_error(ConnectionKind kind,
-											   const std::exception_ptr &error);
+ConnectionError connection_error(ConnectionKind kind,
+								 const std::exception_ptr &error);
 
 /// How a failed read or write is told about.
 enum class IoFailureReport : std::uint8_t {
@@ -61,8 +63,9 @@ enum class IoFailureReport : std::uint8_t {
 
 /// How \p failure is reported, given whether the socket is still open. A
 /// client leaving wins over a socket the server closed.
-[[nodiscard]] IoFailureReport report_for(const ConnectionError &failure,
-										 bool is_socket_open) noexcept;
+[[nodiscard("ignoring it leaves the failure unreported")]]
+IoFailureReport report_for(const ConnectionError &failure,
+						   bool is_socket_open) noexcept;
 
 /// Log \p error on the network channel: critical for a dead accept loop, error
 /// for anything else.

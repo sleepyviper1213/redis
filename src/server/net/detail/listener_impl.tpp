@@ -74,7 +74,8 @@ stdexec_ext::InlineTask<void> BasicListener<A>::run() {
 	public:
 		explicit Source(BasicListener &listener) : listener_(listener) {}
 
-		[[nodiscard]] bool is_open() const override {
+		[[nodiscard("ignoring whether the acceptor is open wastes the call")]]
+		bool is_open() const override {
 			return listener_.acceptor_.is_open();
 		}
 
@@ -83,7 +84,8 @@ stdexec_ext::InlineTask<void> BasicListener<A>::run() {
 		// guarantee, and a strand would cost a lock and a queue hop on every
 		// completion. Building the operation anew on every attempt is what
 		// gives each client its own.
-		[[nodiscard]] detail::AcceptAttempt attempt() override {
+		[[nodiscard("nothing is accepted until the sender is started")]]
+		detail::AcceptAttempt attempt() override {
 			BasicListener &listener = listener_;
 			return just() | let_value([&listener] {
 					   return listener.acceptor_.async_accept(
@@ -101,7 +103,8 @@ stdexec_ext::InlineTask<void> BasicListener<A>::run() {
 
 		// The error usually persists: wait rather than spin on it, as long as
 		// the loop says.
-		[[nodiscard]] detail::AcceptPause
+		[[nodiscard("the wait does not run until the sender is started")]]
+		detail::AcceptPause
 		pause(std::chrono::milliseconds wait) override {
 			BasicListener &listener = listener_;
 			listener.retry_timer_.expires_after(wait);

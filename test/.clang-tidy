@@ -6,3 +6,4 @@ Checks: >
   -cppcoreguidelines-special-member-functions,
   -cppcoreguidelines-avoid-non-const-global-variables,
   -cert-err33-c,
+  -modernize-use-nodiscard,

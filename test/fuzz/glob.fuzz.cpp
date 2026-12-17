@@ -38,7 +38,7 @@ struct Token {
 	/// Class: inclusive ranges; a single byte is a range of one.
 	std::vector<std::pair<char, char>> ranges{};
 
-	[[nodiscard]] bool is_in_class(char c) const {
+	bool is_in_class(char c) const {
 		const bool is_listed =
 			std::ranges::any_of(ranges, [c](const std::pair<char, char> &r) {
 				return r.first <= c && c <= r.second;
@@ -47,7 +47,7 @@ struct Token {
 	}
 
 	/// Whether this token, not being a star, consumes \p c.
-	[[nodiscard]] bool matches(char c) const {
+	bool matches(char c) const {
 		switch (kind) {
 		case Kind::Any: return true;
 		case Kind::Byte: return byte == c;

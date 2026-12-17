@@ -43,7 +43,8 @@ public:
 	 *  \param s The string view to test.
 	 *  \return true if \p s begins with "\\r\\n"; false otherwise.
 	 */
-	[[nodiscard]] static bool is_crlf(std::string_view s);
+	[[nodiscard("ignoring whether the view starts with CRLF wastes the call")]]
+	static bool is_crlf(std::string_view s);
 
 	static std::expected<Value, RespError>
 	parse_recursive(std::string_view data, size_t &pos, int depth = 0);
@@ -55,7 +56,8 @@ public:
 	 * across reads. Callers should buffer more bytes and retry on these
 	 * errors, and treat every other error as a protocol violation.
 	 */
-	[[nodiscard]] static bool is_incomplete(RespError err) noexcept;
+	[[nodiscard("ignoring whether the frame is incomplete wastes the call")]]
+	static bool is_incomplete(RespError err) noexcept;
 
 	/**
 	 * \brief Largest bulk string accepted (same default as Redis'

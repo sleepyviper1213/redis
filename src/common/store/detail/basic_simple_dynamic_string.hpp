@@ -132,25 +132,32 @@ public:
 		a.swap(b);
 	}
 
-	[[nodiscard]] allocator_type get_allocator() const noexcept {
+	[[nodiscard("dropping the string allocator wastes the call")]]
+	allocator_type get_allocator() const noexcept {
 		return alloc_;
 	}
 
-	[[nodiscard]] std::size_t size() const noexcept {
+	[[nodiscard("dropping the string length wastes the call")]]
+	std::size_t size() const noexcept {
 		if (buf_ == nullptr) return 0;
 		const Type type = type_of(buf_);
 		if (type == TYPE_5) return flags_of(buf_) >> TYPE_BITS;
 		return read_field(buf_ - header_size(type), field_width(type));
 	}
 
-	[[nodiscard]] bool empty() const noexcept { return size() == 0; }
+	[[nodiscard("ignoring whether the string is empty wastes the call")]]
+	bool empty() const noexcept {
+		return size() == 0;
+	}
 
 	/// The bytes, followed by a NUL.
-	[[nodiscard]] const char *c_str() const noexcept {
+	[[nodiscard("dropping the NUL-terminated view wastes the call")]]
+	const char *c_str() const noexcept {
 		return buf_ != nullptr ? buf_ : "";
 	}
 
-	[[nodiscard]] std::string_view view() const noexcept {
+	[[nodiscard("dropping the view of the bytes wastes the call")]]
+	std::string_view view() const noexcept {
 		return {c_str(), size()};
 	}
 
@@ -182,8 +189,8 @@ public:
 	}
 
 	/// The bytes of header before a string of \p length.
-	[[nodiscard]] static constexpr std::size_t
-	header_size(std::size_t length) noexcept {
+	[[nodiscard("dropping the header size for the length wastes the call")]]
+	static constexpr std::size_t header_size(std::size_t length) noexcept {
 		return header_size(type_for(length));
 	}
 
@@ -201,7 +208,8 @@ private:
 	static constexpr uint8_t TYPE_BITS = 3;
 
 	/// The smallest header for \p length, as Redis's sdsReqType picks it.
-	[[nodiscard]] static constexpr Type type_for(std::size_t length) noexcept {
+	[[nodiscard("dropping the header type for the length wastes the call")]]
+	static constexpr Type type_for(std::size_t length) noexcept {
 		if (length < (1z << 5)) return TYPE_5;
 		if (length < (1z << 8)) return TYPE_8;
 		if (length < (1z << 16)) return TYPE_16;
@@ -210,20 +218,24 @@ private:
 	}
 
 	/// Bytes in each of the len and alloc fields.
-	[[nodiscard]] static constexpr std::size_t field_width(Type type) noexcept {
+	[[nodiscard("dropping the width of a header field wastes the call")]]
+	static constexpr std::size_t field_width(Type type) noexcept {
 		constexpr std::size_t widths[] = {0, 1, 2, 4, 8};
 		return widths[type];
 	}
 
-	[[nodiscard]] static constexpr std::size_t header_size(Type type) noexcept {
+	[[nodiscard("dropping the header size for the type wastes the call")]]
+	static constexpr std::size_t header_size(Type type) noexcept {
 		return 2 * field_width(type) + 1;
 	}
 
-	[[nodiscard]] static uint8_t flags_of(const char *buf) noexcept {
+	[[nodiscard("dropping the flags byte wastes the call")]]
+	static uint8_t flags_of(const char *buf) noexcept {
 		return static_cast<uint8_t>(buf[-1]);
 	}
 
-	[[nodiscard]] static Type type_of(const char *buf) noexcept {
+	[[nodiscard("dropping the header type wastes the call")]]
+	static Type type_of(const char *buf) noexcept {
 		return static_cast<Type>(flags_of(buf) & TYPE_MASK);
 	}
 
@@ -237,8 +249,8 @@ private:
 		}
 	}
 
-	[[nodiscard]] static std::size_t read_field(const char *at,
-												std::size_t width) noexcept {
+	[[nodiscard("dropping the header field wastes the call")]]
+	static std::size_t read_field(const char *at, std::size_t width) noexcept {
 		switch (width) {
 		case 1: return load<uint8_t>(at);
 		case 2: return load<uint16_t>(at);
@@ -253,14 +265,16 @@ private:
 	}
 
 	template <typename U>
-	[[nodiscard]] static U load(const char *at) noexcept {
+	[[nodiscard("dropping the loaded value wastes the call")]]
+	static U load(const char *at) noexcept {
 		U value;
 		std::memcpy(&value, at, sizeof value);
 		return value;
 	}
 
 	/// Allocate header + bytes + NUL and fill them. \return The bytes.
-	[[nodiscard]] char *create(std::string_view text) {
+	[[nodiscard("dropping it leaks the new buffer")]]
+	char *create(std::string_view text) {
 		const Type type          = type_for(text.size());
 		const std::size_t header = header_size(type);
 		char_allocator alloc(alloc_);

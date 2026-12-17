@@ -68,8 +68,8 @@ public:
 	 * event loop or the SIGINT / SIGTERM handling (it reports that by
 	 * throwing). Not movable, so handed out by pointer, never null.
 	 */
-	[[nodiscard]] static std::expected<std::unique_ptr<RedisServer>,
-									   ServerError>
+	[[nodiscard("dropping the server tears it down at once")]]
+	static std::expected<std::unique_ptr<RedisServer>, ServerError>
 	create(ServerConfig config);
 
 	/// For create() only; throws what Asio throws.
@@ -88,7 +88,8 @@ public:
 	 *         persists to cannot be read, an I/O thread failed, or the final
 	 *         snapshot could not be written.
 	 */
-	[[nodiscard]] std::expected<void, ServerError> run();
+	[[nodiscard("the error is the only sign the server failed")]]
+	std::expected<void, ServerError> run();
 
 private:
 	/// Periodic housekeeping, like Redis' serverCron: active expiry and

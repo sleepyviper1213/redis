@@ -52,9 +52,15 @@ public:
 
 	~Child() = default;
 
-	[[nodiscard]] pid_type pid() const noexcept { return pid_; }
+	[[nodiscard("dropping the child's process id wastes the call")]]
+	pid_type pid() const noexcept {
+		return pid_;
+	}
 	/// In the parent the pipe's read end; in the child its write end.
-	[[nodiscard]] const Fd &report_fd() const noexcept { return report_fd_; }
+	[[nodiscard("dropping the child's report pipe wastes the call")]]
+	const Fd &report_fd() const noexcept {
+		return report_fd_;
+	}
 
 private:
 	pid_type pid_ = -1;
@@ -93,7 +99,8 @@ std::expected<Child, std::error_code> fork_and_run(Task &&task);
  * \return std::nullopt while the child is still running; otherwise how it
  *         ended. Leaves \p child's pipe open; destroy the Child to close it.
  */
-[[nodiscard]] std::optional<ChildResult> reap(const Child &child, bool is_waiting);
+[[nodiscard("the result is the only record of how the child ended")]]
+std::optional<ChildResult> reap(const Child &child, bool is_waiting);
 
 /**
  * \brief Kill \p child with SIGKILL. Not a catchable signal: the child is a
@@ -117,20 +124,24 @@ void kill_child(pid_type child) noexcept;
 void keep_open_in_children(const Fd &fd) noexcept;
 
 /// The calling process' id.
-[[nodiscard]] pid_type current_pid() noexcept;
+[[nodiscard("dropping the calling process' id wastes the call")]]
+pid_type current_pid() noexcept;
 
 /// fsync() the file at \p path so its contents are durable.
-[[nodiscard]] std::error_code sync_file(const std::filesystem::path &path);
+[[nodiscard("the error is the only sign the file was not synced")]]
+std::error_code sync_file(const std::filesystem::path &path);
 
 /// fsync() the directory \p dir so a rename inside it is durable.
-[[nodiscard]] std::error_code sync_directory(const std::filesystem::path &dir);
+[[nodiscard("the error is the only sign the directory was not synced")]]
+std::error_code sync_directory(const std::filesystem::path &dir);
 
 namespace detail {
 /// fork() with a pipe for the child's report. In the child the result has pid 0
 /// and holds the pipe's write end; in the parent, the child's pid and the read
 /// end. The child closes every other descriptor it inherited but stdio, so it
 /// does not hold the server's listening and client sockets while it runs.
-[[nodiscard]] std::expected<Child, std::error_code> fork_process();
+[[nodiscard("dropping it closes the report pipe and loses the child's pid")]]
+std::expected<Child, std::error_code> fork_process();
 /// Send \p error (cut to fit the pipe) on \p report_fd, then end the process
 /// without running anything of the parent's.
 [[noreturn]] void exit_child(const Fd &report_fd, bool is_successful,

@@ -30,7 +30,8 @@ public:
 	explicit AsioContext(net::any_io_executor executor)
 		: executor_(std::move(executor)) {}
 
-	[[nodiscard]] static std::uint32_t available_parallelism() noexcept {
+	[[nodiscard("dropping the parallelism wastes the call")]]
+	static std::uint32_t available_parallelism() noexcept {
 		return 1;
 	}
 
@@ -39,7 +40,8 @@ private:
 	/// What calls enqueue() and forward_progress_guarantee().
 	friend struct ::exec::thread_pool_access;
 
-	[[nodiscard]] static constexpr auto forward_progress_guarantee()
+	[[nodiscard("dropping the forward progress guarantee wastes the call")]]
+	static constexpr auto forward_progress_guarantee()
 		-> stdexec::forward_progress_guarantee {
 		return stdexec::forward_progress_guarantee::parallel;
 	}

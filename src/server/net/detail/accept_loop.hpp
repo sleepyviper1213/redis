@@ -48,12 +48,15 @@ using AcceptPause = stdexec_ext::ErasedSender<stdexec::set_value_t(bool),
 class AcceptSource {
 public:
 	/// Whether the acceptor is open: closing it is how the loop is told to end.
-	[[nodiscard]] virtual bool is_open() const = 0;
+	[[nodiscard("ignoring whether the acceptor is open wastes the call")]]
+	virtual bool is_open() const = 0;
 	/// A fresh attempt: accept one client and start its session. Called afresh
 	/// for every attempt, as that is what gives each client its own strand.
-	[[nodiscard]] virtual AcceptAttempt attempt() = 0;
+	[[nodiscard("nothing is accepted until the sender is started")]]
+	virtual AcceptAttempt attempt() = 0;
 	/// Starts a wait of \p wait after a failure; completes with is_open().
-	[[nodiscard]] virtual AcceptPause pause(std::chrono::milliseconds wait) = 0;
+	[[nodiscard("the wait does not run until the sender is started")]]
+	virtual AcceptPause pause(std::chrono::milliseconds wait) = 0;
 
 protected:
 	AcceptSource()                                = default;

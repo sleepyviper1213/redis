@@ -104,17 +104,13 @@ SnapshotManager::load(Database &db) {
 	return result;
 }
 
-[[nodiscard]] bool
-SnapshotManager::is_background_save_in_progress() const noexcept {
+bool SnapshotManager::is_background_save_in_progress() const noexcept {
 	return child_.has_value();
 }
 
-[[nodiscard]] DateTime SnapshotManager::last_snapshot() const noexcept {
-	return last_save_;
-}
+DateTime SnapshotManager::last_snapshot() const noexcept { return last_save_; }
 
-[[nodiscard]] const std::filesystem::path &
-SnapshotManager::file() const noexcept {
+const std::filesystem::path &SnapshotManager::file() const noexcept {
 	return file_;
 }
 

@@ -14,7 +14,7 @@ namespace redis {
  * such as accidentally binding a `std::string_view` to a temporary
  * `std::string`.
  */
-class [[nodiscard]] SimpleMessage {
+class [[nodiscard("a dropped error is never reported")]] SimpleMessage {
 public:
 	/**
 	 * @brief Constructs an Error from a string view and error code.
@@ -50,20 +50,23 @@ public:
 	 * @brief Gets the error code.
 	 * @return The stored `std::errc` error code.
 	 */
-	[[nodiscard]] std::errc code() const;
+	[[nodiscard("dropping the error code wastes the call")]]
+	std::errc code() const;
 
 	/**
 	 * @brief Gets the context message.
 	 * @return The stored error message as a `std::string_view`.
 	 */
-	[[nodiscard]] std::string_view contextMessage() const;
+	[[nodiscard("dropping the context message wastes the call")]]
+	std::string_view contextMessage() const;
 
 	/**
 	 * @brief Checks whether the error message contains a given substring.
 	 * @param msg The substring to check for.
 	 * @return True if `msg` is a substring of the error message.
 	 */
-	[[nodiscard]] bool has_error_message(std::string_view msg) const;
+	[[nodiscard("ignoring whether the text was found wastes the call")]]
+	bool has_error_message(std::string_view msg) const;
 
 private:
 	std::string_view

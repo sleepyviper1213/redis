@@ -19,9 +19,7 @@ struct Ledger {
 	std::size_t allocations   = 0;
 	std::size_t deallocations = 0;
 
-	[[nodiscard]] bool balanced() const {
-		return allocations == deallocations;
-	}
+	bool balanced() const { return allocations == deallocations; }
 };
 
 /// A stateful allocator: instances with different tags are unequal, so the

@@ -17,7 +17,7 @@ namespace redis::detail {
 Conversation::Conversation(Parts parts, std::string peer)
 	: parts_(parts), peer_(std::move(peer)), chunk_(READ_CHUNK_SIZE, '\0') {}
 
-[[nodiscard]] std::span<char> Conversation::read_buffer() noexcept {
+std::span<char> Conversation::read_buffer() noexcept {
 	return {chunk_.data(), chunk_.size()};
 }
 
@@ -81,7 +81,7 @@ void Conversation::execute_ingested_requests() {
 	}
 }
 
-[[nodiscard]] std::string_view Conversation::unsent_replies() const noexcept {
+std::string_view Conversation::unsent_replies() const noexcept {
 	return replies_;
 }
 
@@ -105,11 +105,9 @@ void Conversation::drop_replies_and_end() noexcept {
 	is_done_ = true;
 }
 
-[[nodiscard]] bool Conversation::is_over() const noexcept { return is_done_; }
+bool Conversation::is_over() const noexcept { return is_done_; }
 
-[[nodiscard]] std::string_view Conversation::peer() const noexcept {
-	return peer_;
-}
+std::string_view Conversation::peer() const noexcept { return peer_; }
 
 
 } // namespace redis::detail

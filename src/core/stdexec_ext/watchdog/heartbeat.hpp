@@ -91,7 +91,8 @@ public:
 
 	/// The work running now, or nullopt when none is, or when a beat
 	/// overlapped the read (that work has only just started). Any thread.
-	[[nodiscard]] std::optional<Beat<T, Clock>> read() const noexcept {
+	[[nodiscard("dropping the running work wastes the call")]]
+	std::optional<Beat<T, Clock>> read() const noexcept {
 		const auto sequence = sequence_.load(std::memory_order_acquire);
 		if (sequence % 2 != 0) return std::nullopt; // being written
 		const bool is_busy    = is_busy_.load(std::memory_order_relaxed);
@@ -173,7 +174,8 @@ public:
 
 	/// The running work, if it has run the threshold by \p now and the policy
 	/// lets it be reported (again).
-	[[nodiscard]] std::optional<Stall<T, Clock>>
+	[[nodiscard("a dropped stall is marked reported and may not come again")]]
+	std::optional<Stall<T, Clock>>
 	check(typename Clock::time_point now) noexcept {
 		const auto beat = slot_->read();
 		if (!beat) return std::nullopt;

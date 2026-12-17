@@ -55,9 +55,9 @@ public:
 	 * the session; it completes when the client disconnects or on a protocol
 	 * or I/O error (logged), and is stopped when its stop token fires.
 	 */
-	[[nodiscard]] static SessionSender
-	serve(boost::asio::ip::tcp::socket socket,
-		  std::shared_ptr<Services> services);
+	[[nodiscard("the session does not run until the sender is started")]]
+	static SessionSender serve(boost::asio::ip::tcp::socket socket,
+							   std::shared_ptr<Services> services);
 
 private:
 	Session(boost::asio::ip::tcp::socket socket,
@@ -99,7 +99,8 @@ private:
 	/// short by the server closing the socket itself) and end the session.
 	void fail_io(ConnectionKind kind, const std::exception_ptr &error);
 	/// What the conversation owes the client, as a buffer to send.
-	[[nodiscard]] boost::asio::const_buffer replies_buffer() const noexcept;
+	[[nodiscard("dropping the reply buffer wastes the call")]]
+	boost::asio::const_buffer replies_buffer() const noexcept;
 
 	/// How the wait for a request ends. Plain data: it is built by the stages
 	/// of the race, which therefore do nothing but report.
@@ -111,7 +112,8 @@ private:
 	/// Reads what the socket has. Readiness can be spurious: that is a round
 	/// that read nothing, which ingests nothing and goes back to waiting.
 	/// Throws the socket's error.
-	[[nodiscard]] Outcome read_available();
+	[[nodiscard("ignoring it loses how many bytes were read")]]
+	Outcome read_available();
 #endif
 	/**
 	 * The request limit ran out: count it and close the socket.

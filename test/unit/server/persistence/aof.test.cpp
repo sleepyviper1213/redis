@@ -58,7 +58,7 @@ public:
 		fs::remove_all(path_, ignored);
 	}
 
-	[[nodiscard]] const fs::path &path() const { return path_; }
+	const fs::path &path() const { return path_; }
 
 private:
 	fs::path path_;
@@ -86,7 +86,7 @@ struct AofServer {
 
 	/// Replay the files; separate from the constructor so a test can look at
 	/// the failure.
-	[[nodiscard]] std::expected<void, persistence::PersistError> start() {
+	std::expected<void, persistence::PersistError> start() {
 		return aof.load(ctx, handler);
 	}
 
@@ -98,7 +98,7 @@ struct AofServer {
 	}
 
 	/// What the newest incremental file holds.
-	[[nodiscard]] std::string log() const {
+	std::string log() const {
 		const std::ifstream in(aof.files().back(), std::ios::binary);
 		std::ostringstream content;
 		content << in.rdbuf();

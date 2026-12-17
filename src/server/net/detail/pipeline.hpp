@@ -15,7 +15,8 @@ struct CommandContext;
 namespace detail {
 
 /// What the connection should do once the replies have been written.
-enum class [[nodiscard]] AfterReplies {
+enum class [[nodiscard(
+	"ignoring it keeps a broken connection open")]] AfterReplies {
 	KeepOpen,
 	/// A protocol error was answered; the stream position can no longer be
 	/// trusted, so the connection must close (as Redis does).
@@ -46,10 +47,14 @@ struct ParsedBatch {
 	std::string protocol_error;
 
 	/// Number of requests.
-	[[nodiscard]] size_t size() const noexcept { return ends.size(); }
+	[[nodiscard("dropping the count of requests wastes the call")]]
+	size_t size() const noexcept {
+		return ends.size();
+	}
 
 	/// The arguments of request \p i.
-	[[nodiscard]] Args request(size_t i) const noexcept {
+	[[nodiscard("dropping the request arguments wastes the call")]]
+	Args request(size_t i) const noexcept {
 		const size_t first = i == 0 ? 0 : ends[i - 1];
 		return Args(args).subspan(first, ends[i] - first);
 	}

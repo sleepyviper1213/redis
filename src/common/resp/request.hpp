@@ -51,7 +51,8 @@ enum class RequestKind : uint8_t {
  *         \p pos and \p args unchanged. Parser::is_incomplete() tells whether
  *         the error just means more bytes are needed.
  */
-[[nodiscard]] std::expected<RequestKind, Parser::RespError>
+[[nodiscard("the error is the only sign the request failed to parse")]]
+std::expected<RequestKind, Parser::RespError>
 parse_request(std::string_view data, size_t &pos,
 			  std::vector<std::string_view> &args,
 			  std::deque<std::string> &owned);
