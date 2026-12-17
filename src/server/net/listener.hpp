@@ -120,7 +120,7 @@ public:
 	BasicListener &operator=(const BasicListener &) = delete;
 
 	/// The port actually bound: what create() chose when given port 0.
-	[[nodiscard("dropping the bound port wastes the call")]]
+	[[nodiscard]]
 	boost::asio::ip::port_type port() const {
 		boost::system::error_code ignored;
 		return acceptor_.local_endpoint(ignored).port();

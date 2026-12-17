@@ -71,12 +71,12 @@ public:
 		threads_.clear(); // a jthread joins when destroyed
 	}
 
-	[[nodiscard("dropping the io_context wastes the call")]]
+	[[nodiscard]]
 	boost::asio::io_context &io() noexcept {
 		return io_;
 	}
 
-	[[nodiscard("dropping the executor of the io_context wastes the call")]]
+	[[nodiscard]]
 	boost::asio::any_io_executor executor() noexcept {
 		return io_.get_executor();
 	}

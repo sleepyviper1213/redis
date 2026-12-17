@@ -17,7 +17,7 @@ enum class ListenKind : std::uint8_t {
 
 using ListenError = Failure<ListenKind>;
 
-[[nodiscard("dropping the error sentence wastes the call")]]
+[[nodiscard]]
 std::string display(const ListenError &error);
 
 /// What can go wrong with a client's connection, or in the loop that accepts
@@ -38,7 +38,7 @@ using ConnectionError = Failure<ConnectionKind>;
 
 /// The sentence for \p error: the log line, and (behind "ERR ") the reply to a
 /// client that sent something that is not RESP.
-[[nodiscard("dropping the error sentence wastes the call")]]
+[[nodiscard]]
 std::string display(const ConnectionError &error);
 
 /**

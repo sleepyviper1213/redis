@@ -2,6 +2,7 @@
 
 #include "child_process.hpp"
 #include "core/error/failed.hpp"
+#include "core/size_units.hpp"
 
 #include <fmt/format.h>
 #include <fmt/std.h> // IWYU pragma: keep (std::filesystem::path)
@@ -51,7 +52,7 @@ protected:
 	int sync() override { return flush_pending() ? -1 : 0; }
 
 private:
-	static constexpr std::size_t BUFFER_SIZE = 64z * 1024;
+	static constexpr std::size_t BUFFER_SIZE = 64 * KiB;
 
 	void reset_buffer() {
 		setp(buffer_.data(), buffer_.data() + buffer_.size());
@@ -83,7 +84,8 @@ struct SaveFile::Impl {
 	bool is_committed = false;
 };
 
-SaveFile::SaveFile(DurableFile file, fs::path target, fs::path temp)
+SaveFile::SaveFile(DurableFile file, std::filesystem::path target,
+				   std::filesystem::path temp)
 	: impl_(std::in_place, std::move(file), std::move(target),
 			std::move(temp)) {}
 

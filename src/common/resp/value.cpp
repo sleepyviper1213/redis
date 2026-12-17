@@ -135,6 +135,7 @@ fmt::format_context::iterator write_line(fmt::format_context::iterator it,
 }
 } // namespace
 
+/// @cond
 auto fmt::formatter<Value>::format(const Value &value,
 								   format_context &ctx) const
 	-> format_context::iterator {
@@ -206,3 +207,4 @@ auto fmt::formatter<Value>::format(const Value &value,
 	}
 	return it;
 }
+/// @endcond

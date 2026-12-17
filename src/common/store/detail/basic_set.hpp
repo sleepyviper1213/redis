@@ -27,7 +27,7 @@ struct AbslStringHash {
 	/// Abseil's hash mixes every bit, so unordered_dense need not mix again.
 	using is_avalanching = void;
 
-	[[nodiscard("dropping the hash of the text wastes the call")]]
+	[[nodiscard]]
 	size_t operator()(std::string_view text) const noexcept {
 		return absl::Hash<std::string_view>{}(text);
 	}
@@ -114,7 +114,7 @@ public:
 			table_);
 	}
 
-	[[nodiscard("dropping the set allocator wastes the call")]]
+	[[nodiscard]]
 	allocator_type get_allocator() const {
 		return std::visit(
 			[](const auto &table) -> allocator_type {
@@ -123,7 +123,7 @@ public:
 			table_);
 	}
 
-	[[nodiscard("ignoring whether the set holds the member wastes the call")]]
+	[[nodiscard]]
 	bool contains(std::string_view member) const {
 		return std::visit(
 			[&](const auto &table) { return table.contains(member); },
@@ -142,13 +142,13 @@ public:
 			table_);
 	}
 
-	[[nodiscard("dropping the count of members wastes the call")]]
+	[[nodiscard]]
 	size_t size() const {
 		return std::visit([](const auto &table) { return table.size(); },
 						  table_);
 	}
 
-	[[nodiscard("ignoring whether the set has no members wastes the call")]]
+	[[nodiscard]]
 	bool empty() const {
 		return size() == 0;
 	}
@@ -176,13 +176,13 @@ public:
 	}
 
 	/// Whether the members are on the dense table (for tests).
-	[[nodiscard("ignoring whether the table is dense wastes the call")]]
+	[[nodiscard]]
 	bool is_dense() const {
 		return std::holds_alternative<Dense>(table_);
 	}
 
 	/// Whether the members are on the node-based table (for tests).
-	[[nodiscard("ignoring whether the table is node-based wastes the call")]]
+	[[nodiscard]]
 	bool is_node_based() const {
 		return std::holds_alternative<Nodes>(table_);
 	}

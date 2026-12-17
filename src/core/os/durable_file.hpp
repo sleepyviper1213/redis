@@ -49,7 +49,9 @@ public:
 	DurableFile(const DurableFile &)            = delete;
 	DurableFile &operator=(const DurableFile &) = delete;
 
+	/// Moves the file; \p other is left closed.
 	DurableFile(DurableFile &&) noexcept            = default;
+	/// Moves the file in, closing the current one; the source is left closed.
 	DurableFile &operator=(DurableFile &&) noexcept = default;
 	~DurableFile()                                  = default;
 
@@ -69,7 +71,8 @@ public:
 	static std::expected<DurableFile, std::error_code>
 	open_existing(const std::filesystem::path &path, Access access);
 
-	[[nodiscard("ignoring whether the file is open wastes the call")]]
+	/// Whether the file is open.
+	[[nodiscard]]
 	bool is_open() const noexcept {
 		return fd_.is_open();
 	}

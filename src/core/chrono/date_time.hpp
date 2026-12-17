@@ -22,7 +22,7 @@ namespace redis {
  * to_std_sys_milliseconds(). from_std_time_point() rejects at compile time
  * the one input type that would be unsafe.
  */
-class [[nodiscard("a dropped DateTime wastes the call that made it")]]
+class [[nodiscard]]
 DateTime {
 public:
 	/// The Unix epoch.
@@ -33,6 +33,7 @@ public:
 
 	/// Construction from Unix timestamps; seconds saturate on overflow.
 	static DateTime from_msecs_since_epoch(int64_t ms) noexcept;
+	/// From Unix seconds; saturates on overflow.
 	static DateTime from_secs_since_epoch(int64_t secs) noexcept;
 
 	/**
@@ -71,13 +72,15 @@ public:
 	/// The instants before and after every other one. A DateTime is never
 	/// "null" or invalid: arithmetic that would leave the range lands here.
 	static DateTime distant_past() noexcept;
+	/// The instant after every other one.
 	static DateTime distant_future() noexcept;
 
-	[[nodiscard("dropping the milliseconds since the epoch wastes the call")]]
+	/// Unix milliseconds.
+	[[nodiscard]]
 	int64_t to_msecs_since_epoch() const noexcept;
 
 	/// Whole seconds, rounded down
-	[[nodiscard("dropping the whole seconds since the epoch wastes the call")]]
+	[[nodiscard]]
 	int64_t to_secs_since_epoch() const noexcept;
 
 	/**
@@ -93,20 +96,21 @@ public:
 	 * conversions overflow. Compare with distant_past() / distant_future()
 	 * first, or stay in milliseconds.
 	 */
-	[[nodiscard("dropping the system-clock time point wastes the call")]]
+	[[nodiscard]]
 	std::chrono::sys_time<std::chrono::milliseconds>
 	to_std_sys_milliseconds() const noexcept;
 
 	/// This instant moved by \p ms / \p secs, saturating.
 	DateTime add_msecs(int64_t ms) const noexcept;
+	/// This instant moved by \p secs seconds, saturating.
 	DateTime add_secs(int64_t secs) const noexcept;
 
 	/// Milliseconds from this instant to \p other, negative if \p other is
 	/// earlier; saturating.
-	[[nodiscard(
-		"dropping the milliseconds between the instants wastes the call")]]
+	[[nodiscard]]
 	int64_t msecs_to(DateTime other) const noexcept;
 
+	/// Ordered by the instant.
 	friend std::strong_ordering operator<=>(DateTime,
 											DateTime) noexcept = default;
 

@@ -43,11 +43,11 @@ namespace redis::logging {
  *       Not safe to call concurrently with @c init, which must run before the
  *       threads that log are started. @see lifecycle.hpp
  */
-[[nodiscard("dropping the logger for the channel wastes the call")]]
+[[nodiscard]]
 spdlog::logger &logger_at(std::size_t index) noexcept;
 
 /// How many channels are installed.
-[[nodiscard("dropping the count of installed channels wastes the call")]]
+[[nodiscard]]
 std::size_t channel_count() noexcept;
 
 /**

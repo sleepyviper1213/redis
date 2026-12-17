@@ -13,7 +13,7 @@ namespace redis::persistence::detail {
  * before renaming it into place. Unique per process, so a SAVE and a BGSAVE
  * child never share one. A save that is killed leaves it behind.
  */
-[[nodiscard("dropping the temporary snapshot path wastes the call")]]
+[[nodiscard]]
 std::filesystem::path snapshot_temp_path(const std::filesystem::path &file,
 										 os::pid_type pid);
 

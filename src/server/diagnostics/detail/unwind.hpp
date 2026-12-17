@@ -10,6 +10,8 @@
 // as parameters lets a unit test walk a fake stack in an array.
 // After SerenityOS AK::StackUnwinder and Ladybird's crash handler.
 
+#include "core/size_units.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -19,7 +21,7 @@ namespace redis::diagnostics::detail {
 
 /// Where frame records may be: the stack, or everything when it is unknown
 /// (the read then rejects what is not mapped).
-struct [[nodiscard("dropping the stack bounds wastes the call")]]
+struct [[nodiscard]]
 StackRange {
 	std::uintptr_t low  = 0;
 	std::uintptr_t high = std::numeric_limits<std::uintptr_t>::max();
@@ -29,7 +31,7 @@ StackRange {
 inline constexpr std::size_t MAX_FRAMES = 64;
 
 /// The largest step between two frame records; a bigger one is corruption.
-inline constexpr std::uintptr_t MAX_FRAME_STEP = std::uintptr_t{8} << 20;
+inline constexpr std::uintptr_t MAX_FRAME_STEP = 8 * MiB;
 
 /// A frame record: the caller's frame pointer, then the return address.
 using FrameRecord = std::array<std::uintptr_t, 2>;

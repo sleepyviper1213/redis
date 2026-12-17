@@ -9,7 +9,7 @@ class NetGuard;
 namespace detail {
 
 /// "address:port" of the client on \p socket, or "unknown" if it has gone.
-[[nodiscard("dropping the peer address text wastes the call")]]
+[[nodiscard]]
 std::string peer_name(const boost::asio::ip::tcp::socket &socket);
 
 /**

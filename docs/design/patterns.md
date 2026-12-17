@@ -23,28 +23,30 @@ Wording lives in one place per module, `format_as` or `display()` of the `Failur
 message and an `ERR` reply say the same thing ([SDD §14.5](software_design_document.md#145-error-handling)). Error
 paths do not allocate their message: the kind and the fields carry the facts, and the text is built when printed.
 
-## Results that must be used: `[[nodiscard("why")]]`
+## Results that must be used: `[[nodiscard]]`
 
-Every `[[nodiscard]]` says why the value must not be dropped, so the warning tells the reader what they lose. It
-states the consequence of dropping it, not what the function does:
+A function whose result must not be dropped is `[[nodiscard]]`. Add a reason only where dropping the result has a
+consequence the name and return type do not already tell. A pure observer (a getter, a query, a yes/no question, a pure
+computation) takes the bare attribute: dropping its value only wastes the call, and a message saying so ("dropping the
+element count wastes the call" on `size()`) repeats the name and buries the reasons that matter.
 
 ```cpp
-[[nodiscard("ignoring whether the key exists wastes the call")]]
+[[nodiscard]]
 bool contains(std::string_view key) const;
 [[nodiscard("the error is the only sign the write failed")]]
 std::expected<void, PersistError> flush();
 ```
 
-The reason is a few words in lower case, as the compiler prints it after "ignoring return value". It names the value
-being lost, so it stays specific to the function. The attribute goes on its own line above the declaration
-(clang-format's `BreakAfterAttributes: Leave` keeps it there), so a short getter stays on one line; keep the reason
-short enough that the attribute line fits in 80 columns, as clang-format would otherwise split the string. The common
-cases:
+A reason states the consequence of dropping the value, not what the function does. It is a few words in lower case, as
+the compiler prints it after "ignoring return value", and it stays specific to the function. The attribute goes on its
+own line above the declaration (clang-format's `BreakAfterAttributes: Leave` keeps it there), so a short getter stays
+on one line; keep a reason short enough that the attribute line fits in 80 columns, as clang-format would otherwise
+split the string. The common cases:
 
-| The function | Reason, in substance |
-|--------------|----------------------|
-| Only reads (a getter, a query, a pure computation) | dropping *the value* wastes the call |
-| Only answers a yes/no question | ignoring whether *the question* wastes the call |
+| The function | Attribute |
+|--------------|-----------|
+| Only reads (a getter, a query, a pure computation) | bare |
+| Only answers a yes/no question | bare |
 | Changes state and reports how | ignoring it hides *what happened* |
 | Can fail (`std::expected`, an error code) | the error is the only sign *the operation* failed |
 | Makes something that owns a resource (a factory) | dropping it *releases the resource* at once |

@@ -22,7 +22,7 @@ enum class Violation : uint8_t {
 	Count_, ///< Number of kinds; not a violation.
 };
 
-[[nodiscard("dropping the violation name wastes the call")]]
+[[nodiscard]]
 std::string_view format_as(Violation violation) noexcept;
 
 /**
@@ -57,6 +57,7 @@ public:
 		std::unique_ptr<NetGuard, SlotReleaser> owner_;
 	};
 
+	/// A guard enforcing \p limits.
 	explicit NetGuard(NetLimits limits = {}) noexcept;
 
 	NetGuard(const NetGuard &)            = delete;
@@ -74,7 +75,8 @@ public:
 	[[nodiscard("the error is the only sign replies are over the limit")]]
 	std::expected<void, Violation> check_output(size_t replies) const noexcept;
 
-	[[nodiscard("dropping the configured limits wastes the call")]]
+	/// The limits this guard enforces.
+	[[nodiscard]]
 	const NetLimits &limits() const noexcept;
 
 	/// Log and count a violation by the client \p peer. \p observed is the
@@ -83,15 +85,15 @@ public:
 				size_t observed) noexcept;
 
 	/// How many times \p violation has been recorded.
-	[[nodiscard("dropping the violation count wastes the call")]]
+	[[nodiscard]]
 	uint64_t count(Violation violation) const noexcept;
 
 	/// Connections admitted since the server started.
-	[[nodiscard("dropping the count of connections admitted wastes the call")]]
+	[[nodiscard]]
 	uint64_t admitted() const noexcept;
 
 	/// Clients currently admitted.
-	[[nodiscard("dropping the client count wastes the call")]]
+	[[nodiscard]]
 	size_t clients() const noexcept;
 
 private:

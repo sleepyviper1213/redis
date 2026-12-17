@@ -18,6 +18,7 @@ template <typename F>
 class [[nodiscard("a dropped guard runs its cleanup now, not at scope end")]]
 ScopeGuard {
 public:
+	/// A guard that calls \p function when it goes out of scope.
 	explicit constexpr ScopeGuard(F function) noexcept(
 		std::is_nothrow_move_constructible_v<F>)
 		: function_(std::move(function)) {}

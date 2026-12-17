@@ -17,6 +17,7 @@ class CommandHandler;
 
 /// What INFO commandstats reports about one command.
 struct CommandStat {
+	/// How many times it has run.
 	uint64_t calls = 0;
 	uint64_t nanos = 0; ///< total time spent running it
 };
@@ -44,13 +45,14 @@ public:
 		stat.nanos += static_cast<uint64_t>(took.count());
 	}
 
-	[[nodiscard("dropping the count of commands processed wastes the call")]]
+	/// Commands run since the server started.
+	[[nodiscard]]
 	uint64_t commands_processed() const noexcept {
 		return commands_.load(std::memory_order_relaxed);
 	}
 
 	/// The per-command figures, by name.
-	[[nodiscard("dropping the per-command figures wastes the call")]]
+	[[nodiscard]]
 	std::vector<std::pair<std::string_view, CommandStat>> by_command() const {
 		std::vector<std::pair<std::string_view, CommandStat>> all(
 			per_command_.begin(), per_command_.end());
@@ -74,12 +76,14 @@ public:
 		sampled_.start();
 	}
 
-	[[nodiscard("dropping the sampled ops per second wastes the call")]]
+	/// Commands per second over the most recent sampling window.
+	[[nodiscard]]
 	uint64_t ops_per_sec() const noexcept {
 		return ops_per_sec_.load(std::memory_order_relaxed);
 	}
 
-	[[nodiscard("dropping the uptime wastes the call")]]
+	/// Time since the server started, in whole seconds.
+	[[nodiscard]]
 	std::chrono::seconds uptime() const noexcept {
 		return started_.duration_elapsed<std::chrono::seconds>();
 	}

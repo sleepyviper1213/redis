@@ -35,7 +35,7 @@ public:
 
 	/// The timer's clock: what exec::now() reads, and what the waits are
 	/// timed on.
-	[[nodiscard("dropping the current steady time wastes the call")]]
+	[[nodiscard]]
 	static std::chrono::steady_clock::time_point now() noexcept {
 		return std::chrono::steady_clock::now();
 	}

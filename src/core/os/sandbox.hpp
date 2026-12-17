@@ -24,7 +24,7 @@ enum class SandboxKind : std::uint8_t {
 using SandboxError = Failure<SandboxKind>;
 
 /// "sandbox: cannot open <path>: <reason>", "sandbox: Landlock failed: ...".
-[[nodiscard("dropping the sandbox error text wastes the call")]]
+[[nodiscard]]
 std::string display(const SandboxError &error);
 
 /// Whether a restriction is now in force.
@@ -33,7 +33,7 @@ enum class Confinement : std::uint8_t {
 	NotSupported, ///< this platform, kernel or (sanitizer) build has none
 };
 
-[[nodiscard("dropping the confinement name wastes the call")]]
+[[nodiscard]]
 std::string_view format_as(Confinement confinement) noexcept;
 
 /// The paths the process keeps, and how.
@@ -70,7 +70,7 @@ std::expected<Confinement, SandboxError> confine_syscalls();
 
 /// The name of system call \p number on this platform, or "" if it has none
 /// here. Async-signal-safe: the crash handler names a refused call with it.
-[[nodiscard("dropping the system call name wastes the call")]]
+[[nodiscard]]
 std::string_view syscall_name(long number) noexcept;
 
 } // namespace redis::os

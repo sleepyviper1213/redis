@@ -38,7 +38,9 @@ struct Beat {
 	/// Different for every beat, and growing: two reads of one long piece of
 	/// work can be told from two pieces of work that each look long.
 	std::uint64_t generation = 0;
+	/// When the work this beat reports began.
 	typename Clock::time_point started;
+	/// What the work is, as the reporter described it.
 	T subject;
 };
 
@@ -71,6 +73,7 @@ template <HeartbeatValue T, class Clock = std::chrono::steady_clock>
 	requires std::integral<typename Clock::rep>
 class HeartbeatSlot {
 public:
+	/// The clock's time point type.
 	using time_point = typename Clock::time_point;
 
 	constexpr HeartbeatSlot() noexcept = default;
@@ -91,7 +94,7 @@ public:
 
 	/// The work running now, or nullopt when none is, or when a beat
 	/// overlapped the read (that work has only just started). Any thread.
-	[[nodiscard("dropping the running work wastes the call")]]
+	[[nodiscard]]
 	std::optional<Beat<T, Clock>> read() const noexcept {
 		const auto sequence = sequence_.load(std::memory_order_acquire);
 		if (sequence % 2 != 0) return std::nullopt; // being written
@@ -151,7 +154,9 @@ private:
  */
 template <HeartbeatValue T, class Clock>
 struct Stall {
+	/// What the stalled work is, as the reporter described it.
 	T subject;
+	/// How long the work has been running.
 	typename Clock::duration running;
 };
 

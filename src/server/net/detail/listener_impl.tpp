@@ -74,7 +74,7 @@ stdexec_ext::InlineTask<void> BasicListener<A>::run() {
 	public:
 		explicit Source(BasicListener &listener) : listener_(listener) {}
 
-		[[nodiscard("ignoring whether the acceptor is open wastes the call")]]
+		[[nodiscard]]
 		bool is_open() const override {
 			return listener_.acceptor_.is_open();
 		}

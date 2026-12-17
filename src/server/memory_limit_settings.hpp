@@ -27,7 +27,7 @@ inline constexpr std::array<std::pair<std::string_view, MaxMemoryPolicy>, 3>
 		{"volatile-lru", MaxMemoryPolicy::VolatileLru},
 	}};
 
-[[nodiscard("dropping the policy name wastes the call")]]
+[[nodiscard]]
 constexpr std::string_view format_as(MaxMemoryPolicy policy) noexcept {
 	for (const auto &[name, value] : MAX_MEMORY_POLICY_NAMES)
 		if (value == policy) return name;
@@ -47,6 +47,7 @@ parse_max_memory_policy(std::string_view name) noexcept {
 struct MemoryLimitSettings {
 	/// Bytes the keyspace may use; 0 for no limit.
 	std::size_t max_bytes  = 0;
+	/// What to do when over max_bytes: refuse writes or evict keys.
 	MaxMemoryPolicy policy = MaxMemoryPolicy::NoEviction;
 	/// Keys looked at per eviction; at least 1.
 	std::size_t samples = 5;

@@ -23,7 +23,7 @@ auto make_object(T value) { // NOLINT(performance-unnecessary-value-param)
 /// \return The collection as a \p T, or nullptr if \p object holds another
 ///         type.
 template <typename T, typename Allocator>
-[[nodiscard("dropping the typed pointer wastes the call")]]
+[[nodiscard]]
 T *object_as(detail::BasicObject<Allocator> &object) noexcept {
 	return object.template as<T>();
 }
@@ -32,7 +32,7 @@ T *object_as(detail::BasicObject<Allocator> &object) noexcept {
  * \brief The name the TYPE command reports for \p object.
  */
 template <typename Allocator>
-[[nodiscard("dropping the TYPE name wastes the call")]]
+[[nodiscard]]
 std::string_view type_name(const detail::BasicObject<Allocator> &object) {
 	constexpr std::string_view names[] = {"string", "list", "set", "hash"};
 	return names[static_cast<std::size_t>(object.type())];

@@ -71,10 +71,14 @@ inline std::string debug_struct(std::string_view name,
  */
 template <typename T>
 struct DisplayDebugFormatter : fmt::formatter<std::string_view> {
+	/// Which form the format spec asked for: `{}`, `{:?}` or `{:#?}`.
 	enum class Mode : unsigned char { Display, Debug, Pretty };
 
+	/// The form chosen by parse(); Display until a `?` is seen.
 	Mode mode = Mode::Display;
 
+	/// Reads the spec: a plain string spec for Display, `?` for Debug, `#?` for
+	/// Pretty. Anything else after the `?` is an error.
 	constexpr auto parse(fmt::format_parse_context &ctx)
 		-> fmt::format_parse_context::iterator {
 		const auto *const it = ctx.begin();
@@ -94,6 +98,8 @@ struct DisplayDebugFormatter : fmt::formatter<std::string_view> {
 	}
 
 	template <typename FormatContext>
+	/// Writes the display text or the debug form of \p value, per mode, padded
+	/// the way a string would be.
 	auto format(const T &value, FormatContext &ctx) const
 		-> decltype(ctx.out()) {
 		using Base = fmt::formatter<std::string_view>;

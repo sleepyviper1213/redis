@@ -79,7 +79,7 @@ std::expected<Fd, std::error_code> open_fd(const std::filesystem::path &path,
 }
 
 // Largest piece handed to one _write/_read, which take an unsigned count.
-constexpr size_t MAX_IO = 1U << 30;
+constexpr size_t MAX_IO = 1 * GiB;
 } // namespace
 
 std::expected<DurableFile, std::error_code>

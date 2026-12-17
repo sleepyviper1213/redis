@@ -46,7 +46,7 @@ void init(const settings &config);
 bool set_level(std::string_view name);
 
 /// @brief The default logger's level, by name ("info", "warning", ...).
-[[nodiscard("dropping the default logger's level wastes the call")]]
+[[nodiscard]]
 std::string_view level() noexcept;
 
 /**

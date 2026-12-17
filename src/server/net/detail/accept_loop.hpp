@@ -48,7 +48,7 @@ using AcceptPause = stdexec_ext::ErasedSender<stdexec::set_value_t(bool),
 class AcceptSource {
 public:
 	/// Whether the acceptor is open: closing it is how the loop is told to end.
-	[[nodiscard("ignoring whether the acceptor is open wastes the call")]]
+	[[nodiscard]]
 	virtual bool is_open() const = 0;
 	/// A fresh attempt: accept one client and start its session. Called afresh
 	/// for every attempt, as that is what gives each client its own strand.

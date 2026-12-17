@@ -4,6 +4,7 @@
 #include "server/services.hpp"
 #include "support/loopback.hpp"
 #include "core/config.hpp"
+#include "core/size_units.hpp"
 #include "support/temp_file.hpp"
 
 #include <boost/asio/ip/tcp.hpp>
@@ -99,7 +100,7 @@ private:
 		// A small send buffer, so a big reply is only partly taken at once and
 		// the session has to send the rest asynchronously.
 		boost::system::error_code ignored;
-		server_side.set_option(asio::socket_base::send_buffer_size(4096),
+		server_side.set_option(asio::socket_base::send_buffer_size(4 * KiB),
 							   ignored);
 		sessions_.serve(std::move(server_side), services_);
 		return connected;
@@ -240,7 +241,7 @@ SCENARIO("A session closes clients whose requests are not answered in time",
 	// do stall it.
 	GIVEN("a one second request limit, and a stored 4 MiB value") {
 		SessionFixture fixture(NetLimits{.request_timeout = 1s});
-		const std::string value(4z << 20, 'x');
+		const std::string value(4 * MiB, 'x');
 		fixture.client.send(
 			fmt::format("*3\r\n$3\r\nSET\r\n$1\r\nk\r\n${}\r\n{}\r\n",
 						value.size(),
@@ -284,7 +285,7 @@ SCENARIO("A session stalled on a client that does not read still stops",
 		 "[net][session][shutdown]") {
 	GIVEN("no request limit, and a stored 4 MiB value") {
 		SessionFixture fixture;
-		const std::string value(4z << 20, 'x');
+		const std::string value(4 * MiB, 'x');
 		fixture.client.send(
 			fmt::format("*3\r\n$3\r\nSET\r\n$1\r\nk\r\n${}\r\n{}\r\n",
 						value.size(),
@@ -313,7 +314,7 @@ SCENARIO("A reply larger than the socket buffer arrives whole",
 		 "[net][session]") {
 	GIVEN("a connected client that stored a 4 MiB value") {
 		SessionFixture fixture;
-		const std::string value(4z << 20, 'x');
+		const std::string value(4 * MiB, 'x');
 		fixture.client.send(
 			fmt::format("*3\r\n$3\r\nSET\r\n$1\r\nk\r\n${}\r\n{}\r\n",
 						value.size(),

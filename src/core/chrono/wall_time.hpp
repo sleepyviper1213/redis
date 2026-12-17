@@ -18,14 +18,20 @@ namespace redis {
  * Not monotonic: it follows the system time when it is set.
  */
 struct WallTime {
+	/// Tick length type, as std::chrono clocks require.
 	using duration   = std::chrono::milliseconds;
+	/// Count type of duration.
 	using rep        = duration::rep;
+	/// Ratio of one tick to a second.
 	using period     = duration::period;
+	/// A Unix time in milliseconds.
 	using time_point = std::chrono::sys_time<duration>;
 
+	/// Not monotonic: follows the system time when it is set.
 	static constexpr bool is_steady = false;
 
-	[[nodiscard("dropping the current wall-clock time wastes the call")]]
+	/// The current Unix time, to the millisecond.
+	[[nodiscard]]
 	static time_point now() noexcept {
 		return DateTime::current().to_std_sys_milliseconds();
 	}

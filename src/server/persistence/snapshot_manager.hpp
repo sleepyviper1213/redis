@@ -21,6 +21,7 @@ namespace redis {
  */
 class SnapshotManager {
 public:
+	/// A manager that saves to and loads from \p file.
 	explicit SnapshotManager(std::filesystem::path file);
 
 	SnapshotManager(const SnapshotManager &)            = delete;
@@ -53,13 +54,15 @@ public:
 	[[nodiscard("the error is the only sign the snapshot was not loaded")]]
 	std::expected<void, persistence::PersistError> load(Database &db);
 
-	[[nodiscard("ignoring whether a save is running wastes the call")]]
+	/// Whether a BGSAVE child is running.
+	[[nodiscard]]
 	bool is_background_save_in_progress() const noexcept;
 
 	/// Time of the last successful snapshot; server start if there was none.
 	DateTime last_snapshot() const noexcept;
 
-	[[nodiscard("dropping the snapshot file path wastes the call")]]
+	/// The snapshot file.
+	[[nodiscard]]
 	const std::filesystem::path &file() const noexcept;
 
 private:

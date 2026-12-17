@@ -27,7 +27,9 @@ enum class ServerKind : std::uint8_t {
  * logs this decides how to show both.
  */
 struct ServerError {
+	/// What the server was doing when it failed.
 	ServerKind kind;
+	/// The underlying error, when there is one; monostate when there is none.
 	std::variant<std::monostate, persistence::PersistError, ListenError> source{};
 	/// Text from outside that the message quotes: what an exception said.
 	std::string detail{};
@@ -35,9 +37,9 @@ struct ServerError {
 
 /// `{}`: the sentence. `{:?}` / `{:#?}`: the kind, the source error in its own
 /// Debug form, and the detail. @see DisplayDebugFormatter
-[[nodiscard("dropping the error sentence wastes the call")]]
+[[nodiscard]]
 std::string display(const ServerError &error);
-[[nodiscard("dropping the debug text wastes the call")]]
+[[nodiscard]]
 std::string debug_repr(const ServerError &error, bool is_pretty);
 
 } // namespace redis

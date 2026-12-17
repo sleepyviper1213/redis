@@ -35,6 +35,8 @@ public:
 	open(const std::filesystem::path &target,
 		 const std::filesystem::path &temp);
 
+	/// Takes over the pending replacement; \p other no longer owns the
+	/// temporary file.
 	SaveFile(SaveFile &&) noexcept;
 	SaveFile &operator=(SaveFile &&) = delete;
 	~SaveFile();
@@ -44,6 +46,7 @@ public:
 	[[nodiscard("without the stream nothing can be written")]]
 	std::ostream &stream() noexcept;
 
+	/// Writes \p data to the temporary file, after anything already written.
 	[[nodiscard("the error is the only sign the data was not written")]]
 	std::expected<void, SaveError> write(std::string_view data);
 

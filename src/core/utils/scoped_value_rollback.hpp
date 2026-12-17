@@ -19,6 +19,7 @@ template <typename T>
 	requires std::is_nothrow_move_assignable_v<T>
 class ScopedValueRollback {
 public:
+	/// Saves the current value of \p variable, to restore it at scope end.
 	explicit ScopedValueRollback(T &variable)
 		: variable_(variable), saved_(variable) {}
 
@@ -27,6 +28,7 @@ public:
 
 	~ScopedValueRollback() { variable_ = std::move(saved_); }
 
+	/// Changes the value that is restored at scope end.
 	void set_rollback_value(const T &value) { saved_ = value; }
 
 private:

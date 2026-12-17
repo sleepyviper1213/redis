@@ -23,12 +23,12 @@ public:
 		return ctx_ && !ctx_->err;
 	}
 
-	[[nodiscard("ignoring whether the connection is usable wastes the call")]]
+	[[nodiscard]]
 	bool valid() const {
 		return ctx_ && !ctx_->err;
 	}
 
-	[[nodiscard("dropping the connection error message wastes the call")]]
+	[[nodiscard]]
 	const char *error() const {
 		return ctx_ ? ctx_->errstr : "No context";
 	}
@@ -53,12 +53,12 @@ public:
 			redisCommand(context.ctx_.get(), format, args...)));
 	}
 
-	[[nodiscard("ignoring whether a reply arrived wastes the call")]]
+	[[nodiscard]]
 	bool valid() const {
 		return rep_ != nullptr;
 	}
 
-	[[nodiscard("dropping the reply wastes the call")]]
+	[[nodiscard]]
 	redisReply *get() const {
 		return rep_.get();
 	}
@@ -85,12 +85,12 @@ public:
 		if (!context_.connect(host, port)) error_ = context_.error();
 	}
 
-	[[nodiscard("ignoring whether the client connected wastes the call")]]
+	[[nodiscard]]
 	bool is_connected() const {
 		return context_.valid() && error_.empty();
 	}
 
-	[[nodiscard("dropping the last error message wastes the call")]]
+	[[nodiscard]]
 	const std::string &last_error() const {
 		return error_;
 	}

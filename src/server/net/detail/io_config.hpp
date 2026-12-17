@@ -23,7 +23,7 @@ namespace redis::detail {
  *
  * \param io_threads How many threads run the context; 0 counts as 1.
  */
-[[nodiscard("dropping the io_context settings wastes the call")]]
+[[nodiscard]]
 inline boost::asio::config_from_string io_config(unsigned io_threads) {
 	std::string settings =
 		fmt::format("scheduler.concurrency_hint={}\n", std::max(1U, io_threads));

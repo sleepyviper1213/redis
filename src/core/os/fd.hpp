@@ -24,7 +24,7 @@ enum class FdNumber : int {
 };
 
 /// True for a number that names a descriptor.
-[[nodiscard("ignoring whether the number names a descriptor wastes the call")]]
+[[nodiscard]]
 constexpr bool is_valid(FdNumber number) noexcept {
 	return std::to_underlying(number) >= 0;
 }
@@ -44,14 +44,17 @@ constexpr bool is_valid(FdNumber number) noexcept {
 class [[nodiscard("a dropped Fd closes its descriptor at once")]] Fd {
 public:
 	constexpr Fd() noexcept = default;
+	/// Takes ownership of \p number: the Fd closes it.
 	constexpr explicit Fd(FdNumber number) noexcept : number_(number) {}
 
 	Fd(const Fd &)            = delete;
 	Fd &operator=(const Fd &) = delete;
 
+	/// Takes the descriptor from \p other, which is left empty.
 	constexpr Fd(Fd &&other) noexcept
 		: number_(std::exchange(other.number_, FdNumber::none)) {}
 
+	/// Closes the held descriptor, then takes \p other's, leaving it empty.
 	Fd &operator=(Fd &&other) noexcept {
 		if (this != &other) reset(std::exchange(other.number_, FdNumber::none));
 		return *this;
@@ -66,18 +69,19 @@ public:
 	}
 
 	/// The descriptor's number. Still owned by this.
-	[[nodiscard("dropping the descriptor's number wastes the call")]]
+	[[nodiscard]]
 	constexpr FdNumber get() const noexcept {
 		return number_;
 	}
 
 	/// The number as the system calls take it. Still owned by this.
-	[[nodiscard("dropping the descriptor's number wastes the call")]]
+	[[nodiscard]]
 	constexpr int native() const noexcept {
 		return std::to_underlying(number_);
 	}
 
-	[[nodiscard("ignoring whether a descriptor is held wastes the call")]]
+	/// Whether a descriptor is held.
+	[[nodiscard]]
 	constexpr bool is_open() const noexcept {
 		return is_valid(number_);
 	}

@@ -81,7 +81,7 @@ inline void record_failure(std::string_view condition, std::string_view message,
 
 /// The recorded failure, or empty if there is none (or it is still being
 /// written). Async-signal-safe.
-[[nodiscard("dropping the recorded failure note wastes the call")]]
+[[nodiscard]]
 inline std::string_view failure_note() noexcept {
 	namespace note = failure_note_detail;
 	if (note::state.load(std::memory_order_acquire) != 2) return {};

@@ -99,7 +99,7 @@ private:
 	/// short by the server closing the socket itself) and end the session.
 	void fail_io(ConnectionKind kind, const std::exception_ptr &error);
 	/// What the conversation owes the client, as a buffer to send.
-	[[nodiscard("dropping the reply buffer wastes the call")]]
+	[[nodiscard]]
 	boost::asio::const_buffer replies_buffer() const noexcept;
 
 	/// How the wait for a request ends. Plain data: it is built by the stages

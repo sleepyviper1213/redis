@@ -31,14 +31,14 @@ public:
 	constexpr Checked(T value) noexcept : value_(value) {}
 
 	/// Whether any step overflowed. Once true it stays true.
-	[[nodiscard("ignoring whether a step overflowed wastes the call")]]
+	[[nodiscard]]
 	constexpr bool has_overflow() const noexcept {
 		return is_overflow_;
 	}
 
 	/// The result. Only when no step overflowed: otherwise the number has
 	/// wrapped and means nothing, so asking for it is a bug.
-	[[nodiscard("dropping the checked result wastes the call")]]
+	[[nodiscard]]
 	constexpr T value() const noexcept {
 		REDIS_VERIFY(!is_overflow_, "value() of an overflowed Checked");
 		return value_;

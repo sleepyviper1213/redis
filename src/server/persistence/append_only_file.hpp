@@ -33,8 +33,8 @@ struct CommandContext;
  * Laid out like Redis 7's multi-part AOF, in a directory:
  *
  *   appendonly.manifest          which files make up the log
- *   appendonly.<n>.base.snap     a snapshot (this project's format)
- *   appendonly.<n>.incr.aof      commands since the base, or since the
+ *   `appendonly.<n>.base.snap`   a snapshot (this project's format)
+ *   `appendonly.<n>.incr.aof`    commands since the base, or since the
  *                                previous incremental file
  *
  * The manifest lists at most one base and the incremental files in order. The
@@ -66,6 +66,8 @@ struct CommandContext;
  */
 class AppendOnlyFile {
 public:
+	/// An append-only file configured by \p config, whose base snapshot is
+	/// \p snapshot_file.
 	AppendOnlyFile(AofConfig config, std::filesystem::path snapshot_file);
 
 	AppendOnlyFile(const AppendOnlyFile &)            = delete;
@@ -155,14 +157,16 @@ public:
 	/// Kill a running rewrite and clean up after it.
 	void cancel_rewrite();
 
-	[[nodiscard("ignoring whether a rewrite child is running wastes the call")]]
+	/// Whether a rewrite child is running.
+	[[nodiscard]]
 	bool is_rewrite_in_progress() const noexcept;
 
-	[[nodiscard("dropping the configured fsync policy wastes the call")]]
+	/// How often the log is flushed to disk.
+	[[nodiscard]]
 	FsyncPolicy fsync_policy() const noexcept;
 
 	/// The files the manifest lists, base first. For tests and diagnostics.
-	[[nodiscard("dropping the files in the manifest wastes the call")]]
+	[[nodiscard]]
 	std::vector<std::filesystem::path> files() const;
 
 private:
@@ -185,7 +189,7 @@ private:
 	void sync_loop(const std::stop_token &stop);
 	void finish_rewrite(const os::ChildResult &result);
 
-	[[nodiscard("dropping the log file path wastes the call")]]
+	[[nodiscard]]
 	std::filesystem::path path_of(std::string_view name) const {
 		return config_.dir / name;
 	}

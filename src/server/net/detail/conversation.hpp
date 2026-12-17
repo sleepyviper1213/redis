@@ -7,6 +7,7 @@
  * header: a Conversation is fed bytes and says what to do next, so the
  * decisions can be tested from strings, in both modes, without a clock.
  */
+#include "core/size_units.hpp"
 #include "pipeline.hpp"
 #include "server/net/guard.hpp"
 
@@ -82,7 +83,7 @@ public:
 	 */
 	void execute_ingested_requests();
 
-	[[nodiscard("dropping the unsent replies wastes the call")]]
+	[[nodiscard]]
 	std::string_view unsent_replies() const noexcept;
 
 	void discard_sent_replies() noexcept { replies_.clear(); }
@@ -102,13 +103,13 @@ public:
 	/// End, keeping the replies: an I/O failure the session has logged.
 	void end_keeping_replies() noexcept { is_done_ = true; }
 
-	[[nodiscard("ignoring whether the conversation has ended wastes the call")]]
+	[[nodiscard]]
 	bool is_over() const noexcept;
 
-	[[nodiscard("dropping the peer address wastes the call")]]
+	[[nodiscard]]
 	std::string_view peer() const noexcept;
 
-	static constexpr size_t READ_CHUNK_SIZE = 16uz * 1024;
+	static constexpr size_t READ_CHUNK_SIZE = 16 * KiB;
 	static_assert(READ_CHUNK_SIZE > 0, "a read needs room");
 
 private:

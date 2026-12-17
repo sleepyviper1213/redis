@@ -50,14 +50,14 @@ public:
 	 * @brief Gets the error code.
 	 * @return The stored `std::errc` error code.
 	 */
-	[[nodiscard("dropping the error code wastes the call")]]
+	[[nodiscard]]
 	std::errc code() const;
 
 	/**
 	 * @brief Gets the context message.
 	 * @return The stored error message as a `std::string_view`.
 	 */
-	[[nodiscard("dropping the context message wastes the call")]]
+	[[nodiscard]]
 	std::string_view contextMessage() const;
 
 	/**
@@ -65,7 +65,7 @@ public:
 	 * @param msg The substring to check for.
 	 * @return True if `msg` is a substring of the error message.
 	 */
-	[[nodiscard("ignoring whether the text was found wastes the call")]]
+	[[nodiscard]]
 	bool has_error_message(std::string_view msg) const;
 
 private:

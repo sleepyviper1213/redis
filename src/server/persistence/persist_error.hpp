@@ -61,7 +61,7 @@ using PersistError = Failure<PersistKind>;
 
 /// The sentence for \p error, without any protocol prefix: the log line, the
 /// startup message, and (behind "ERR ") the reply to a client all use it.
-[[nodiscard("dropping the error message wastes the call")]]
+[[nodiscard]]
 std::string display(const PersistError &error);
 
 /// A failed SaveFile step as a PersistError (kind SaveCreate ..

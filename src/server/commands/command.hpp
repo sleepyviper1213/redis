@@ -22,7 +22,9 @@ class MemoryLimit;
 /// it points to alive and never rebinds or assigns the context.
 struct CommandContext {
 	// NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
+	/// The keyspace.
 	Database &db;
+	/// Writes and loads snapshots (SAVE, BGSAVE).
 	SnapshotManager &persistence;
 	// NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
 	/// The append-only file the write commands are logged to; null when the
@@ -47,44 +49,54 @@ using CommandFn = resp::Value (*)(CommandContext &, Args);
 
 /// The replies commands share.
 namespace reply {
+/// The `+OK` simple string.
 inline resp::Value ok() { return resp::Value::from_simple_string("OK"); }
 
 template <typename... Args>
+/// A simple-string reply formatted from \p text.
 resp::Value simple(fmt::format_string<Args...> text, Args &&...args) {
 	return resp::Value::from_simple_string(
 		fmt::format(text, std::forward<Args>(args)...));
 }
 
 template <typename... Args>
+/// A simple-error reply formatted from \p message.
 resp::Value error(fmt::format_string<Args...> message, Args &&...args) {
 	return resp::Value::from_simple_error(
 		fmt::format(message, std::forward<Args>(args)...));
 }
 
+/// An integer reply.
 inline resp::Value integer(int64_t n) { return resp::Value::from_integer(n); }
 
+/// A null reply.
 inline resp::Value nil() { return resp::Value::from_null(); }
 
 /// Nil where an array was asked for: *-1, not $-1.
 inline resp::Value nil_array() { return resp::Value::from_null_array(); }
 
+/// A bulk-string reply holding a copy of \p text.
 inline resp::Value bulk(std::string_view text) {
 	return resp::Value::from_bulk_string(std::string(text));
 }
 
+/// An array reply of \p elements.
 inline resp::Value array(resp::Value::Array elements) {
 	return resp::Value::from_array(std::move(elements));
 }
 
+/// The `WRONGTYPE` error: the key holds another kind of value.
 inline resp::Value wrong_type() {
 	return error("WRONGTYPE Operation against a key holding the wrong kind of "
 				 "value");
 }
 
+/// The error for an argument that is not an integer or is out of range.
 inline resp::Value not_integer() {
 	return error("ERR value is not an integer or out of range");
 }
 
+/// The `ERR syntax error` reply.
 inline resp::Value syntax_error() { return error("ERR syntax error"); }
 } // namespace reply
 

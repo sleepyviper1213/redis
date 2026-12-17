@@ -228,7 +228,7 @@ inline RetryFunc auto immediately(size_t max_attempts) {
  *         `backoff_delay(100ms, 5s, n)` is in milliseconds.
  */
 template <class Duration>
-[[nodiscard("dropping the backoff delay wastes the call")]]
+[[nodiscard]]
 constexpr Duration backoff_delay(Duration initial,
 								 std::type_identity_t<Duration> cap,
 								 size_t failures) noexcept {
@@ -253,6 +253,7 @@ concept Jitter = std::invocable<const J &, Duration> &&
 /// The jitter that does nothing: every wait is the whole backoff delay.
 struct NoJitter {
 	template <class Duration>
+	/// Returns \p upper unchanged.
 	constexpr Duration operator()(Duration upper) const noexcept {
 		return upper;
 	}
@@ -273,9 +274,12 @@ struct NoJitter {
 template <std::uniform_random_bit_generator Engine>
 class FullJitter {
 public:
+	/// A jitter that draws from \p engine.
 	explicit FullJitter(Engine engine) : engine_(std::move(engine)) {}
 
 	template <class Duration>
+	/// A wait drawn uniformly from zero to \p upper; zero when \p upper is not
+	/// positive.
 	Duration operator()(Duration upper) const {
 		if (upper <= Duration::zero()) return Duration::zero();
 		std::uniform_int_distribution<typename Duration::rep> draw(
@@ -301,12 +305,19 @@ FullJitter<Engine> full_jitter(Engine engine) {
  */
 template <class Scheduler, class Duration, class J>
 struct ExponentialBackoff {
+	/// Where the waits are scheduled.
 	Scheduler scheduler;
+	/// Attempts in all, the first included; the retry gives up after them.
 	size_t max_attempts;
+	/// The delay after the first failure.
 	Duration initial;
+	/// The longest the backoff delay grows to.
 	Duration cap;
+	/// Turns each backoff delay into the wait actually used.
 	J jitter;
 
+	/// After \p failures failures: a sender that completes with whether to try
+	/// again, once the wait is over; false at once when out of attempts.
 	auto operator()(size_t failures, const std::exception_ptr &) const {
 		using GiveUp = decltype(stdexec::just(false));
 		using Wait   = decltype(exec::schedule_after(scheduler, initial) |

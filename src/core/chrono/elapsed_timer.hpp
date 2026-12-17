@@ -21,7 +21,9 @@ namespace redis {
 template <MonotonicClock Clock = std::chrono::steady_clock>
 class BasicElapsedTimer {
 public:
+	/// The clock the timer reads.
 	using clock    = Clock;
+	/// The clock's duration type.
 	using Duration = Clock::duration;
 
 	/// Starts the timer now.
@@ -42,7 +44,7 @@ public:
 	}
 
 	/// When the timer was last started.
-	[[nodiscard("ignoring when the timer was started wastes the call")]]
+	[[nodiscard]]
 	Clock::time_point started() const noexcept {
 		return start_;
 	}
@@ -51,12 +53,13 @@ public:
 	/// duration by default, exact; a coarser \p To truncates (duration_cast),
 	/// so seconds are whole seconds rounded down.
 	template <ChronoDuration To = Duration>
-	[[nodiscard("dropping the time elapsed wastes the call")]]
+	[[nodiscard]]
 	To duration_elapsed() const noexcept {
 		return std::chrono::duration_cast<To>(Clock::now() - start_);
 	}
 
-	[[nodiscard("dropping the nanoseconds elapsed wastes the call")]]
+	/// Nanoseconds since the timer started, rounded down.
+	[[nodiscard]]
 	int64_t nsecs_elapsed() const noexcept {
 		return duration_elapsed<std::chrono::nanoseconds>().count();
 	}
@@ -64,7 +67,7 @@ public:
 	/// True if at least \p timeout has elapsed since start or last restart().
 	/// An exact integer compare in the clock's own unit; any coarser integer
 	/// duration converts to it implicitly.
-	[[nodiscard("ignoring whether the timeout has elapsed wastes the call")]]
+	[[nodiscard]]
 	bool has_expired(Duration timeout) const noexcept {
 		return duration_elapsed() >= timeout;
 	}

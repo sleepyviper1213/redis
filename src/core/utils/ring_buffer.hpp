@@ -46,10 +46,15 @@ class RingBuffer {
 				  "fancy pointers are not supported");
 
 public:
+	/// Element type.
 	using value_type      = T;
+	/// Allocator type.
 	using allocator_type  = Allocator;
+	/// Type of sizes, indices and capacities.
 	using size_type       = std::size_t;
+	/// Mutable element reference.
 	using reference       = T &;
+	/// Read-only element reference.
 	using const_reference = const T &;
 
 	template <bool Const>
@@ -87,19 +92,24 @@ public:
 		size_type index_ = 0;
 	};
 
+	/// Forward iterator over the elements, front to back.
 	using iterator       = Iterator<false>;
+	/// Read-only forward iterator.
 	using const_iterator = Iterator<true>;
 
 	RingBuffer() noexcept(std::is_nothrow_default_constructible_v<Allocator>) =
 		default;
 
+	/// An empty buffer that will allocate from \p alloc.
 	explicit RingBuffer(const Allocator &alloc) noexcept : alloc_(alloc) {}
 
+	/// Copies the elements, using the allocator the traits select for a copy.
 	RingBuffer(const RingBuffer &other)
 		: RingBuffer(other,
 					 traits::select_on_container_copy_construction(
 						 other.alloc_)) {}
 
+	/// Copies the elements into storage from \p alloc.
 	RingBuffer(const RingBuffer &other, const Allocator &alloc)
 		: alloc_(alloc) {
 		reserve(other.size_);
@@ -126,6 +136,8 @@ public:
 		other.clear();
 	}
 
+	/// Copy-assigns with strong exception safety; the allocator follows
+	/// propagate_on_container_copy_assignment.
 	RingBuffer &operator=(const RingBuffer &other) {
 		if (this == &other) return *this;
 		// Build the copy with the allocator this buffer will end up with,
@@ -142,6 +154,8 @@ public:
 		return *this;
 	}
 
+	/// Move-assigns: steals the array when the allocator allows it, otherwise
+	/// moves the elements one by one.
 	RingBuffer &operator=(RingBuffer &&other) noexcept(
 		traits::propagate_on_container_move_assignment::value ||
 		traits::is_always_equal::value) {
@@ -179,62 +193,74 @@ public:
 		std::swap(size_, other.size_);
 	}
 
+	/// Swaps two buffers; see swap(RingBuffer&).
 	friend void swap(RingBuffer &a, RingBuffer &b) noexcept { a.swap(b); }
 
-	[[nodiscard("dropping the allocator wastes the call")]]
+	/// A copy of the allocator.
+	[[nodiscard]]
 	allocator_type get_allocator() const noexcept {
 		return alloc_;
 	}
 
-	[[nodiscard("dropping the element count wastes the call")]]
+	/// The number of elements.
+	[[nodiscard]]
 	size_type size() const noexcept {
 		return size_;
 	}
 
-	[[nodiscard("ignoring whether the buffer is empty wastes the call")]]
+	/// Whether the buffer holds no elements.
+	[[nodiscard]]
 	bool empty() const noexcept {
 		return size_ == 0;
 	}
 
-	[[nodiscard("dropping the capacity wastes the call")]]
+	/// The number of elements the array holds before it must grow.
+	[[nodiscard]]
 	size_type capacity() const noexcept {
 		return capacity_;
 	}
 
 	/// \pre \p i < size().
-	[[nodiscard("dropping the element wastes the call")]]
+	[[nodiscard]]
 	T &operator[](size_type i) noexcept {
 		REDIS_VERIFY(i < size_);
 		return data_[slot(i)];
 	}
 
-	[[nodiscard("dropping the element wastes the call")]]
+	/// \pre \p i < size().
+	[[nodiscard]]
 	const T &operator[](size_type i) const noexcept {
 		REDIS_VERIFY(i < size_);
 		return data_[slot(i)];
 	}
 
-	[[nodiscard("dropping the front element wastes the call")]]
+	/// The first element. \pre !empty().
+	[[nodiscard]]
 	T &front() noexcept {
 		return (*this)[0];
 	}
 
-	[[nodiscard("dropping the front element wastes the call")]]
+	/// The first element. \pre !empty().
+	[[nodiscard]]
 	const T &front() const noexcept {
 		return (*this)[0];
 	}
 
-	[[nodiscard("dropping the back element wastes the call")]]
+	/// The last element. \pre !empty().
+	[[nodiscard]]
 	T &back() noexcept {
 		return (*this)[size_ - 1];
 	}
 
-	[[nodiscard("dropping the back element wastes the call")]]
+	/// The last element. \pre !empty().
+	[[nodiscard]]
 	const T &back() const noexcept {
 		return (*this)[size_ - 1];
 	}
 
 	template <typename... Args>
+	/// Constructs an element at the back and returns it. Grows the array when
+	/// full, which invalidates references and iterators.
 	T &emplace_back(Args &&...args) {
 		if (size_ == capacity_) grow();
 		T *place = data_ + slot(size_);
@@ -244,6 +270,8 @@ public:
 	}
 
 	template <typename... Args>
+	/// Constructs an element at the front and returns it. Grows the array when
+	/// full, which invalidates references and iterators.
 	T &emplace_front(Args &&...args) {
 		if (size_ == capacity_) grow();
 		const size_type before = (head_ + capacity_ - 1) & (capacity_ - 1);
@@ -254,9 +282,13 @@ public:
 		return *place;
 	}
 
+	/// Appends a copy of \p value.
 	void push_back(const T &value) { emplace_back(value); }
+	/// Appends \p value by move.
 	void push_back(T &&value) { emplace_back(std::move(value)); }
+	/// Prepends a copy of \p value.
 	void push_front(const T &value) { emplace_front(value); }
+	/// Prepends \p value by move.
 	void push_front(T &&value) { emplace_front(std::move(value)); }
 
 	/// \pre !empty().
@@ -287,26 +319,31 @@ public:
 		if (n > capacity_) reallocate(std::bit_ceil(n));
 	}
 
-	[[nodiscard("dropping the begin iterator wastes the call")]]
+	/// Iterator to the first element.
+	[[nodiscard]]
 	iterator begin() noexcept {
 		return {this, 0};
 	}
 
-	[[nodiscard("dropping the end iterator wastes the call")]]
+	/// Iterator one past the last element.
+	[[nodiscard]]
 	iterator end() noexcept {
 		return {this, size_};
 	}
 
-	[[nodiscard("dropping the begin iterator wastes the call")]]
+	/// Iterator to the first element.
+	[[nodiscard]]
 	const_iterator begin() const noexcept {
 		return {this, 0};
 	}
 
-	[[nodiscard("dropping the end iterator wastes the call")]]
+	/// Iterator one past the last element.
+	[[nodiscard]]
 	const_iterator end() const noexcept {
 		return {this, size_};
 	}
 
+	/// Equal when the sizes match and the elements compare equal in order.
 	friend bool operator==(const RingBuffer &a, const RingBuffer &b) {
 		return a.size_ == b.size_ && std::equal(a.begin(), a.end(), b.begin());
 	}
@@ -337,7 +374,7 @@ private:
 		size_     = std::exchange(other.size_, 0);
 	}
 
-	[[nodiscard("dropping the storage slot wastes the call")]]
+	[[nodiscard]]
 	size_type slot(size_type i) const noexcept {
 		return (head_ + i) & (capacity_ - 1);
 	}

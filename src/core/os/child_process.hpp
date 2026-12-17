@@ -31,6 +31,7 @@ using pid_type = int;
 class Child {
 public:
 	Child() = default;
+	/// A child with process id \p pid, reporting failures on \p report_fd.
 	Child(pid_type pid, Fd report_fd) noexcept
 		: pid_(pid),
 		  report_fd_(std::move(report_fd)) {}
@@ -38,10 +39,13 @@ public:
 	Child(const Child &)            = delete;
 	Child &operator=(const Child &) = delete;
 
+	/// Takes the process id and descriptor from \p other.
 	Child(Child &&other) noexcept
 		: pid_(other.pid_),
 		  report_fd_(std::move(other.report_fd_)) {}
 
+	/// Takes the process id and descriptor from \p other, closing the current
+	/// descriptor.
 	Child &operator=(Child &&other) noexcept {
 		if (this != &other) {
 			pid_       = other.pid_;
@@ -52,12 +56,13 @@ public:
 
 	~Child() = default;
 
-	[[nodiscard("dropping the child's process id wastes the call")]]
+	/// The child's process id.
+	[[nodiscard]]
 	pid_type pid() const noexcept {
 		return pid_;
 	}
 	/// In the parent the pipe's read end; in the child its write end.
-	[[nodiscard("dropping the child's report pipe wastes the call")]]
+	[[nodiscard]]
 	const Fd &report_fd() const noexcept {
 		return report_fd_;
 	}
@@ -124,7 +129,7 @@ void kill_child(pid_type child) noexcept;
 void keep_open_in_children(const Fd &fd) noexcept;
 
 /// The calling process' id.
-[[nodiscard("dropping the calling process' id wastes the call")]]
+[[nodiscard]]
 pid_type current_pid() noexcept;
 
 /// fsync() the file at \p path so its contents are durable.

@@ -84,7 +84,7 @@ public:
 		  by_deadline_(typename DeadlineIndex::allocator_type(alloc)),
 		  expired_(rebound<Key>(alloc)) {}
 
-	[[nodiscard("dropping the keyspace allocator wastes the call")]]
+	[[nodiscard]]
 	allocator_type get_allocator() const noexcept {
 		return alloc_;
 	}
@@ -119,7 +119,7 @@ public:
 	 */
 	void track_expired(bool is_on) noexcept { is_tracking_expired_ = is_on; }
 
-	[[nodiscard("ignoring whether keys await draining wastes the call")]]
+	[[nodiscard]]
 	bool has_expired() const noexcept {
 		return !expired_.empty();
 	}
@@ -154,18 +154,18 @@ public:
 
 	/// Lookups that found a key / did not (an expired key counts as not),
 	/// including those made on the way to a write. For INFO.
-	[[nodiscard("dropping the keyspace hit count wastes the call")]]
+	[[nodiscard]]
 	uint64_t keyspace_hits() const noexcept {
 		return hits_;
 	}
 
-	[[nodiscard("dropping the keyspace miss count wastes the call")]]
+	[[nodiscard]]
 	uint64_t keyspace_misses() const noexcept {
 		return misses_;
 	}
 
 	/// Keys removed because their deadline passed, lazily or actively.
-	[[nodiscard("dropping the count of expired keys wastes the call")]]
+	[[nodiscard]]
 	uint64_t expired_keys() const noexcept {
 		return expired_count_;
 	}
@@ -289,20 +289,20 @@ public:
 		if (empty) erase(key);
 	}
 
-	[[nodiscard("ignoring whether the key exists wastes the call")]]
+	[[nodiscard]]
 	bool contains(std::string_view key) {
 		return find(key) != nullptr;
 	}
 
 	/// Number of keys, including expired ones not yet removed.
-	[[nodiscard("dropping the count of keys wastes the call")]]
+	[[nodiscard]]
 	size_t size() const noexcept {
 		return dict_.size();
 	}
 
 	/// Number of keys with an expiry set, including expired ones not yet
 	/// removed.
-	[[nodiscard("dropping the count of keys with an expiry wastes the call")]]
+	[[nodiscard]]
 	size_t expiring() const noexcept {
 		return expires_.size();
 	}
@@ -340,7 +340,7 @@ public:
 	 */
 	void track_lru(bool is_on) noexcept { is_tracking_lru_ = is_on; }
 
-	[[nodiscard("ignoring whether LRU stamping is on wastes the call")]]
+	[[nodiscard]]
 	bool is_tracking_lru() const noexcept {
 		return is_tracking_lru_;
 	}
@@ -352,19 +352,19 @@ public:
 			static_cast<uint32_t>(seconds.count()) & Object::LRU_CLOCK_MASK;
 	}
 
-	[[nodiscard("dropping the access clock wastes the call")]]
+	[[nodiscard]]
 	uint32_t lru_clock() const noexcept {
 		return lru_clock_;
 	}
 
 	/// Seconds since \p object was last stamped, modulo 2^24.
-	[[nodiscard("ignoring how long the object has been idle wastes the call")]]
+	[[nodiscard]]
 	std::chrono::seconds idle(const Object &object) const noexcept {
 		return std::chrono::seconds{idle_since(object.lru_clock())};
 	}
 
 	/// Keys removed by evict_one().
-	[[nodiscard("dropping the count of evicted keys wastes the call")]]
+	[[nodiscard]]
 	uint64_t evicted_keys() const noexcept {
 		return evicted_count_;
 	}
@@ -527,14 +527,14 @@ private:
 	using DeadlineIndex = std::set<std::pair<time_point, Key>, std::less<>,
 								   rebound<std::pair<time_point, Key>>>;
 
-	[[nodiscard("dropping an owned copy of the key wastes the call")]]
+	[[nodiscard]]
 	Key make_key(std::string_view key) const {
 		return Key(key, rebound<char>(alloc_));
 	}
 
 	/// Whether \p options let a key, whose deadline is at \p it (end() if it
 	/// has none), get the deadline \p timer.
-	[[nodiscard("ignoring whether the options allow it wastes the call")]]
+	[[nodiscard]]
 	bool is_allowed(ExpireOptions options,
 					KeyMap<time_point>::const_iterator it,
 					DeadlineTimer timer) const {
@@ -567,7 +567,7 @@ private:
 		if (is_tracking_lru_) object.set_lru_clock(lru_clock_);
 	}
 
-	[[nodiscard("dropping the seconds idle since the clock wastes the call")]]
+	[[nodiscard]]
 	uint32_t idle_since(uint32_t clock) const noexcept {
 		return (lru_clock_ - clock) & Object::LRU_CLOCK_MASK;
 	}

@@ -27,7 +27,7 @@ public:
 		std::filesystem::remove(path_, ignored);
 	}
 
-	[[nodiscard("dropping the temporary file path wastes the call")]]
+	[[nodiscard]]
 	const std::filesystem::path &path() const {
 		return path_;
 	}

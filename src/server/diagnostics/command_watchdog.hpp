@@ -55,8 +55,10 @@ using StallDetector = stdexec_ext::StallDetector<CurrentCommand, TickClock>;
  */
 class CommandWatchdog {
 public:
+	/// The callback that receives each stall.
 	using Report = move_only_function<void(const Stall &) noexcept>;
 
+	/// \param settings How long a command may run, and how often to look.
 	/// \param policy How often one stuck command is reported.
 	/// \param report Called on the watchdog's thread with each stall; noexcept,
 	///        so the process ends if it throws. Logs a warning by default.
@@ -70,7 +72,7 @@ public:
 	~CommandWatchdog()                                  = default;
 
 	/// Whether run() watches anything: a threshold is set.
-	[[nodiscard("ignoring whether a threshold is set wastes the call")]]
+	[[nodiscard]]
 	bool is_enabled() const noexcept;
 
 	/**

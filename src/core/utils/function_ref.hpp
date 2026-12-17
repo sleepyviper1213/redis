@@ -25,7 +25,7 @@ namespace detail {
  * The thunk later casts it back to the correct const/non-const type.
  */
 template <class T>
-[[nodiscard("dropping the cast pointer wastes the call")]]
+[[nodiscard]]
 constexpr void *erase_const(T *pointer) noexcept {
 	// NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
 	return const_cast<void *>(static_cast<const void *>(pointer));

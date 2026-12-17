@@ -57,7 +57,7 @@ constexpr bool mul_overflow(T a, T b, T *result) noexcept REDIS_NONBLOCKING {
 
 /// \p a + \p b, clamped to the range of \p T.
 template <SaturatingInteger T>
-[[nodiscard("dropping the saturated sum wastes the call")]]
+[[nodiscard]]
 constexpr T add_sat(T a, T b) noexcept REDIS_NONBLOCKING {
 #if REDIS_HAS_SATURATION_ARITHMETIC
 	return std::add_sat(a, b);
@@ -72,7 +72,7 @@ constexpr T add_sat(T a, T b) noexcept REDIS_NONBLOCKING {
 
 /// \p a - \p b, clamped to the range of \p T.
 template <SaturatingInteger T>
-[[nodiscard("dropping the saturated difference wastes the call")]]
+[[nodiscard]]
 constexpr T sub_sat(T a, T b) noexcept REDIS_NONBLOCKING {
 #if REDIS_HAS_SATURATION_ARITHMETIC
 	return std::sub_sat(a, b);
@@ -89,7 +89,7 @@ constexpr T sub_sat(T a, T b) noexcept REDIS_NONBLOCKING {
 
 /// \p a * \p b, clamped to the range of \p T.
 template <SaturatingInteger T>
-[[nodiscard("dropping the saturated product wastes the call")]]
+[[nodiscard]]
 constexpr T mul_sat(T a, T b) noexcept REDIS_NONBLOCKING {
 #if REDIS_HAS_SATURATION_ARITHMETIC
 	return std::mul_sat(a, b);
@@ -106,7 +106,7 @@ constexpr T mul_sat(T a, T b) noexcept REDIS_NONBLOCKING {
 
 /// \p a / \p b, clamped to the range of \p T. \pre \p b is not 0.
 template <SaturatingInteger T>
-[[nodiscard("dropping the saturated quotient wastes the call")]]
+[[nodiscard]]
 constexpr T div_sat(T a, T b) noexcept REDIS_NONBLOCKING {
 #if REDIS_HAS_SATURATION_ARITHMETIC
 	return std::div_sat(a, b);
@@ -121,7 +121,7 @@ constexpr T div_sat(T a, T b) noexcept REDIS_NONBLOCKING {
 
 /// \p x converted to \p R, clamped to the range of \p R.
 template <SaturatingInteger R, SaturatingInteger T>
-[[nodiscard("dropping the clamped value wastes the call")]]
+[[nodiscard]]
 constexpr R saturate_cast(T x) noexcept REDIS_NONBLOCKING {
 #if REDIS_HAS_SATURATION_ARITHMETIC
 	return std::saturate_cast<R>(x);

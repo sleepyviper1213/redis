@@ -35,18 +35,21 @@ public:
 		Refused, ///< over, and nothing may be evicted: refuse the command
 	};
 
+	/// \param settings The maxmemory limit and eviction policy.
 	/// \param used Bytes the keyspace uses now; the allocator's count unless
 	///        a test measures otherwise.
 	explicit MemoryLimit(MemoryLimitSettings settings = {},
 						 UsedBytes used = &DefaultAllocator::bytes_in_use)
 		: settings_(settings), used_(std::move(used)) {}
 
-	[[nodiscard("dropping the configured limit and policy wastes the call")]]
+	/// The configured limit and policy.
+	[[nodiscard]]
 	const MemoryLimitSettings &settings() const noexcept {
 		return settings_;
 	}
 
-	[[nodiscard("dropping the bytes the keyspace uses wastes the call")]]
+	/// Bytes the keyspace uses now.
+	[[nodiscard]]
 	std::size_t used_bytes() const {
 		return used_();
 	}

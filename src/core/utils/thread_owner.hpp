@@ -13,10 +13,13 @@ namespace redis {
 /// Compiles to nothing: see the debug version.
 class ThreadOwner {
 public:
+	/// Records the calling thread as the owner. Does nothing in this build.
 	void claim() noexcept {}
 
+	/// Gives up ownership. Does nothing in this build.
 	void release() noexcept {}
 
+	/// Checks the caller is the owner. Does nothing in this build.
 	void check() const noexcept {}
 };
 

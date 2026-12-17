@@ -49,7 +49,8 @@ public:
 	 */
 	void stop();
 
-	[[nodiscard("ignoring whether there is a thread pool wastes the call")]]
+	/// Whether commands run on a thread pool.
+	[[nodiscard]]
 	bool is_threaded() const noexcept {
 		return pool_.has_value();
 	}

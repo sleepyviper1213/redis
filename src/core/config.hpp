@@ -364,12 +364,13 @@ inline constexpr struct CatchAnyLvalue {
 /// Declaration-leading attributes in one list. The ones that should say why
 /// are written as calls, the rest as bare names:
 ///   REDIS_ATTRIBUTE(
-///       nodiscard("dropping the match wastes the call"), pure)
+///       nodiscard("the error is the only sign it failed"), pure)
 ///   bool f(int);
 /// Names: nodiscard("reason"), deprecated("reason"), noreturn, pure, const,
 /// hot, cold. A reason is the point of the call form, so a bare nodiscard or
 /// deprecated is left unexpanded and fails to compile. Every nodiscard has a
-/// reason (docs/design/patterns.md).
+/// reason, except a pure observer, which writes `[[nodiscard]]` beside
+/// REDIS_PURE_FN instead (docs/design/patterns.md).
 /// Attributes that go after the declarator (lifetimebound, nonblocking) are
 /// spelled on their own.
 #define REDIS_ATTRIBUTE(...) REDIS_PP_FOR_EACH(REDIS_ATTR_ITEM_, __VA_ARGS__)

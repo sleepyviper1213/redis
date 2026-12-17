@@ -47,13 +47,13 @@ struct ParsedBatch {
 	std::string protocol_error;
 
 	/// Number of requests.
-	[[nodiscard("dropping the count of requests wastes the call")]]
+	[[nodiscard]]
 	size_t size() const noexcept {
 		return ends.size();
 	}
 
 	/// The arguments of request \p i.
-	[[nodiscard("dropping the request arguments wastes the call")]]
+	[[nodiscard]]
 	Args request(size_t i) const noexcept {
 		const size_t first = i == 0 ? 0 : ends[i - 1];
 		return Args(args).subspan(first, ends[i] - first);

@@ -18,6 +18,7 @@ namespace redis::resp {
  */
 class [[nodiscard("a dropped Value loses the reply or request")]] Value {
 public:
+	/// The elements of an array reply.
 	using Array = std::vector<Value>;
 
 	/**
@@ -28,29 +29,28 @@ public:
 	 * Array, Null
 	 * - RESP3 extends with typed Null, Boolean, Double, BulkError, etc.
 	 */
-	enum class [[nodiscard(
-		"dropping the kind wastes the call")]] Type : uint8_t {
+	enum class [[nodiscard]] Type : uint8_t {
 		// RESP2
-		/** Simple string reply, e.g. +OK\r\n */
+		/** Simple string reply, e.g. `+OK\r\n` */
 		SimpleString,
-		/** Simple error reply, e.g. -ERR message\r\n */
+		/** Simple error reply, e.g. `-ERR message\r\n` */
 		SimpleError,
-		/** Integer reply, e.g. :1000\r\n */
+		/** Integer reply, e.g. `:1000\r\n` */
 		Integer,
-		/** Bulk string reply, e.g. $3\r\nfoo\r\n */
+		/** Bulk string reply, e.g. `$3\r\nfoo\r\n` */
 		BulkString,
 		// RESP3
-		/** Array reply, e.g. *2\r\n$3\r\nfoo\r\n$3\r\nbar\r\n */
+		/** Array reply, e.g. `*2\r\n$3\r\nfoo\r\n$3\r\nbar\r\n` */
 		Array,
-		/** Null reply, e.g. $-1\r\n or *-1\r\n depending on context */
+		/** Null reply, e.g. `$-1\r\n` or `*-1\r\n` depending on context */
 		Null,
-		/** Boolean reply (RESP3), e.g. #t\r\n or #f\r\n */
+		/** Boolean reply (RESP3), e.g. `#t\r\n` or `#f\r\n` */
 		Boolean,
-		/** Double reply (RESP3), e.g. ,3.1415\r\n */
+		/** Double reply (RESP3), e.g. `,3.1415\r\n` */
 		Double,
-		/** Bulk error reply (RESP3), e.g. !<len>\r\n<msg>\r\n */
+		/** Bulk error reply (RESP3), e.g. `!<len>\r\n<msg>\r\n` */
 		BulkError,
-		/** Null array reply (RESP2), *-1\r\n: what a command answers where it
+		/** Null array reply (RESP2), `*-1\r\n`: what a command answers where it
 		 * would answer an array (LPOP key count on a missing key). */
 		NullArray,
 	};
@@ -100,25 +100,25 @@ public:
 	 * \return The integer payload.
 	 * \note is_integer().
 	 */
-	[[nodiscard("dropping the integer payload wastes the call")]]
+	[[nodiscard]]
 	int64_t as_integer() const;
 
 	/** \return The array payload.
 	 * \note is_array(). */
-	[[nodiscard("dropping the array payload wastes the call")]]
+	[[nodiscard]]
 	const Array &as_array() const;
 
 	/** \return The string payload (simple, error, or bulk).
 	 * \note
 	 * is_simple_string(), is_bulk_string(), or is_error().
 	 */
-	[[nodiscard("dropping the string payload wastes the call")]]
+	[[nodiscard]]
 	const std::string &as_string() const;
 
 	/** \return The double payload.
 	 * \note is_double().
 	 */
-	[[nodiscard("dropping the double payload wastes the call")]]
+	[[nodiscard]]
 	double as_double() const;
 	/** @} */
 
@@ -131,36 +131,36 @@ public:
 	 * @{
 	 */
 	/** \brief Returns true if the value is Null or NullArray; false otherwise. */
-	[[nodiscard("ignoring whether the value is null wastes the call")]]
+	[[nodiscard]]
 	bool is_null() const;
 
 	/** \brief Returns true if the value is a simple or bulk error; false
 	 * otherwise. */
-	[[nodiscard("ignoring whether the value is an error wastes the call")]]
+	[[nodiscard]]
 	bool is_error() const;
 
 	/** \brief Returns true if the value is an array; false otherwise. */
-	[[nodiscard("ignoring whether the value is an array wastes the call")]]
+	[[nodiscard]]
 	bool is_array() const;
 
 	/** \brief Returns true if the value is a string; false otherwise. */
-	[[nodiscard("ignoring whether the value is a string wastes the call")]]
+	[[nodiscard]]
 	bool is_string() const;
 
 	/** \brief Returns true if the value is a bulk string; false otherwise. */
-	[[nodiscard("ignoring whether the value is a bulk string wastes the call")]]
+	[[nodiscard]]
 	bool is_bulk_string() const;
 
 	/** \brief Returns true if the value is a simple string; false otherwise. */
-	[[nodiscard("ignoring whether it is a simple string wastes the call")]]
+	[[nodiscard]]
 	bool is_simple_string() const;
 
 	/** \brief Returns true if the value is an integer; false otherwise. */
-	[[nodiscard("ignoring whether the value is an integer wastes the call")]]
+	[[nodiscard]]
 	bool is_integer() const;
 
 	/** \brief Returns true if the value is a double; false otherwise. */
-	[[nodiscard("ignoring whether the value is a double wastes the call")]]
+	[[nodiscard]]
 	bool is_double() const;
 	/** @} */
 

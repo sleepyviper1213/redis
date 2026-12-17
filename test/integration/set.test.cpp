@@ -1,5 +1,7 @@
 #include "redis.fixture.hpp"
 
+#include "core/size_units.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
@@ -107,7 +109,7 @@ SCENARIO_METHOD(RedisTestFixture,"TC-011: Save with missing arguments", "[set]")
 
 SCENARIO_METHOD(RedisTestFixture,"TC-012: Save large value (>1MB)", "[set]") {
 	GIVEN("A connected client") {
-		std::string large_value(1024 * 1024 + 1, 'a');
+		std::string large_value(1 * redis::MiB + 1, 'a');
 
 		WHEN("Sending SET command with large value") {
 			auto res = client.send("SET %s %s", "bigkey", large_value.c_str());

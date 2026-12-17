@@ -34,6 +34,7 @@ namespace redis {
 template <typename Kind>
 	requires std::is_scoped_enum_v<Kind>
 struct [[nodiscard("a dropped error is never reported")]] Failure {
+	/// What went wrong, as one of the module's error kinds.
 	Kind kind;
 	/// What the system said, when a call failed.
 	std::error_code cause{};
@@ -48,6 +49,7 @@ struct [[nodiscard("a dropped error is never reported")]] Failure {
 	/// host given on the command line. Data, not a message.
 	std::string quoted{};
 
+	/// Equal when every field is.
 	friend bool operator==(const Failure &, const Failure &) = default;
 };
 

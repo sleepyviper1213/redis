@@ -69,7 +69,7 @@ public:
 
 	/// The tag of value type \p T.
 	template <typename T>
-	[[nodiscard("dropping the type tag of T wastes the call")]]
+	[[nodiscard]]
 	static constexpr ObjectType type_of() noexcept {
 		if constexpr (std::is_same_v<T, String>) {
 			{ return ObjectType::String; }
@@ -196,18 +196,18 @@ public:
 
 	friend void swap(BasicObject &a, BasicObject &b) noexcept { a.swap(b); }
 
-	[[nodiscard("dropping the object allocator wastes the call")]]
+	[[nodiscard]]
 	allocator_type get_allocator() const noexcept {
 		return alloc_;
 	}
 
-	[[nodiscard("dropping the type tag wastes the call")]]
+	[[nodiscard]]
 	ObjectType type() const noexcept {
 		return repr_.heap.type;
 	}
 
 	/// Whether the value is a string stored inside the object.
-	[[nodiscard("ignoring whether the string is embedded wastes the call")]]
+	[[nodiscard]]
 	bool is_embedded() const noexcept {
 		return !is_on_heap();
 	}
@@ -215,7 +215,7 @@ public:
 	/// \return The collection as a \p T, or nullptr if the object holds another
 	///         type or was moved from.
 	template <typename T>
-	[[nodiscard("dropping the typed pointer wastes the call")]]
+	[[nodiscard]]
 	T *as() noexcept {
 		static_assert(!std::is_same_v<T, String>,
 					  "a string may be embedded: use string()");
@@ -224,7 +224,7 @@ public:
 	}
 
 	template <typename T>
-	[[nodiscard("dropping the typed pointer wastes the call")]]
+	[[nodiscard]]
 	const T *as() const noexcept {
 		static_assert(!std::is_same_v<T, String>,
 					  "a string may be embedded: use string()");
@@ -233,7 +233,7 @@ public:
 	}
 
 	/// The string. \pre type() is ObjectType::String.
-	[[nodiscard("dropping the view of the string value wastes the call")]]
+	[[nodiscard]]
 	std::string_view string() const noexcept {
 		REDIS_VERIFY(type() == ObjectType::String);
 		if (!is_on_heap()) return {repr_.embedded.chars, repr_.embedded.size};
@@ -242,7 +242,7 @@ public:
 	}
 
 	/// The access clock last stored by set_lru_clock(); 0 for a new object.
-	[[nodiscard("dropping the stored access clock wastes the call")]]
+	[[nodiscard]]
 	uint32_t lru_clock() const noexcept {
 		const auto &lru = repr_.heap.lru;
 		return uint32_t{lru[0]} | (uint32_t{lru[1]} << 8) |
@@ -351,7 +351,7 @@ private:
 		set_heap(ObjectType::String, nullptr);
 	}
 
-	[[nodiscard("ignoring whether the value is on the heap wastes the call")]]
+	[[nodiscard]]
 	bool is_on_heap() const noexcept {
 		return repr_.heap.size == HEAP;
 	}
@@ -364,10 +364,10 @@ private:
 	void set_embedded(std::string_view text) noexcept {
 		REDIS_VERIFY(text.size() <= EMBEDDED_CAPACITY);
 		const LruBytes lru = repr_.heap.lru;
-		repr_.embedded = Embedded{.type  = ObjectType::String,
-								  .size  = static_cast<uint8_t>(text.size()),
-								  .lru   = lru,
-								  .chars = {}};
+		repr_.embedded     = Embedded{.type  = ObjectType::String,
+									  .size  = static_cast<uint8_t>(text.size()),
+									  .lru   = lru,
+									  .chars = {}};
 		if (!text.empty())
 			std::memcpy(repr_.embedded.chars, text.data(), text.size());
 	}

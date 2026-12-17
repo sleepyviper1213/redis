@@ -24,6 +24,7 @@ struct settings {
 	/// Empty disables the file sink.
 	std::filesystem::path log_file = "redis_server.log";
 
+	/// The name of the default logger.
 	std::string logger_name = "redis";
 
 	/// Named sub-loggers, one clone of the default logger each, reached by
