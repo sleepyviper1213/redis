@@ -4,7 +4,9 @@
 #include "core/os/save_error.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
+#include <system_error>
 
 namespace redis::persistence {
 
@@ -67,5 +69,11 @@ std::string display(const PersistError &error);
 /// A failed SaveFile step as a PersistError (kind SaveCreate ..
 /// SaveSyncDirectory), with the same path and cause.
 PersistError to_persist_error(const os::SaveError &error);
+
+/// The error of kind \p kind for a file or directory that a system call
+/// failed on: [path, cause]. For the "cannot open / create / read..." kinds.
+[[nodiscard]]
+PersistError io_failure(PersistKind kind, std::filesystem::path path,
+						std::error_code cause);
 
 } // namespace redis::persistence

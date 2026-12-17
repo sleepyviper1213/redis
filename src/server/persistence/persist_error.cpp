@@ -7,6 +7,9 @@
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
+#include <system_error>
+#include <utility>
 
 namespace redis::persistence {
 namespace {
@@ -53,6 +56,11 @@ PersistError to_persist_error(const os::SaveError &error) {
 						.at     = error.at,
 						.code   = error.code,
 						.quoted = error.quoted};
+}
+
+PersistError io_failure(PersistKind kind, std::filesystem::path path,
+						std::error_code cause) {
+	return PersistError{.kind = kind, .cause = cause, .path = std::move(path)};
 }
 
 std::string display(const PersistError &error) {

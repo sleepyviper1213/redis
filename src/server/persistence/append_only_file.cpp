@@ -50,15 +50,11 @@ lock_directory(const fs::path &dir) {
 	const fs::path path = dir / LOCK_NAME;
 	auto lock           = os::DurableFile::open_append(path);
 	if (!lock)
-		REDIS_FAILED(PersistError{.kind  = PersistKind::CannotOpen,
-								  .cause = lock.error(),
-								  .path  = path});
+		REDIS_FAILED(io_failure(PersistKind::CannotOpen, path, lock.error()));
 	if (const auto busy = lock->try_lock()) {
 		if (busy == std::errc::resource_unavailable_try_again)
 			REDIS_FAILED(PersistError{.kind = PersistKind::InUse, .path = dir});
-		REDIS_FAILED(PersistError{.kind  = PersistKind::CannotLock,
-								  .cause = busy,
-								  .path  = path});
+		REDIS_FAILED(io_failure(PersistKind::CannotLock, path, busy));
 	}
 	return std::move(*lock);
 }
@@ -67,9 +63,8 @@ lock_directory(const fs::path &dir) {
 std::expected<void, PersistError> create_empty(const fs::path &path) {
 	const auto created = os::DurableFile::open_append(path);
 	if (!created)
-		REDIS_FAILED(PersistError{.kind  = PersistKind::CannotCreate,
-								  .cause = created.error(),
-								  .path  = path});
+		REDIS_FAILED(
+			io_failure(PersistKind::CannotCreate, path, created.error()));
 	return {};
 }
 
@@ -244,9 +239,7 @@ AppendOnlyFile::create_directory(const fs::path &dir) {
 	std::error_code ec;
 	const bool is_created = fs::create_directories(dir, ec);
 	if (ec)
-		REDIS_FAILED(PersistError{.kind  = PersistKind::CannotCreate,
-								  .cause = ec,
-								  .path  = dir});
+		REDIS_FAILED(io_failure(PersistKind::CannotCreate, dir, ec));
 	// A directory the server makes is the server's alone. One it was pointed at
 	// keeps the permissions its owner gave it.
 	if (is_created) {
@@ -346,16 +339,15 @@ std::expected<void, PersistError> AppendOnlyFile::open_for_append() {
 	incr_path_  = path_of(manifest_.incr.back());
 	auto opened = os::DurableFile::open_append(incr_path_);
 	if (!opened)
-		REDIS_FAILED(PersistError{.kind  = PersistKind::CannotOpenForAppend,
-								  .cause = opened.error(),
-								  .path  = incr_path_});
+		REDIS_FAILED(io_failure(PersistKind::CannotOpenForAppend,
+								incr_path_,
+								opened.error()));
 	// Asked of the open file, not of the name: it is this file's end that
 	// good_size_ stands for.
 	const auto size = opened->size();
 	if (!size)
-		REDIS_FAILED(PersistError{.kind  = PersistKind::CannotSize,
-								  .cause = size.error(),
-								  .path  = incr_path_});
+		REDIS_FAILED(
+			io_failure(PersistKind::CannotSize, incr_path_, size.error()));
 	good_size_ = *size;
 	auto file  = std::make_shared<os::DurableFile>(std::move(*opened));
 	{
