@@ -52,7 +52,7 @@ using CommandFn = resp::Value (*)(CommandContext &, Args);
 /// The replies commands share.
 namespace reply {
 /// The `+OK` simple string.
-inline resp::Value ok() { return resp::Value::from_simple_string("OK"); }
+resp::Value ok();
 
 template <typename... Args>
 /// A simple-string reply formatted from \p text.
@@ -74,37 +74,28 @@ resp::Value error(fmt::format_string<Args...> message, Args &&...args) {
 resp::Value wrong_arity(std::string_view name);
 
 /// An integer reply.
-inline resp::Value integer(int64_t n) { return resp::Value::from_integer(n); }
+resp::Value integer(int64_t n);
 
 /// A null reply.
-inline resp::Value nil() { return resp::Value::from_null(); }
+resp::Value nil();
 
 /// Nil where an array was asked for: *-1, not $-1.
-inline resp::Value nil_array() { return resp::Value::from_null_array(); }
+resp::Value nil_array();
 
 /// A bulk-string reply holding a copy of \p text.
-inline resp::Value bulk(std::string_view text) {
-	return resp::Value::from_bulk_string(std::string(text));
-}
+resp::Value bulk(std::string_view text);
 
 /// An array reply of \p elements.
-inline resp::Value array(resp::Value::Array elements) {
-	return resp::Value::from_array(std::move(elements));
-}
+resp::Value array(resp::Value::Array elements);
 
 /// The `WRONGTYPE` error: the key holds another kind of value.
-inline resp::Value wrong_type() {
-	return error("WRONGTYPE Operation against a key holding the wrong kind of "
-				 "value");
-}
+resp::Value wrong_type();
 
 /// The error for an argument that is not an integer or is out of range.
-inline resp::Value not_integer() {
-	return error("ERR value is not an integer or out of range");
-}
+resp::Value not_integer();
 
 /// The `ERR syntax error` reply.
-inline resp::Value syntax_error() { return error("ERR syntax error"); }
+resp::Value syntax_error();
 } // namespace reply
 
 /// The optional count of LPOP, RPOP and SPOP: \p args[index] if there is one,

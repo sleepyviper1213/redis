@@ -8,10 +8,39 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <utility>
 
 namespace redis {
 namespace reply {
+resp::Value ok() { return resp::Value::from_simple_string("OK"); }
+
+resp::Value integer(int64_t n) { return resp::Value::from_integer(n); }
+
+resp::Value nil() { return resp::Value::from_null(); }
+
+resp::Value nil_array() { return resp::Value::from_null_array(); }
+
+resp::Value bulk(std::string_view text) {
+	return resp::Value::from_bulk_string(std::string(text));
+}
+
+resp::Value array(resp::Value::Array elements) {
+	return resp::Value::from_array(std::move(elements));
+}
+
+resp::Value wrong_type() {
+	return error("WRONGTYPE Operation against a key holding the wrong kind of "
+				 "value");
+}
+
+resp::Value not_integer() {
+	return error("ERR value is not an integer or out of range");
+}
+
+resp::Value syntax_error() { return error("ERR syntax error"); }
+
 resp::Value wrong_arity(std::string_view name) {
 	return error("ERR wrong number of arguments for '{}' command",
 				 ascii_lowered(name));
