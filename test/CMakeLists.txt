@@ -115,7 +115,6 @@ target_link_libraries(redis_integration_test
     PRIVATE
     Catch2::Catch2WithMain
     hiredis::hiredis
-    fmt::fmt
     redis::server_lib)
 if(WIN32)
     # A static hiredis does not carry its Windows sockets dependency.
