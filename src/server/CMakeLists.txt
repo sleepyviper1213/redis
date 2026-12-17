@@ -5,6 +5,7 @@
 add_library(
     redis_server_lib STATIC
     commands/command.cpp
+    commands/detail/expire_time.cpp
     commands/handler.cpp
     commands/hash.cpp
     commands/keyspace.cpp
@@ -18,11 +19,13 @@ add_library(
     net/detail/accept_loop.cpp
     net/detail/admission.cpp
     net/detail/close_socket_on_stop.cpp
+    net/detail/io_config.cpp
     net/detail/conversation.cpp
     net/executor.cpp
     net/guard.cpp
     net/net_error.cpp
     net/detail/pipeline.cpp
+    log_channels.cpp
     redis_server.cpp
     server_error.cpp
     net/detail/session.cpp

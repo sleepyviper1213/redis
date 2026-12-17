@@ -14,42 +14,11 @@ namespace redis {
 /// One field of a value's Debug form: its name and its already-formatted value.
 using DebugField = std::pair<std::string_view, std::string>;
 
-/// Lay out `Name { a: 1, b: 2 }`, or with \p is_pretty one field to a line. A field
-/// whose value spans several lines (a nested pretty value) is indented under
-/// its name. No fields: just the name, as Rust prints a unit variant.
-inline std::string debug_struct(std::string_view name,
-								const std::vector<DebugField> &fields,
-								bool is_pretty) {
-	if (fields.empty()) return std::string(name);
-
-	std::string out(name);
-	if (is_pretty) {
-		out += " {\n";
-		for (const auto &[field, value] : fields) {
-			out += "    ";
-			out += field;
-			out += ": ";
-			for (const char c : value) {
-				out += c;
-				if (c == '\n') out += "    ";
-			}
-			out += ",\n";
-		}
-		out += '}';
-	} else {
-		out += " { ";
-		bool is_first = true;
-		for (const auto &[field, value] : fields) {
-			if (!is_first) out += ", ";
-			is_first = false;
-			out += field;
-			out += ": ";
-			out += value;
-		}
-		out += " }";
-	}
-	return out;
-}
+/// Lay out `Name { a: 1, b: 2 }`, or with \p is_pretty one field to a line. A
+/// field whose value spans several lines (a nested pretty value) is indented
+/// under its name. No fields: just the name, as Rust prints a unit variant.
+std::string debug_struct(std::string_view name,
+						 const std::vector<DebugField> &fields, bool is_pretty);
 
 /**
  * \brief Rust's two ways of formatting a value, for a type that has both:
@@ -87,8 +56,8 @@ struct DisplayDebugFormatter : fmt::formatter<std::string_view> {
 			return fmt::formatter<std::string_view>::parse(ctx);
 		}
 
-		// Debug is `?`, or `#?` for the several-line form, and takes no width or
-		// precision: nothing may follow the `?`.
+		// Debug is `?`, or `#?` for the several-line form, and takes no width
+		// or precision: nothing may follow the `?`.
 		const bool is_alternate = *it == '#';
 		if (is_alternate) ctx.advance_to(it + 1);
 		if (parse_presentation(ctx, "?") != '?')

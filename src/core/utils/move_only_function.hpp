@@ -35,8 +35,8 @@ enum class mof_op : std::uint8_t { destroy, move };
 
 using mof_manager = void (*)(mof_op, mof_storage *, mof_storage *) noexcept;
 
-inline void mof_empty_manager(mof_op /*unused*/, mof_storage * /*unused*/,
-							  mof_storage * /*unused*/) noexcept {}
+void mof_empty_manager(mof_op /*unused*/, mof_storage * /*unused*/,
+					   mof_storage * /*unused*/) noexcept;
 
 template <class T>
 inline constexpr bool mof_use_local =
