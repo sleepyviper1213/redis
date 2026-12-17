@@ -235,7 +235,7 @@ Value decrby(CommandContext &ctx, Args args) {
 
 Value mset(CommandContext &ctx, Args args) {
 	if (args.size() % 2 != 1)
-		return reply::error("ERR wrong number of arguments for 'mset' command");
+		return reply::wrong_arity("mset");
 	for (size_t i = 1; i < args.size(); i += 2) {
 		ctx.db.set(args[i], String(args[i + 1]));
 		ctx.db.persist(args[i]);

@@ -4,6 +4,7 @@
 # unit tested without opening sockets.
 add_library(
     redis_server_lib STATIC
+    commands/command.cpp
     commands/handler.cpp
     commands/hash.cpp
     commands/keyspace.cpp

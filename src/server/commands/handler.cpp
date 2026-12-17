@@ -4,7 +4,6 @@
 #include "common/resp/value.hpp"
 #include "common/store/database.hpp"
 #include "core/chrono/tick_timer.hpp"
-#include "core/utils/ascii.hpp"
 #include "core/utils/scope_guard.hpp"
 #include "server/diagnostics/current_command.hpp"
 #include "server/log_channels.hpp"
@@ -126,10 +125,7 @@ CommandHandler::Dispatched CommandHandler::dispatch(CommandContext &ctx,
 	const bool is_arity_ok =
 		info.arity >= 0 ? argc == info.arity : argc >= -info.arity;
 	if (!is_arity_ok) {
-		return {.reply = reply::error(
-					"ERR wrong number of arguments for '{}' command",
-					ascii_lowered(info.name)),
-				.ran = nullptr};
+		return {.reply = reply::wrong_arity(info.name), .ran = nullptr};
 	}
 	// Debug builds: the thread that runs commands owns the keyspace.
 	ctx.db.claim_owner();

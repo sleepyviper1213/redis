@@ -39,7 +39,8 @@ SCENARIO("Changing the log level at runtime", "[commands][config]") {
 				server.run({"CONFIG", "SET", "loglevel", "loud"});
 
 			THEN("it is refused and nothing changes") {
-				CHECK_THAT(reply, StartsWith("-ERR Invalid argument 'loud'"));
+				CHECK(reply == "-ERR Invalid argument 'loud' for CONFIG SET "
+							   "'loglevel'\r\n");
 				CHECK(logging::level() == "info");
 			}
 		}

@@ -44,3 +44,13 @@ SCENARIO("A command that runs out of memory", "[commands][handler]") {
 		}
 	}
 }
+
+SCENARIO("PING with too many arguments", "[commands][handler]") {
+	GIVEN("a server") {
+		test::Server server;
+		THEN("it is refused, naming the command in lower case") {
+			CHECK(server.run({"PING", "a", "b"}) ==
+				  "-ERR wrong number of arguments for 'ping' command\r\n");
+		}
+	}
+}

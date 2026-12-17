@@ -2,7 +2,6 @@
 #include "command.hpp"
 #include "common/store/database.hpp" // IWYU pragma: keep
 #include "common/store/object.hpp"
-#include "core/utils/parse_number.hpp"
 #include "server/persistence/append_only_file.hpp"
 
 #include <algorithm>
@@ -106,14 +105,10 @@ Value sinter(CommandContext &ctx, Args args) {
 // SPOP key [count]
 Value spop(CommandContext &ctx, Args args) {
 	if (args.size() > 3)
-		return reply::error("ERR wrong number of arguments for 'spop' command");
-	std::optional<int64_t> count;
-	if (args.size() == 3) {
-		const auto parsed = parse_integer(args[2]);
-		if (!parsed || *parsed < 0)
-			return reply::error("ERR value is out of range, must be positive");
-		count = *parsed;
-	}
+		return reply::wrong_arity("spop");
+	const auto parsed = optional_count(args, 2);
+	if (!parsed) return parsed.error();
+	const std::optional<int64_t> count = *parsed;
 
 	const std::string_view key = args[1];
 	const auto set             = ctx.db.find_as<Set>(key);

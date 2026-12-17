@@ -34,17 +34,12 @@ Value push(CommandContext &ctx, Args args) {
 template <End Where>
 Value pop(CommandContext &ctx, Args args) {
 	if (args.size() > 3) {
-		return reply::error("ERR wrong number of arguments for '{}' command",
-							Where == End::Head ? "lpop" : "rpop");
+		return reply::wrong_arity(Where == End::Head ? "lpop" : "rpop");
 	}
 
-	std::optional<int64_t> count;
-	if (args.size() == 3) {
-		const auto parsed = parse_integer(args[2]);
-		if (!parsed || *parsed < 0)
-			return reply::error("ERR value is out of range, must be positive");
-		count = *parsed;
-	}
+	const auto parsed = optional_count(args, 2);
+	if (!parsed) return parsed.error();
+	const std::optional<int64_t> count = *parsed;
 
 	const std::string_view key = args[1];
 	const auto list            = ctx.db.find_as<List>(key);

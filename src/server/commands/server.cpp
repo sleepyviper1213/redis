@@ -36,7 +36,7 @@ using resp::Value;
 namespace {
 Value ping(CommandContext & /*unused*/, Args args) {
 	if (args.size() > 2)
-		return reply::error("ERR wrong number of arguments for 'ping' command");
+		return reply::wrong_arity("ping");
 	if (args.size() == 1) return reply::simple("PONG");
 	return reply::bulk(args[1]);
 }
@@ -137,9 +137,7 @@ Value config_set(CommandContext &ctx, Args args) {
 	if (!iequals(args[2], "loglevel"))
 		return reply::error("ERR Unsupported CONFIG parameter: {}", args[2]);
 	if (!logging::set_level(args[3])) {
-		return reply::error(
-			"ERR Invalid argument '{}' for CONFIG SET 'loglevel'",
-			args[3]);
+		return invalid_config_argument(args[2], args[3]);
 	}
 	// Warn, so the change is on record at any level short of error.
 	logging::logger_for(logging::channel::server)

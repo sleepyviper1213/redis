@@ -91,3 +91,24 @@ SCENARIO("Reading list ranges and indexes", "[commands][list]") {
 		}
 	}
 }
+
+SCENARIO("Popping with a bad argument count or count value",
+		 "[commands][list]") {
+	GIVEN("a list") {
+		test::Server server;
+		REQUIRE(server.run({"RPUSH", "l", "a"}) == ":1\r\n");
+
+		THEN("too many arguments name the command in lower case") {
+			CHECK(server.run({"LPOP", "l", "1", "2"}) ==
+				  "-ERR wrong number of arguments for 'lpop' command\r\n");
+			CHECK(server.run({"RPOP", "l", "1", "2"}) ==
+				  "-ERR wrong number of arguments for 'rpop' command\r\n");
+		}
+		THEN("a negative or non-numeric count is out of range") {
+			CHECK(server.run({"LPOP", "l", "-1"}) ==
+				  "-ERR value is out of range, must be positive\r\n");
+			CHECK(server.run({"RPOP", "l", "x"}) ==
+				  "-ERR value is out of range, must be positive\r\n");
+		}
+	}
+}

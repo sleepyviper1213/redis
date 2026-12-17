@@ -18,7 +18,7 @@ using resp::Value;
 namespace {
 Value hset(CommandContext &ctx, Args args) {
 	if (args.size() % 2 != 0)
-		return reply::error("ERR wrong number of arguments for 'hset' command");
+		return reply::wrong_arity("hset");
 	const auto hash = ctx.db.find_or_create<Hash>(args[1]);
 	if (!hash) return reply::wrong_type();
 

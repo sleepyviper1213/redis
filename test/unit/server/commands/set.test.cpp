@@ -224,3 +224,21 @@ SCENARIO("A set popped once keeps its members and intersections",
 		}
 	}
 }
+
+SCENARIO("SPOP with a bad argument count or count value", "[commands][set]") {
+	GIVEN("a set") {
+		test::Server server;
+		REQUIRE(server.run({"SADD", "s", "a"}) == ":1\r\n");
+
+		THEN("too many arguments are refused") {
+			CHECK(server.run({"SPOP", "s", "1", "2"}) ==
+				  "-ERR wrong number of arguments for 'spop' command\r\n");
+		}
+		THEN("a negative or non-numeric count is out of range") {
+			CHECK(server.run({"SPOP", "s", "-1"}) ==
+				  "-ERR value is out of range, must be positive\r\n");
+			CHECK(server.run({"SPOP", "s", "x"}) ==
+				  "-ERR value is out of range, must be positive\r\n");
+		}
+	}
+}

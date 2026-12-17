@@ -6,6 +6,8 @@
 #include <fmt/format.h>
 
 #include <cstdint>
+#include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -66,6 +68,11 @@ resp::Value error(fmt::format_string<Args...> message, Args &&...args) {
 		fmt::format(message, std::forward<Args>(args)...));
 }
 
+/// The error for a command given the wrong number of arguments. \p name is the
+/// command's name in any case; Redis words it in lower case.
+[[nodiscard]]
+resp::Value wrong_arity(std::string_view name);
+
 /// An integer reply.
 inline resp::Value integer(int64_t n) { return resp::Value::from_integer(n); }
 
@@ -99,6 +106,12 @@ inline resp::Value not_integer() {
 /// The `ERR syntax error` reply.
 inline resp::Value syntax_error() { return error("ERR syntax error"); }
 } // namespace reply
+
+/// The optional count of LPOP, RPOP and SPOP: \p args[index] if there is one,
+/// read as a non-negative integer. The error is the reply to send instead.
+[[nodiscard]]
+std::expected<std::optional<int64_t>, resp::Value>
+optional_count(Args args, size_t index);
 
 struct CommandInfo {
 	std::string_view name; ///< Upper case, as looked up.
