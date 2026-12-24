@@ -15,6 +15,10 @@
 // recorded at the end of this file.
 
 // NOLINTBEGIN(cppcoreguidelines-macro-usage)
+// NOLINTBEGIN(cppcoreguidelines-macro-to-enum,modernize-macro-to-enum)
+// The 0/1 detection macros are read by #if, which cannot see an enum, so they
+// stay macros.
+
 // Used only by the macros below, so each is kept for the files that expand
 // them.
 #include <cstdlib> // IWYU pragma: keep (REDIS_TERMINATE)
@@ -68,6 +72,9 @@
 #define REDIS_PP_EXPAND(...) REDIS_PP_EXPAND4_(REDIS_PP_EXPAND4_(__VA_ARGS__))
 #define REDIS_PP_EXPAND4_(...) REDIS_PP_EXPAND3_(REDIS_PP_EXPAND3_(__VA_ARGS__))
 #define REDIS_PP_EXPAND3_(...) REDIS_PP_EXPAND2_(REDIS_PP_EXPAND2_(__VA_ARGS__))
+// cppcheck's preprocessor cannot follow the deferred __VA_OPT__ recursion of
+// REDIS_PP_FOR_EACH_ (it reports the expansion as failing here); compilers do.
+// cppcheck-suppress preprocessorErrorDirective
 #define REDIS_PP_EXPAND2_(...) REDIS_PP_EXPAND1_(REDIS_PP_EXPAND1_(__VA_ARGS__))
 #define REDIS_PP_EXPAND1_(...) __VA_ARGS__
 
@@ -83,7 +90,7 @@
 // clang-cl is clang and also defines _MSC_VER; REDIS_MSVC is cl.exe only.
 // *_VERSION is major*100+minor (MSVC: _MSC_VER), 0 for another compiler.
 
-#if defined(__clang__)
+#ifdef __clang__
 #define REDIS_CLANG 1
 #define REDIS_CLANG_VERSION (__clang_major__ * 100 + __clang_minor__)
 #else
@@ -133,19 +140,19 @@
 
 // ---- Operating system and architecture -------------------------------------
 
-#if defined(_WIN32)
+#ifdef _WIN32
 #define REDIS_WINDOWS 1
 #else
 #define REDIS_WINDOWS 0
 #endif
 
-#if defined(__linux__)
+#ifdef __linux__
 #define REDIS_LINUX 1
 #else
 #define REDIS_LINUX 0
 #endif
 
-#if defined(__APPLE__)
+#ifdef __APPLE__
 #define REDIS_APPLE 1
 #else
 #define REDIS_APPLE 0
@@ -167,7 +174,7 @@
 
 // ---- Build mode ------------------------------------------------------------
 
-#if defined(NDEBUG)
+#ifdef NDEBUG
 #define REDIS_DEBUG 0
 #else
 #define REDIS_DEBUG 1
@@ -314,6 +321,35 @@ inline constexpr struct CatchAnyLvalue {
 #define REDIS_LIFETIMEBOUND
 #endif
 
+/// [[gsl::Owner]]: the type owns what it refers to, so clang's lifetime
+/// analysis can warn when a pointer into one outlives it. A no-op elsewhere.
+#if REDIS_HAS_CPP_ATTRIBUTE(gsl::Owner)
+#define REDIS_OWNER [[gsl::Owner]]
+#else
+#define REDIS_OWNER
+#endif
+
+/// [[gsl::Pointer]]: the type refers to something another object owns, so
+/// clang's lifetime analysis can warn when one outlives a temporary it was
+/// built from. A no-op elsewhere.
+#if REDIS_HAS_CPP_ATTRIBUTE(gsl::Pointer)
+#define REDIS_POINTER [[gsl::Pointer]]
+#else
+#define REDIS_POINTER
+#endif
+
+/// `= delete("why")` (C++26) carries the explanation into the diagnostic,
+/// worth having where what a caller should do instead is not obvious. Guarded
+/// on the language version as well as the feature macro because Clang defines
+/// __cpp_deleted_function under -std=c++23, where the syntax is still an
+/// extension that -Wc++26-extensions with warnings as errors would fail. Plain
+/// `= delete` before C++26.
+#if defined(__cpp_deleted_function) && __cplusplus > 202'302L
+#define REDIS_DELETE(reason) = delete (reason)
+#else
+#define REDIS_DELETE(reason) = delete
+#endif
+
 /// [[gnu::const]]: return depends only on arguments; no memory reads.
 /// [[gnu::pure]]:  return depends on arguments and readable memory, no writes.
 /// [[gnu::hot]]:   function is on a hot path; optimise more aggressively.
@@ -334,12 +370,14 @@ inline constexpr struct CatchAnyLvalue {
 
 /// Declaration-leading attributes in one list. The ones that should say why
 /// are written as calls, the rest as bare names:
-///   REDIS_ATTRIBUTE(nodiscard("the match is the answer"), pure, hot)
+///   REDIS_ATTRIBUTE(
+///       nodiscard("the error is the only sign it failed"), pure)
 ///   bool f(int);
-/// Names: nodiscard("reason"), deprecated("reason"), noreturn, pure, const, hot,
-/// cold. A reason is the point of the call form, so a bare nodiscard or
-/// deprecated is left unexpanded and fails to compile; write [[nodiscard]] if
-/// none is due.
+/// Names: nodiscard("reason"), deprecated("reason"), noreturn, pure, const,
+/// hot, cold. A reason is the point of the call form, so a bare nodiscard or
+/// deprecated is left unexpanded and fails to compile. Every nodiscard has a
+/// reason, except a pure observer, which writes `[[nodiscard]]` beside
+/// REDIS_PURE_FN instead (docs/design/patterns.md).
 /// Attributes that go after the declarator (lifetimebound, nonblocking) are
 /// spelled on their own.
 #define REDIS_ATTRIBUTE(...) REDIS_PP_FOR_EACH(REDIS_ATTR_ITEM_, __VA_ARGS__)
@@ -395,4 +433,5 @@ inline constexpr struct CatchAnyLvalue {
 //   REDIS_SET_TABLE_ABSL / _CONVERT / _DENSE / _STD   Set table; default
 //                           segmented (see basic_value_types.hpp)
 
+// NOLINTEND(cppcoreguidelines-macro-to-enum,modernize-macro-to-enum)
 // NOLINTEND(cppcoreguidelines-macro-usage)

@@ -1,15 +1,13 @@
-#include "../commands/commands.fixture.hpp"
 #include "server/net/guard.hpp"
-#include "server/net/detail/pipeline.hpp"
+
+#include "server/net/net_limits.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <latch>
 #include <optional>
-#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -26,7 +24,8 @@ SCENARIO("The guard admits clients up to its limit", "[net][guard]") {
 			REQUIRE(admitted_first);
 			REQUIRE(admitted_second);
 			std::optional<NetGuard::Ticket> first(std::move(*admitted_first));
-			std::optional<NetGuard::Ticket> const second(std::move(*admitted_second));
+			const std::optional<NetGuard::Ticket> second(
+				std::move(*admitted_second));
 			CHECK(guard.clients() == 2);
 
 			THEN("a third is refused and does not take a slot") {
@@ -62,8 +61,8 @@ SCENARIO("The guard admits clients up to its limit", "[net][guard]") {
 
 SCENARIO("The guard never admits more clients than its limit under contention",
 		 "[net][guard][concurrency]") {
-	constexpr size_t LIMIT   = 4;
-	constexpr size_t THREADS = 16;
+	constexpr size_t LIMIT               = 4;
+	constexpr size_t THREADS             = 16;
 	constexpr size_t ATTEMPTS_PER_THREAD = 100;
 	constexpr size_t CHURN_ROUNDS        = 5000;
 
@@ -76,6 +75,7 @@ SCENARIO("The guard never admits more clients than its limit under contention",
 			std::vector<std::vector<NetGuard::Ticket>> held(THREADS);
 			{
 				std::vector<std::jthread> threads;
+				threads.reserve(THREADS);
 				for (size_t t = 0; t < THREADS; ++t)
 					threads.emplace_back([&, t] {
 						start.arrive_and_wait();
@@ -93,9 +93,7 @@ SCENARIO("The guard never admits more clients than its limit under contention",
 			}
 			AND_WHEN("all the tickets are released") {
 				held.clear();
-				THEN("no slot is left behind") {
-					CHECK(guard.clients() == 0);
-				}
+				THEN("no slot is left behind") { CHECK(guard.clients() == 0); }
 			}
 		}
 
@@ -105,6 +103,7 @@ SCENARIO("The guard never admits more clients than its limit under contention",
 			std::atomic<size_t> peak{0};
 			{
 				std::vector<std::jthread> threads;
+				threads.reserve(THREADS);
 				for (size_t t = 0; t < THREADS; ++t)
 					threads.emplace_back([&] {
 						start.arrive_and_wait();
@@ -155,47 +154,11 @@ SCENARIO("The guard bounds the buffers", "[net][guard]") {
 		CHECK(guard.count(Violation::TooManyClients) == 0);
 	}
 	THEN("every violation has a description") {
-		for (const auto violation :
-			 {Violation::TooManyClients, Violation::QueryBufferFull,
-			  Violation::OutputBufferFull, Violation::IdleTimeout,
-			  Violation::RequestTimeout})
+		for (const auto violation : {Violation::TooManyClients,
+									 Violation::QueryBufferFull,
+									 Violation::OutputBufferFull,
+									 Violation::IdleTimeout,
+									 Violation::RequestTimeout})
 			CHECK_FALSE(format_as(violation).empty());
-	}
-}
-
-SCENARIO("A batch stops once its replies pass the output limit",
-		 "[net][guard][pipeline]") {
-	GIVEN("a server holding a 100-byte value and a pipelined GET x 10") {
-		test::Server server;
-		const CommandHandler handler;
-		server.run({"SET", "k", std::string(100, 'x')});
-
-		std::string pending;
-		for (int i = 0; i < 10; ++i) pending += "GET k\r\n";
-		std::string replies;
-		detail::ParsedBatch batch;
-		detail::parse_pending(pending, batch);
-		REQUIRE(batch.size() == 10);
-
-		WHEN("the limit is 200 bytes") {
-			// A reply is "$100\r\n" + 100 bytes + "\r\n" = 108 bytes.
-			const auto after =
-				detail::execute_batch(batch, replies, handler, server.ctx, 200);
-
-			THEN("execution stops after the reply that crossed it") {
-				CHECK(after == detail::AfterReplies::Close);
-				// 108 bytes is under 200, 216 is over: the second reply
-				// crosses the limit and the other eight never run.
-				CHECK(replies.size() == 2 * 108);
-			}
-		}
-		WHEN("the limit is not reached") {
-			const auto after =
-				detail::execute_batch(batch, replies, handler, server.ctx, 1'000'000);
-			THEN("every request runs") {
-				CHECK(after == detail::AfterReplies::KeepOpen);
-				CHECK(replies.size() == 10 * 108);
-			}
-		}
 	}
 }

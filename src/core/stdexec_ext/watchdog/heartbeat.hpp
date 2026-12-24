@@ -1,7 +1,7 @@
 #pragma once
 
-#include "core/stdexec_ext/every.hpp"
 #include "core/config.hpp"
+#include "core/stdexec_ext/every.hpp"
 #include "policy.hpp"
 
 #include <stdexec/execution.hpp>
@@ -38,7 +38,9 @@ struct Beat {
 	/// Different for every beat, and growing: two reads of one long piece of
 	/// work can be told from two pieces of work that each look long.
 	std::uint64_t generation = 0;
-	typename Clock::time_point started;
+	/// When the work this beat reports began.
+	Clock::time_point started;
+	/// What the work is, as the reporter described it.
 	T subject;
 };
 
@@ -71,7 +73,8 @@ template <HeartbeatValue T, class Clock = std::chrono::steady_clock>
 	requires std::integral<typename Clock::rep>
 class HeartbeatSlot {
 public:
-	using time_point = typename Clock::time_point;
+	/// The clock's time point type.
+	using time_point = Clock::time_point;
 
 	constexpr HeartbeatSlot() noexcept = default;
 
@@ -91,14 +94,13 @@ public:
 
 	/// The work running now, or nullopt when none is, or when a beat
 	/// overlapped the read (that work has only just started). Any thread.
-	[[nodiscard]] std::optional<Beat<T, Clock>> read() const noexcept {
+	[[nodiscard]]
+	std::optional<Beat<T, Clock>> read() const noexcept {
 		const auto sequence = sequence_.load(std::memory_order_acquire);
 		if (sequence % 2 != 0) return std::nullopt; // being written
-		const bool is_busy    = is_busy_.load(std::memory_order_relaxed);
+		const bool is_busy = is_busy_.load(std::memory_order_relaxed);
 		const auto started = started_.load(std::memory_order_relaxed);
-		Words words{};
-		for (std::size_t i = 0; i < WORDS; ++i)
-			words[i] = subject_[i].load(std::memory_order_relaxed);
+		const Words words  = load_words(std::make_index_sequence<WORDS>{});
 		// The loads above must not be seen after the one below.
 		std::atomic_thread_fence(std::memory_order_acquire);
 		if (sequence_.load(std::memory_order_relaxed) != sequence)
@@ -107,7 +109,10 @@ public:
 
 		// The bytes of a T, made into one: bit_cast, not a memcpy into a T
 		// that may have default member initializers (-Wclass-memaccess).
-		std::array<std::byte, sizeof(T)> bytes;
+		std::array<std::byte, sizeof(T)> bytes{};
+		// T is trivially copyable (HeartbeatValue), string_view members
+		// included.
+		// cppcheck-suppress memsetClass
 		std::memcpy(bytes.data(), words.data(), sizeof(T));
 		return Beat<T, Clock>{.generation = sequence / 2,
 							  .started =
@@ -121,9 +126,27 @@ private:
 		(sizeof(T) + sizeof(Word) - 1) / sizeof(Word);
 	using Words = std::array<Word, WORDS>;
 
-	void write(bool is_busy, const T &subject,
-			   typename Clock::rep started) noexcept {
+	/// The value's words, each read on its own.
+	template <std::size_t... I>
+	[[nodiscard]]
+	Words load_words(std::index_sequence<I...> /*indices*/) const noexcept {
+		return Words{std::get<I>(subject_).load(std::memory_order_relaxed)...};
+	}
+
+	/// Store \p words into the value, each on its own.
+	template <std::size_t... I>
+	void store_words(const Words &words,
+					 std::index_sequence<I...> /*indices*/) noexcept {
+		(std::get<I>(subject_).store(std::get<I>(words),
+									 std::memory_order_relaxed),
+		 ...);
+	}
+
+	void write(bool is_busy, const T &subject, Clock::rep started) noexcept {
 		Words words{};
+		// T is trivially copyable (HeartbeatValue), string_view members
+		// included.
+		// cppcheck-suppress memsetClass
 		std::memcpy(words.data(), &subject, sizeof(T));
 		// One writer, so plain stores do: no read-modify-write needed.
 		const auto sequence = sequence_.load(std::memory_order_relaxed);
@@ -132,8 +155,7 @@ private:
 		std::atomic_thread_fence(std::memory_order_release);
 		is_busy_.store(is_busy, std::memory_order_relaxed);
 		started_.store(started, std::memory_order_relaxed);
-		for (std::size_t i = 0; i < WORDS; ++i)
-			subject_[i].store(words[i], std::memory_order_relaxed);
+		store_words(words, std::make_index_sequence<WORDS>{});
 		sequence_.store(sequence + 2, std::memory_order_release); // even
 	}
 
@@ -150,8 +172,10 @@ private:
  */
 template <HeartbeatValue T, class Clock>
 struct Stall {
+	/// What the stalled work is, as the reporter described it.
 	T subject;
-	typename Clock::duration running;
+	/// How long the work has been running.
+	Clock::duration running;
 };
 
 /**
@@ -167,14 +191,13 @@ class StallDetector {
 public:
 	/// Judges \p slot, which must outlive the detector.
 	StallDetector(const HeartbeatSlot<T, Clock> &slot REDIS_LIFETIMEBOUND,
-				  ReportPolicy policy,
-				  typename Clock::duration threshold) noexcept
+				  ReportPolicy policy, Clock::duration threshold) noexcept
 		: slot_(&slot), policy_(policy), threshold_(threshold) {}
 
 	/// The running work, if it has run the threshold by \p now and the policy
 	/// lets it be reported (again).
-	[[nodiscard]] std::optional<Stall<T, Clock>>
-	check(typename Clock::time_point now) noexcept {
+	[[nodiscard("a dropped stall is marked reported and may not come again")]]
+	std::optional<Stall<T, Clock>> check(Clock::time_point now) noexcept {
 		const auto beat = slot_->read();
 		if (!beat) return std::nullopt;
 		if (policy_ == ReportPolicy::Once && beat->generation == reported_)
@@ -188,7 +211,7 @@ public:
 private:
 	const HeartbeatSlot<T, Clock> *slot_;
 	ReportPolicy policy_;
-	typename Clock::duration threshold_;
+	Clock::duration threshold_;
 	/// The generation last reported. Generations start at 1.
 	std::uint64_t reported_ = 0;
 };

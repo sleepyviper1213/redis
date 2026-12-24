@@ -15,9 +15,14 @@
 namespace redis::resp {
 /**
  * \brief Internal low-level redis value enum.
+ *
+ * An array holds Values, so copying and destroying one recurse as deep as it
+ * nests; the parser bounds that depth (Parser::MAX_DEPTH).
  */
-class [[nodiscard]] Value {
+// NOLINTNEXTLINE(misc-no-recursion)
+class [[nodiscard("a dropped Value loses the reply or request")]] Value {
 public:
+	/// The elements of an array reply.
 	using Array = std::vector<Value>;
 
 	/**
@@ -30,26 +35,26 @@ public:
 	 */
 	enum class [[nodiscard]] Type : uint8_t {
 		// RESP2
-		/** Simple string reply, e.g. +OK\r\n */
+		/** Simple string reply, e.g. `+OK\r\n` */
 		SimpleString,
-		/** Simple error reply, e.g. -ERR message\r\n */
+		/** Simple error reply, e.g. `-ERR message\r\n` */
 		SimpleError,
-		/** Integer reply, e.g. :1000\r\n */
+		/** Integer reply, e.g. `:1000\r\n` */
 		Integer,
-		/** Bulk string reply, e.g. $3\r\nfoo\r\n */
+		/** Bulk string reply, e.g. `$3\r\nfoo\r\n` */
 		BulkString,
 		// RESP3
-		/** Array reply, e.g. *2\r\n$3\r\nfoo\r\n$3\r\nbar\r\n */
+		/** Array reply, e.g. `*2\r\n$3\r\nfoo\r\n$3\r\nbar\r\n` */
 		Array,
-		/** Null reply, e.g. $-1\r\n or *-1\r\n depending on context */
+		/** Null reply, e.g. `$-1\r\n` or `*-1\r\n` depending on context */
 		Null,
-		/** Boolean reply (RESP3), e.g. #t\r\n or #f\r\n */
+		/** Boolean reply (RESP3), e.g. `#t\r\n` or `#f\r\n` */
 		Boolean,
-		/** Double reply (RESP3), e.g. ,3.1415\r\n */
+		/** Double reply (RESP3), e.g. `,3.1415\r\n` */
 		Double,
-		/** Bulk error reply (RESP3), e.g. !<len>\r\n<msg>\r\n */
+		/** Bulk error reply (RESP3), e.g. `!<len>\r\n<msg>\r\n` */
 		BulkError,
-		/** Null array reply (RESP2), *-1\r\n: what a command answers where it
+		/** Null array reply (RESP2), `*-1\r\n`: what a command answers where it
 		 * would answer an array (LPOP key count on a missing key). */
 		NullArray,
 	};
@@ -99,22 +104,26 @@ public:
 	 * \return The integer payload.
 	 * \note is_integer().
 	 */
-	[[nodiscard]] int64_t as_integer() const;
+	[[nodiscard]]
+	int64_t as_integer() const;
 
 	/** \return The array payload.
 	 * \note is_array(). */
-	[[nodiscard]] const Array &as_array() const;
+	[[nodiscard]]
+	const Array &as_array() const;
 
 	/** \return The string payload (simple, error, or bulk).
 	 * \note
 	 * is_simple_string(), is_bulk_string(), or is_error().
 	 */
-	[[nodiscard]] const std::string &as_string() const;
+	[[nodiscard]]
+	const std::string &as_string() const;
 
 	/** \return The double payload.
 	 * \note is_double().
 	 */
-	[[nodiscard]] double as_double() const;
+	[[nodiscard]]
+	double as_double() const;
 	/** @} */
 
 	/** \return The current value type tag. */
@@ -125,37 +134,47 @@ public:
 	 * \brief Safe queries for the active type.
 	 * @{
 	 */
-	/** \brief Returns true if the value is Null or NullArray; false otherwise. */
-	[[nodiscard]] bool is_null() const;
+	/** \brief Returns true if the value is Null or NullArray; false otherwise.
+	 */
+	[[nodiscard]]
+	bool is_null() const;
 
 	/** \brief Returns true if the value is a simple or bulk error; false
 	 * otherwise. */
-	[[nodiscard]] bool is_error() const;
+	[[nodiscard]]
+	bool is_error() const;
 
 	/** \brief Returns true if the value is an array; false otherwise. */
-	[[nodiscard]] bool is_array() const;
+	[[nodiscard]]
+	bool is_array() const;
 
 	/** \brief Returns true if the value is a string; false otherwise. */
-	[[nodiscard]] bool is_string() const;
+	[[nodiscard]]
+	bool is_string() const;
 
 	/** \brief Returns true if the value is a bulk string; false otherwise. */
-	[[nodiscard]] bool is_bulk_string() const;
+	[[nodiscard]]
+	bool is_bulk_string() const;
 
 	/** \brief Returns true if the value is a simple string; false otherwise. */
-	[[nodiscard]] bool is_simple_string() const;
+	[[nodiscard]]
+	bool is_simple_string() const;
 
 	/** \brief Returns true if the value is an integer; false otherwise. */
-	[[nodiscard]] bool is_integer() const;
+	[[nodiscard]]
+	bool is_integer() const;
 
 	/** \brief Returns true if the value is a double; false otherwise. */
-	[[nodiscard]] bool is_double() const;
+	[[nodiscard]]
+	bool is_double() const;
 	/** @} */
 
 	/**
 	 * \return The integer payload.
 	 * \note is_integer().
 	 */
-	[[nodiscard]] std::expected<int64_t, std::errc> try_as_integer() const;
+	[[nodiscard("the error is the only sign the value is not an integer")]]
+	std::expected<int64_t, std::errc> try_as_integer() const;
 
 protected:
 	/** \brief Construct an empty value with explicit type; for internal use. */

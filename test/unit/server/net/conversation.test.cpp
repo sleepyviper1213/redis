@@ -1,18 +1,23 @@
 // TC-278 to TC-290 (ADR-0012): what a session decides, from strings, with no
 // socket, scheduler or clock. Each behaviour is asserted in both modes: inline
 // (--io-threads 1) and threaded (parse on the session, execute on the keyspace
-// thread; here execute_ingested_requests() is simply called on the test's thread).
+// thread; here execute_ingested_requests() is simply called on the test's
+// thread).
 #include "server/net/detail/conversation.hpp"
 
-#include "../commands/commands.fixture.hpp"
 #include "server/net/guard.hpp"
 #include "server/net/net_error.hpp"
+#include "server/net/net_limits.hpp"
+#include "support/command_server.hpp"
 
 #include <boost/asio/error.hpp>
 #include <boost/system/system_error.hpp>
+#include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <fmt/format.h>
 
 #include <algorithm>
 #include <chrono>
@@ -26,7 +31,6 @@
 using Catch::Matchers::StartsWith;
 
 using namespace redis;
-using namespace std::chrono_literals;
 using detail::Conversation;
 
 namespace {
@@ -36,9 +40,9 @@ class Rig {
 public:
 	Rig(bool is_threaded, NetLimits limits = {})
 		: guard(limits),
-		  conversation(Conversation::Parts{.guard    = guard,
-										   .handler  = handler,
-										   .ctx      = server.ctx,
+		  conversation(Conversation::Parts{.guard       = guard,
+										   .handler     = handler,
+										   .ctx         = server.ctx,
 										   .is_threaded = is_threaded},
 					   "peer:1") {}
 
@@ -163,10 +167,10 @@ SCENARIO("A conversation answers pipelined requests in order",
 SCENARIO("Inline and threaded conversations answer alike",
 		 "[net][conversation]") {
 	GIVEN("a stream of requests ending in a protocol error (TC-282)") {
-		const std::string stream = std::string("PING one\r\n") +
-								   std::string(PING_RESP) +
-								   "*2\r\n$3\r\nGET\r\n$1\r\nk\r\n"
-								   "PING two\r\n*1\r\n$3\r\nabcXY";
+		const std::string stream = fmt::format("PING one\r\n{}"
+											   "*2\r\n$3\r\nGET\r\n$1\r\nk\r\n"
+											   "PING two\r\n*1\r\n$3\r\nabcXY",
+											   PING_RESP);
 
 		// What a conversation says of the whole stream when it arrives cut at
 		// \p cut: the replies, and whether it ended.
@@ -286,7 +290,7 @@ SCENARIO("Timeouts and failures end a conversation", "[net][conversation]") {
 	Rig rig(is_threaded);
 
 	GIVEN("a client that has said nothing for 30 seconds (TC-287)") {
-		rig.conversation.count_idle_timeout_and_end(30s);
+		rig.conversation.count_idle_timeout_and_end(std::chrono::seconds{30});
 
 		THEN("it is counted once, and over") {
 			CHECK(rig.conversation.is_over());
@@ -300,7 +304,7 @@ SCENARIO("Timeouts and failures end a conversation", "[net][conversation]") {
 		REQUIRE(rig.conversation.unsent_replies() == "+PONG\r\n");
 
 		WHEN("the request limit runs out (TC-288)") {
-			rig.conversation.count_request_timeout(1s);
+			rig.conversation.count_request_timeout(std::chrono::seconds{1});
 
 			THEN("it is counted, and the replies are left for the work "
 				 "still unwinding") {
@@ -327,11 +331,10 @@ SCENARIO("Timeouts and failures end a conversation", "[net][conversation]") {
 				 "counted") {
 				CHECK(rig.conversation.unsent_replies().empty());
 				CHECK(rig.conversation.is_over());
-				for (const auto violation :
-					 {Violation::QueryBufferFull,
-					  Violation::OutputBufferFull,
-					  Violation::IdleTimeout,
-					  Violation::RequestTimeout})
+				for (const auto violation : {Violation::QueryBufferFull,
+											 Violation::OutputBufferFull,
+											 Violation::IdleTimeout,
+											 Violation::RequestTimeout})
 					CHECK(rig.guard.count(violation) == 0);
 			}
 		}

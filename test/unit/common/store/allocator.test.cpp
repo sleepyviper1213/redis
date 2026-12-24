@@ -1,10 +1,12 @@
 #include "common/store/database.hpp"
 #include "common/store/detail/basic_database.hpp"
+#include "common/store/detail/basic_object.hpp"
 #include "core/chrono/deadline_timer.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <fmt/format.h>
 
+#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <string_view>
@@ -19,9 +21,7 @@ struct Ledger {
 	std::size_t allocations   = 0;
 	std::size_t deallocations = 0;
 
-	[[nodiscard]] bool balanced() const {
-		return allocations == deallocations;
-	}
+	bool balanced() const { return allocations == deallocations; }
 };
 
 /// A stateful allocator: instances with different tags are unequal, so the
@@ -119,7 +119,8 @@ SCENARIO("An object takes its storage from its allocator", "[allocator]") {
 					 "selects") {
 					CHECK(copy.get_allocator().tag == 1);
 					CHECK(copy.as<List>() != object.as<List>());
-					CHECK(copy.as<List>()->front() == object.as<List>()->front());
+					CHECK(copy.as<List>()->front() ==
+						  object.as<List>()->front());
 				}
 			}
 		}
@@ -134,7 +135,7 @@ SCENARIO("Short strings are embedded in the object", "[allocator]") {
 
 	Ledger ledger;
 	const Alloc alloc{1, &ledger};
-	const std::string_view longer = "longer than fourteen bytes";
+	const std::string_view longer = "longer than eleven bytes";
 
 	GIVEN("a string that fits in the object") {
 		{
@@ -148,7 +149,7 @@ SCENARIO("Short strings are embedded in the object", "[allocator]") {
 
 			WHEN("it is copied and moved") {
 				Object copy(object);
-				Object const moved(std::move(copy));
+				const Object moved(std::move(copy));
 
 				THEN("the bytes come along, still with no allocation") {
 					CHECK(moved.string() == "value:12345");
@@ -161,9 +162,11 @@ SCENARIO("Short strings are embedded in the object", "[allocator]") {
 
 				THEN("it moves to the heap first") {
 					CHECK_FALSE(object.is_embedded());
-					CHECK(object.string() == "value:12345 and a whole lot more");
+					CHECK(object.string() ==
+						  "value:12345 and a whole lot more");
 					// The String's block, then its buffer once the append
-					// outgrows the small-string capacity (exceeds libc++'s 22-char SSO).
+					// outgrows the small-string capacity (exceeds libc++'s
+					// 22-char SSO).
 					CHECK(ledger.allocations == 2);
 				}
 			}
@@ -212,8 +215,9 @@ SCENARIO("A database allocates keys, values and tables from one allocator",
 			REQUIRE(db.get_allocator().tag == TAG);
 
 			for (int i = 0; i < KEYS; ++i) {
-				const String key(fmt::format("key:{}:long enough to allocate", i),
-								 Alloc{TAG, &ledger});
+				const String key(
+					fmt::format("key:{}:long enough to allocate", i),
+					Alloc{TAG, &ledger});
 				db.set(key, key);
 			}
 			auto hash = db.find_or_create<Hash>("hash");
@@ -223,7 +227,7 @@ SCENARIO("A database allocates keys, values and tables from one allocator",
 			(*hash)->emplace(String("field", Alloc{TAG, &ledger}),
 							 String("value", Alloc{TAG, &ledger}));
 			(void)db.set_expiry("key:1:long enough to allocate",
-						  DeadlineTimer::after(std::chrono::hours(1)));
+								DeadlineTimer::after(std::chrono::hours(1)));
 
 			THEN("they all went through it") {
 				CHECK(ledger.allocations > 200);
@@ -237,7 +241,7 @@ SCENARIO("A database allocates keys, values and tables from one allocator",
 
 				THEN("the rest stay reachable") {
 					CHECK(db.size() == KEYS - 1);
-					CHECK(db.find("key:2:long enough to allocate") != nullptr);
+					CHECK(db.contains("key:2:long enough to allocate"));
 				}
 			}
 		}

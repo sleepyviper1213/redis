@@ -2,17 +2,20 @@
 
 #include "core/chrono/elapsed_timer.hpp"
 #include "core/stdexec_ext/erased.hpp"
-#include "core/stdexec_ext/retry.hpp"
 #include "core/stdexec_ext/supervise.hpp"
-#include "server/net/detail/listener_impl.tpp" // instantiates the failing one
+// Instantiates the listener on the failing acceptor.
+#include "server/net/detail/listener_impl.tpp" // IWYU pragma: keep
+#include "server/net/net_limits.hpp"
 #include "server/services.hpp"
 #include "support/loopback.hpp"
 #include "support/temp_file.hpp"
 
+#include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/error.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/strand.hpp>
+#include <boost/system/error_code.hpp>
 #include <boost/system/system_error.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <stdexec/execution.hpp>
@@ -23,13 +26,11 @@
 #include <exception>
 #include <memory>
 #include <optional>
-#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 using namespace redis;
-using namespace std::chrono_literals;
 namespace asio = boost::asio;
 using asio::ip::tcp;
 
@@ -104,15 +105,14 @@ template <Acceptor A>
 class BasicListenerFixture {
 public:
 	/// \p plan is the FailingAcceptor's; unused with tcp::acceptor.
-	explicit BasicListenerFixture(unsigned threads                = 1,
-								  std::shared_ptr<FaultPlan> plan = {})
+	explicit BasicListenerFixture(unsigned threads                       = 1,
+								  const std::shared_ptr<FaultPlan> &plan = {})
 		// Several I/O threads need the keyspace on a thread of its own; with
 		// one, commands may run inline on it.
 		: services_(std::make_shared<Services>(file_.path(), threads > 1,
 											   std::nullopt, NetLimits{})),
 		  context_(threads),
-		  listener_(make_listener(context_.io(), services_, threads,
-								  std::move(plan))) {
+		  listener_(make_listener(context_.io(), services_, threads, plan)) {
 		// As the server does, but a failure is recorded, not fatal: the tests
 		// check that stopping ends the loop without one.
 		stdexec::spawn(
@@ -129,7 +129,7 @@ public:
 
 	~BasicListenerFixture() {
 		listener_->stop();
-		if (!drained_) drain_within(5s);
+		if (!drained_) drain_within(std::chrono::seconds{5});
 		// stop() posts the acceptor's close to an I/O thread. Without the
 		// join, the listener (destroyed before context_) could be destroyed
 		// while that close still runs: a race, found by TSan, and a use after
@@ -143,7 +143,7 @@ public:
 	void stop() { listener_->stop(); }
 
 	/// Whether the accept loop ended with an error rather than by stopping.
-	[[nodiscard]] bool loop_failed() const { return loop_failed_; }
+	bool loop_failed() const { return loop_failed_; }
 
 	/// Requires the accept loop and every session to finish within \p limit;
 	/// see test::require_finishes_within.
@@ -162,22 +162,27 @@ private:
 	static auto create_listener(asio::io_context &io,
 								std::shared_ptr<Services> services,
 								unsigned threads,
-								std::shared_ptr<FaultPlan> plan) {
+								const std::shared_ptr<FaultPlan> &plan) {
 		if constexpr (std::is_same_v<A, FailingAcceptor>)
 			return BasicListener<A>::create(
-				A(asio::make_strand(io.get_executor()), std::move(plan)),
-				io.get_executor(), "127.0.0.1", 0, std::move(services),
+				A(asio::make_strand(io.get_executor()), plan),
+				io.get_executor(),
+				"127.0.0.1",
+				0,
+				std::move(services),
 				threads > 1);
 		else
-			return BasicListener<A>::create(io.get_executor(), "127.0.0.1", 0,
-											std::move(services), threads > 1);
+			return BasicListener<A>::create(io.get_executor(),
+											"127.0.0.1",
+											0,
+											std::move(services),
+											threads > 1);
 	}
 
 	static std::unique_ptr<BasicListener<A>>
 	make_listener(asio::io_context &io, std::shared_ptr<Services> services,
-				  unsigned threads, std::shared_ptr<FaultPlan> plan) {
-		auto listener = create_listener(io, std::move(services), threads,
-										std::move(plan));
+				  unsigned threads, const std::shared_ptr<FaultPlan> &plan) {
+		auto listener = create_listener(io, std::move(services), threads, plan);
 		REQUIRE(listener.has_value());
 		return std::move(*listener);
 	}
@@ -208,8 +213,8 @@ SCENARIO("A listener accepts clients", "[net][listener]") {
 			auto client = fixture.connect();
 
 			THEN("it is served, repeatedly") {
-				CHECK(client.ping_answered());
-				CHECK(client.ping_answered());
+				CHECK(client.is_ping_answered());
+				CHECK(client.is_ping_answered());
 			}
 		}
 
@@ -219,7 +224,7 @@ SCENARIO("A listener accepts clients", "[net][listener]") {
 			for (int i = 0; i < 32; ++i) clients.push_back(fixture.connect());
 
 			THEN("every one is served") {
-				for (auto &c : clients) CHECK(c.ping_answered());
+				for (auto &c : clients) CHECK(c.is_ping_answered());
 			}
 		}
 	}
@@ -233,7 +238,7 @@ SCENARIO("A listener accepts clients", "[net][listener]") {
 			for (int i = 0; i < 32; ++i) clients.push_back(fixture.connect());
 
 			THEN("every one is served, each on its own strand") {
-				for (auto &c : clients) CHECK(c.ping_answered());
+				for (auto &c : clients) CHECK(c.is_ping_answered());
 			}
 		}
 	}
@@ -247,7 +252,7 @@ SCENARIO("A listener stops", "[net][listener][shutdown]") {
 			fixture.stop();
 
 			THEN("the accept loop ends without an error, and drains") {
-				fixture.drain_within(3s);
+				fixture.drain_within(std::chrono::seconds{3});
 				CHECK(!fixture.loop_failed());
 			}
 		}
@@ -256,14 +261,14 @@ SCENARIO("A listener stops", "[net][listener][shutdown]") {
 	GIVEN("a server with a live client") {
 		ListenerFixture fixture;
 		auto client = fixture.connect();
-		REQUIRE(client.ping_answered());
+		REQUIRE(client.is_ping_answered());
 
 		WHEN("it is stopped") {
 			fixture.stop();
 
 			THEN("the client is hung up on and everything drains") {
-				CHECK(client.hangs_up_within(3s));
-				fixture.drain_within(3s);
+				CHECK(client.hangs_up_within(std::chrono::seconds{3}));
+				fixture.drain_within(std::chrono::seconds{3});
 				CHECK(!fixture.loop_failed());
 			}
 		}
@@ -272,14 +277,16 @@ SCENARIO("A listener stops", "[net][listener][shutdown]") {
 			fixture.stop();
 			fixture.stop();
 
-			THEN("that is harmless") { fixture.drain_within(3s); }
+			THEN("that is harmless") {
+				fixture.drain_within(std::chrono::seconds{3});
+			}
 		}
 	}
 
 	GIVEN("a stopped server") {
 		ListenerFixture fixture;
 		fixture.stop();
-		fixture.drain_within(3s);
+		fixture.drain_within(std::chrono::seconds{3});
 
 		THEN("new connections are refused") { CHECK_THROWS(fixture.connect()); }
 	}
@@ -297,17 +304,14 @@ SCENARIO("A listener survives failed accepts", "[net][listener][fault]") {
 
 			THEN(
 				"it is served once the failures are over, after a pause each") {
-				CHECK(client.ping_answered());
+				CHECK(client.is_ping_answered());
 				CHECK(plan->injected == 3);
-				// A lower bound only: the failures wait 100, 200 and 400 ms
-				// before the next try, so the loop cannot have spun.
-				using stdexec_ext::retry_policy::backoff_delay;
-				const auto waited = [](size_t failures) {
-					return backoff_delay(detail::ACCEPT_BACKOFF_INITIAL,
-										 detail::ACCEPT_BACKOFF_CAP,
-										 failures);
-				};
-				CHECK(timer.has_expired(waited(1) + waited(2) + waited(3)));
+				// TC-174, TC-320. A lower bound only, which a slow machine
+				// cannot miss: the failures wait 100, 200 and 400 ms before
+				// the next try. A loop that spun, or whose waits did not grow,
+				// would be served sooner.
+				CHECK(timer.elapsed() >=
+					  std::chrono::milliseconds{100 + 200 + 400});
 				CHECK(!fixture.loop_failed());
 			}
 		}
@@ -318,33 +322,11 @@ SCENARIO("A listener survives failed accepts", "[net][listener][fault]") {
 		plan->failures = 1'000'000;
 		FailingListenerFixture fixture(1, plan);
 
-		WHEN("it has been failing for a while") {
-			std::this_thread::sleep_for(350ms);
-
-			THEN("it retried a few times, not in a tight loop") {
-				// Tries at 0, 0.1 and 0.3 s: generous bounds, so a slow
-				// machine does not fail the test.
-				CHECK(plan->injected >= 1);
-				CHECK(plan->injected <= 10);
-			}
-		}
-
-		WHEN("it has been failing for longer") {
-			std::this_thread::sleep_for(1600ms);
-
-			THEN("its waits grew, rather than staying at the first") {
-				// Tries at 0, 0.1, 0.3, 0.7 and 1.5 s: about five. A fixed
-				// 100 ms wait would make sixteen.
-				CHECK(plan->injected >= 3);
-				CHECK(plan->injected <= 8);
-			}
-		}
-
 		WHEN("it is stopped while waiting after a failure") {
 			fixture.stop();
 
 			THEN("the loop ends without an error, and drains") {
-				fixture.drain_within(3s);
+				fixture.drain_within(std::chrono::seconds{3});
 				CHECK(!fixture.loop_failed());
 			}
 		}

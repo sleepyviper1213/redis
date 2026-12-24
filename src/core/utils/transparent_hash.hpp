@@ -10,9 +10,12 @@ namespace redis {
  * by a view do not allocate a temporary string.
  */
 struct TransparentStringHash {
+	/// Marks the hash as transparent, enabling heterogeneous lookup.
 	using is_transparent = void;
 
-	[[nodiscard]] size_t operator()(std::string_view text) const noexcept {
+	/// The hash of \p text, the same for a std::string holding it.
+	[[nodiscard]]
+	size_t operator()(std::string_view text) const noexcept {
 		return std::hash<std::string_view>{}(text);
 	}
 };

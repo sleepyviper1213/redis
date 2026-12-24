@@ -12,6 +12,7 @@
 | 17 Nov 2026 | 1.1      | Khac Truong Nguyen | Section 12 split by feature; A-9 and A-10 added; the checklist file removed |
 | 26 Nov 2026 | 1.2      | Khac Truong Nguyen | Fuzz level added (parsers, #51): sections 5.2, 6, 9 |
 | 27 Nov 2026 | 1.3      | Khac Truong Nguyen | Fuzz level extended to the glob matcher, number parsing and log replay: section 5.2 |
+| 24 Dec 2026 | 1.4      | Khac Truong Nguyen | Rules for unit tests (DX-117): section 5.1, A-1 |
 
 ## Table of contents
 
@@ -110,6 +111,17 @@ Each feature is identified by its requirement in the SRS and its use case [5]. S
   `redis-benchmark` proves only that *a* reply arrived.
 * Run in random order, to expose tests that depend on each other.
 * Use several compilers and sanitizers in CI.
+
+Rules for unit tests (DX-117), after Sanderson [6]:
+
+* **One behaviour, one test.** A change of behaviour should fail the test that specifies it, not several. Do not assert
+  what another test already covers.
+* **File a test with its unit.** What the dispatcher does with a request is in `handler`, whatever command shows it.
+* **No shared state.** Each test makes its own keyspace, and its own files through `TempFile` and `TempDir`.
+* **Assert what a client or caller can see**, not how it is stored.
+* **Wait for an event, never for a guessed time.** Where the clock must be read, allow for a slow machine in the one
+  direction it can err.
+* **Name the scenario and the result**, and share a helper from `test/support/` once a second suite needs it.
 
 ### 5.2 Test levels
 
@@ -318,7 +330,7 @@ other levels run in CI and were not run for this report.
 
 | ID  | Description                                                                                                  | Severity | Recommended action                                           |
 |-----|--------------------------------------------------------------------------------------------------------------|----------|--------------------------------------------------------------|
-| A-1 | Timer-based tests (`watchdog`, `every`, and the snapshot tests with a short `PX`) fail under load, mostly in the sanitizer jobs on shared runners, and pass alone | Low      | Widen the time margins, or wait on a signal instead of a clock. The watchdog and snapshot tests were widened to 200 to 300 ms after CI run 59; `every` was not. Widening only moves the threshold: in CI run 45771728216 `aarch64-apple-darwin-llvm-asan` missed 50 and 500 ms deadlines in `set_ttl`, `expiry` and `aof` on both attempts (7 to 10 s per test). For the expiry and persistence tests the fix is a fake wall clock, not wider margins (#53, DX-90, TC-322 to TC-324). The fake clocks were later removed (DX-93): a test that waits on the real clock is tagged `[timing]` and the sanitizer test presets exclude it (TC-332) |
+| A-1 | Timer-based tests (`watchdog`, `every`, and the snapshot tests with a short `PX`) fail under load, mostly in the sanitizer jobs on shared runners, and pass alone | Low      | Widen the time margins, or wait on a signal instead of a clock. The watchdog and snapshot tests were widened to 200 to 300 ms after CI run 59; `every` was not. Widening only moves the threshold: in CI run 45771728216 `aarch64-apple-darwin-llvm-asan` missed 50 and 500 ms deadlines in `set_ttl`, `expiry` and `aof` on both attempts (7 to 10 s per test). For the expiry and persistence tests the fix is a fake wall clock, not wider margins (#53, DX-90, TC-322 to TC-324). The fake clocks were later removed (DX-93): a test that waits on the real clock is tagged `[timing]` and the sanitizer test presets exclude it (TC-332). Since DX-117 most tests wait for an event or make the key due directly, and three keep the tag; `every` and the `watchdog` reports are waited for, not timed |
 | A-2 | No automated test of option parsing and of precedence among command line, config file and environment (FR-013) | Medium  | Add tests that run the app with each source                  |
 | A-3 | The POSIX crash report is not tested (FR-016)                                                                | Low      | Crash a child on purpose and check the log                   |
 | A-4 | `x86_64-linux-gnu-gcc-asan` is off in CI                                                                                | Medium   | Re-enable when the GCC and stdexec problem is fixed          |
@@ -365,3 +377,6 @@ FR-011, FR-012, FR-014, FR-018 and NFR-003) are covered by unit tests only, with
 [4] K. T. Nguyen, "Benchmark and Evaluation Report," `docs/evaluation/benchmark_report.md`, 2026.
 
 [5] K. T. Nguyen, "Use Case Descriptions," `docs/analysis/use_cases/README.md`, 2026.
+
+[6] S. Sanderson, "Writing Great Unit Tests: Best and Worst Practices," 2009. [Online]. Available:
+https://gist.github.com/vadymhimself/763e96dd8495bb77325efd082e63c9f5

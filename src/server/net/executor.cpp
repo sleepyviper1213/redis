@@ -5,7 +5,6 @@
 
 #include <stdexec/execution.hpp>
 
-#include <concepts>
 #include <optional>
 #include <thread>
 #include <tuple>

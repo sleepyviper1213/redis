@@ -27,7 +27,8 @@ namespace redis::persistence::detail {
  * parse and `code` the parse error, with `path` left for the caller; the
  * commands before it have run.
  */
-[[nodiscard]] std::expected<size_t, PersistError>
+[[nodiscard("the error is the only sign the replay stopped early")]]
+std::expected<size_t, PersistError>
 replay_log(std::string_view data, CommandContext &ctx,
 		   const CommandHandler &handler, size_t &commands);
 

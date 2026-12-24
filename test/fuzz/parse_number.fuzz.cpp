@@ -9,8 +9,9 @@
 // - A double parse_double accepts prints, in {fmt}'s shortest form, to a string
 //   it parses back to the same bits (to a NaN, from a NaN).
 
-#include "core/error/verify.hpp"
 #include "core/utils/parse_number.hpp"
+
+#include "core/error/verify.hpp"
 
 #include <fmt/format.h>
 
@@ -21,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -42,10 +44,11 @@ std::expected<int64_t, std::errc> reference_integer(std::string_view s) {
 	if (!is_canonical_integer(s))
 		return std::unexpected(std::errc::invalid_argument);
 	int64_t value{};
-	const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), value);
+	const char *const last = std::to_address(s.end());
+	const auto [end, ec] =
+		std::from_chars(std::to_address(s.begin()), last, value);
 	if (ec != std::errc()) return std::unexpected(ec);
-	REDIS_VERIFY(end == s.data() + s.size(),
-				 "from_chars stopped inside a canonical integer");
+	REDIS_VERIFY(end == last, "from_chars stopped inside a canonical integer");
 	return value;
 }
 
@@ -58,8 +61,9 @@ void check_integer(std::string_view input) {
 	REDIS_VERIFY(fmt::format("{}", *parsed) == input,
 				 "an accepted integer does not print back to its input");
 	const auto as_double = redis::parse_double(input);
-	REDIS_VERIFY(as_double && *as_double == static_cast<double>(*parsed),
-				 "parse_double rejects or misreads an integer");
+	const bool is_read_alike =
+		as_double && *as_double == static_cast<double>(*parsed);
+	REDIS_VERIFY(is_read_alike, "parse_double rejects or misreads an integer");
 }
 
 void check_double_round_trip(std::string_view input) {
@@ -82,6 +86,7 @@ void check_double_round_trip(std::string_view input) {
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+	// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): libFuzzer passes bytes as uint8_t
 	const std::string_view input(reinterpret_cast<const char *>(data), size);
 	check_integer(input);
 	check_double_round_trip(input);

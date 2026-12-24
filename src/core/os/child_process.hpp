@@ -31,17 +31,20 @@ using pid_type = int;
 class Child {
 public:
 	Child() = default;
+
+	/// A child with process id \p pid, reporting failures on \p report_fd.
 	Child(pid_type pid, Fd report_fd) noexcept
-		: pid_(pid),
-		  report_fd_(std::move(report_fd)) {}
+		: pid_(pid), report_fd_(std::move(report_fd)) {}
 
 	Child(const Child &)            = delete;
 	Child &operator=(const Child &) = delete;
 
+	/// Takes the process id and descriptor from \p other.
 	Child(Child &&other) noexcept
-		: pid_(other.pid_),
-		  report_fd_(std::move(other.report_fd_)) {}
+		: pid_(other.pid_), report_fd_(std::move(other.report_fd_)) {}
 
+	/// Takes the process id and descriptor from \p other, closing the current
+	/// descriptor.
 	Child &operator=(Child &&other) noexcept {
 		if (this != &other) {
 			pid_       = other.pid_;
@@ -52,9 +55,17 @@ public:
 
 	~Child() = default;
 
-	[[nodiscard]] pid_type pid() const noexcept { return pid_; }
+	/// The child's process id.
+	[[nodiscard]]
+	pid_type pid() const noexcept {
+		return pid_;
+	}
+
 	/// In the parent the pipe's read end; in the child its write end.
-	[[nodiscard]] const Fd &report_fd() const noexcept { return report_fd_; }
+	[[nodiscard]]
+	const Fd &report_fd() const noexcept {
+		return report_fd_;
+	}
 
 private:
 	pid_type pid_ = -1;
@@ -93,7 +104,8 @@ std::expected<Child, std::error_code> fork_and_run(Task &&task);
  * \return std::nullopt while the child is still running; otherwise how it
  *         ended. Leaves \p child's pipe open; destroy the Child to close it.
  */
-[[nodiscard]] std::optional<ChildResult> reap(const Child &child, bool is_waiting);
+[[nodiscard("the result is the only record of how the child ended")]]
+std::optional<ChildResult> reap(const Child &child, bool is_waiting);
 
 /**
  * \brief Kill \p child with SIGKILL. Not a catchable signal: the child is a
@@ -117,20 +129,24 @@ void kill_child(pid_type child) noexcept;
 void keep_open_in_children(const Fd &fd) noexcept;
 
 /// The calling process' id.
-[[nodiscard]] pid_type current_pid() noexcept;
+[[nodiscard]]
+pid_type current_pid() noexcept;
 
 /// fsync() the file at \p path so its contents are durable.
-[[nodiscard]] std::error_code sync_file(const std::filesystem::path &path);
+[[nodiscard("the error is the only sign the file was not synced")]]
+std::error_code sync_file(const std::filesystem::path &path);
 
 /// fsync() the directory \p dir so a rename inside it is durable.
-[[nodiscard]] std::error_code sync_directory(const std::filesystem::path &dir);
+[[nodiscard("the error is the only sign the directory was not synced")]]
+std::error_code sync_directory(const std::filesystem::path &dir);
 
 namespace detail {
 /// fork() with a pipe for the child's report. In the child the result has pid 0
 /// and holds the pipe's write end; in the parent, the child's pid and the read
 /// end. The child closes every other descriptor it inherited but stdio, so it
 /// does not hold the server's listening and client sockets while it runs.
-[[nodiscard]] std::expected<Child, std::error_code> fork_process();
+[[nodiscard("dropping it closes the report pipe and loses the child's pid")]]
+std::expected<Child, std::error_code> fork_process();
 /// Send \p error (cut to fit the pipe) on \p report_fd, then end the process
 /// without running anything of the parent's.
 [[noreturn]] void exit_child(const Fd &report_fd, bool is_successful,
@@ -144,16 +160,14 @@ std::expected<Child, std::error_code> fork_and_run(Task &&task) {
 		bool is_successful = false;
 		std::string error;
 		try {
-			const auto result = task();
-			is_successful           = result.has_value();
+			const auto result = std::forward<Task>(task)();
+			is_successful     = result.has_value();
 			if (!result) error = fmt::format("{}", result.error());
 		} catch (const std::exception &e) {
 			// Not rethrown: unwinding would run the parent's destructors in
 			// this copy of it. The failure is reported instead.
 			error = e.what();
-		} catch (...) {
-			error = "unknown exception";
-		}
+		} catch (...) { error = "unknown exception"; }
 		detail::exit_child(child->report_fd(), is_successful, error);
 	}
 	return child;

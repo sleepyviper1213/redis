@@ -1,20 +1,24 @@
-#include "core/config.hpp"
 #include "server/persistence/detail/snapshot.hpp"
 
-#include "../commands/commands.fixture.hpp"
+#include "core/config.hpp"
+#include "server/persistence/persist_error.hpp"
+#include "support/command_server.hpp"
+#include "support/wait.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <fmt/format.h>
 
 #include <chrono>
+#include <filesystem>
 #include <fstream>
-#include <thread>
+#include <ios>
 
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::StartsWith;
 
 using namespace redis;
-using namespace std::chrono_literals;
 using persistence::PersistKind;
 
 SCENARIO("Snapshots round-trip every value type", "[persistence]") {
@@ -61,18 +65,17 @@ SCENARIO("Snapshots round-trip every value type", "[persistence]") {
 		REQUIRE(server.run({"HSET", "h", bytes, bytes}) == ":1\r\n");
 
 		WHEN("they are saved and loaded") {
-			REQUIRE(persistence::detail::save_snapshot(server.db,
-													   server.dump.path()));
+			using persistence::detail::load_snapshot;
+			using persistence::detail::save_snapshot;
+			REQUIRE(save_snapshot(server.db, server.dump.path()));
 			test::Server restored;
-			REQUIRE(persistence::detail::load_snapshot(restored.db,
-													   server.dump.path()));
+			REQUIRE(load_snapshot(restored.db, server.dump.path()));
 
 			THEN("every byte comes back") {
-				CHECK(restored.run({"GET", key}) == "$3\r\n" + bytes + "\r\n");
-				CHECK(restored.run({"LINDEX", "l", "0"}) ==
-					  "$3\r\n" + bytes + "\r\n");
-				CHECK(restored.run({"HGET", "h", bytes}) ==
-					  "$3\r\n" + bytes + "\r\n");
+				const std::string reply = fmt::format("$3\r\n{}\r\n", bytes);
+				CHECK(restored.run({"GET", key}) == reply);
+				CHECK(restored.run({"LINDEX", "l", "0"}) == reply);
+				CHECK(restored.run({"HGET", "h", bytes}) == reply);
 			}
 		}
 	}
@@ -85,9 +88,8 @@ SCENARIO("Loading rejects files that are not valid snapshots",
 		REQUIRE(server.run({"SET", "k", "v"}) == "+OK\r\n");
 
 		WHEN("the snapshot file does not exist") {
-			const auto result =
-				persistence::detail::load_snapshot(server.db,
-												   server.dump.path());
+			const auto result = persistence::detail::load_snapshot(
+				server.db, server.dump.path());
 
 			THEN("loading succeeds and leaves the keyspace alone") {
 				CHECK(result.has_value());
@@ -97,9 +99,8 @@ SCENARIO("Loading rejects files that are not valid snapshots",
 
 		WHEN("the file is not a snapshot") {
 			std::ofstream(server.dump.path()) << "definitely not a snapshot";
-			const auto result =
-				persistence::detail::load_snapshot(server.db,
-												   server.dump.path());
+			const auto result = persistence::detail::load_snapshot(
+				server.db, server.dump.path());
 
 			THEN("loading fails and the keyspace is untouched") {
 				CHECK_FALSE(result.has_value());
@@ -115,9 +116,8 @@ SCENARIO("Loading rejects files that are not valid snapshots",
 			std::filesystem::resize_file(server.dump.path(), size - 3);
 
 			test::Server restored;
-			const auto result =
-				persistence::detail::load_snapshot(restored.db,
-												   server.dump.path());
+			const auto result = persistence::detail::load_snapshot(
+				restored.db, server.dump.path());
 
 			THEN("loading fails instead of loading partial data") {
 				CHECK_FALSE(result.has_value());
@@ -129,9 +129,8 @@ SCENARIO("Loading rejects files that are not valid snapshots",
 			std::ofstream out(server.dump.path(), std::ios::binary);
 			out.write("RCPPSNAP\x01\x00\x00\x00", 12);
 			out.close();
-			const auto result =
-				persistence::detail::load_snapshot(server.db,
-												   server.dump.path());
+			const auto result = persistence::detail::load_snapshot(
+				server.db, server.dump.path());
 
 			THEN("loading reports the version and leaves the keyspace alone") {
 				REQUIRE_FALSE(result.has_value());
@@ -154,9 +153,8 @@ SCENARIO("Loading rejects files that are not valid snapshots",
 				file.put('\xf6');
 			}
 			test::Server restored;
-			const auto result =
-				persistence::detail::load_snapshot(restored.db,
-												   server.dump.path());
+			const auto result = persistence::detail::load_snapshot(
+				restored.db, server.dump.path());
 
 			THEN("loading fails as corrupt") {
 				REQUIRE_FALSE(result.has_value());
@@ -205,21 +203,18 @@ SCENARIO("Saving in the background", "[persistence][commands][fork]") {
 		WHEN("BGSAVE is called and the child finishes") {
 			const auto reply   = server.run({"BGSAVE"});
 			const auto overlap = server.run({"BGSAVE"});
-			// Up to 10 s: a forked child is slow under ThreadSanitizer (its
-			// shadow memory is copy-on-write) and the suite runs in parallel.
-			// A passing run leaves the loop as soon as the child is reaped.
-			for (int i = 0;
-				 i < 1000 && server.persistence.is_background_save_in_progress();
-				 ++i) {
-				std::this_thread::sleep_for(10ms);
+			// A forked child is slow under ThreadSanitizer: its shadow memory
+			// is copy-on-write, and the suite runs in parallel.
+			const bool is_finished = test::wait_for([&server] {
 				server.persistence.poll();
-			}
+				return !server.persistence.is_background_save_in_progress();
+			});
 
 			THEN("one save ran in a child process and wrote the snapshot") {
 				CHECK(reply == "+Background saving started\r\n");
 				CHECK(overlap ==
 					  "-ERR Background save already in progress\r\n");
-				CHECK_FALSE(server.persistence.is_background_save_in_progress());
+				REQUIRE(is_finished);
 
 				test::Server restored;
 				REQUIRE(persistence::detail::load_snapshot(restored.db,
@@ -230,13 +225,13 @@ SCENARIO("Saving in the background", "[persistence][commands][fork]") {
 	}
 }
 
-SCENARIO("A snapshot keeps absolute deadlines",
-		 "[persistence][expiry]") {
+SCENARIO("A snapshot keeps absolute deadlines", "[persistence][expiry]") {
 	GIVEN("a key with a fixed absolute deadline") {
 		test::Server server;
 		// The year 2100, so it cannot pass during the test.
 		constexpr auto DEADLINE_MS = "4102444800000";
-		REQUIRE(server.run({"SET", "k", "v", "PXAT", DEADLINE_MS}) == "+OK\r\n");
+		REQUIRE(server.run({"SET", "k", "v", "PXAT", DEADLINE_MS}) ==
+				"+OK\r\n");
 		REQUIRE(
 			persistence::detail::save_snapshot(server.db, server.dump.path()));
 
@@ -250,31 +245,38 @@ SCENARIO("A snapshot keeps absolute deadlines",
 				const auto after  = restored.db.expiry("k");
 				REQUIRE(before.has_value());
 				REQUIRE(after.has_value());
-				CHECK(after->to_msecs_since_epoch() ==
-					  before->to_msecs_since_epoch());
-				CHECK(after->to_msecs_since_epoch() == 4102444800000);
+				CHECK(after.value() == before.value());
+				CHECK(after.value().deadline() ==
+					  std::chrono::sys_days{std::chrono::year{2100} /
+											std::chrono::January / 1});
 			}
 		}
 	}
 }
 
 // A save writes only live keys, so the deadline must pass between the save and
-// the load. Waits on the real clock: excluded under the sanitizers (DX-93).
+// the load, and a slow machine can miss it: excluded under the sanitizers
+// (DX-93).
 SCENARIO("A snapshot is loaded after one of its deadlines has passed",
 		 "[persistence][expiry][timing]") {
 	GIVEN("a snapshot whose short deadline has passed since it was written") {
 		test::Server server;
 		REQUIRE(server.run({"SET", "short", "v", "PX", "200"}) == "+OK\r\n");
 		REQUIRE(server.run({"SET", "kept", "v"}) == "+OK\r\n");
+		const auto deadline = server.db.expiry("short");
+		REQUIRE(deadline.has_value());
 		REQUIRE(
 			persistence::detail::save_snapshot(server.db, server.dump.path()));
-		std::this_thread::sleep_for(400ms);
+		// Else the snapshot may lack the key, and nothing would be tested.
+		REQUIRE_FALSE(deadline.value().has_expired());
+		test::wait_until_expired(deadline.value());
 
 		WHEN("TC-119: it is loaded as the base of an append-only file") {
 			test::Server restored;
-			REQUIRE(persistence::detail::load_snapshot(restored.db,
-													   server.dump.path(),
-													   /*is_keeping_expired=*/true));
+			REQUIRE(persistence::detail::load_snapshot(
+				restored.db,
+				server.dump.path(),
+				/*is_keeping_expired=*/true));
 
 			THEN("the key is still there, with its deadline") {
 				CHECK(restored.db.size() == 2);
@@ -302,19 +304,23 @@ SCENARIO("A snapshot is loaded after one of its deadlines has passed",
 	}
 }
 
-// Waits on the real clock: excluded under the sanitizers (DX-93).
-SCENARIO("SAVE moves LASTSAVE on", "[persistence][commands][timing]") {
+SCENARIO("SAVE moves LASTSAVE on", "[persistence][commands]") {
 	GIVEN("a server that has not saved since it started") {
 		test::Server server;
 		REQUIRE(server.run({"SET", "k", "v"}) == "+OK\r\n");
 		const auto before = server.run({"LASTSAVE"});
 
-		WHEN("SAVE is called more than a second later") {
-			std::this_thread::sleep_for(1100ms); // LASTSAVE has 1 s resolution
-			REQUIRE(server.run({"SAVE"}) == "+OK\r\n");
+		WHEN("SAVE is called until the next second") {
+			// LASTSAVE counts whole seconds.
+			const bool has_moved = test::wait_for([&] {
+				REQUIRE(server.run({"SAVE"}) == "+OK\r\n");
+				return server.run({"LASTSAVE"}) != before;
+			});
 
-			THEN("LASTSAVE has moved") {
-				CHECK(server.run({"LASTSAVE"}) != before);
+			THEN("LASTSAVE has moved on") {
+				CHECK(has_moved);
+				CHECK(test::integer_reply(server.run({"LASTSAVE"})) >
+					  test::integer_reply(before));
 			}
 		}
 	}

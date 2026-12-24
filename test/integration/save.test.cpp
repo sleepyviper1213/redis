@@ -1,15 +1,22 @@
-#include "test_client.hpp"
+#include "support/test_client.hpp"
 
+#include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
+#include <catch2/matchers/catch_matchers_quantifiers.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <array>
 #include <filesystem>
+#include <string_view>
 
 using Catch::Matchers::Equals;
 namespace fs = std::filesystem;
 
-static const fs::path SNAPSHOT_FILE = "redis.snap";
-static const fs::path SNAPSHOT_BAK  = "redis.snap.bak";
+namespace {
+constexpr std::string_view SNAPSHOT_FILE = "redis.snap";
+constexpr std::string_view SNAPSHOT_BAK  = "redis.snap.bak";
+} // namespace
 
 TEST_CASE("TC-001: Save snapshot successfully", "[save][.]") {
 	TestClient client;
@@ -92,7 +99,8 @@ TEST_CASE("TC-005: Save snapshot with no write permissions",
 }
 
 TEST_CASE("TC-006: Concurrent SAVE commands", "[save][.]") {
-	TestClient c1, c2;
+	TestClient c1;
+	TestClient c2;
 	REQUIRE(c1.is_connected());
 	REQUIRE(c2.is_connected());
 
@@ -100,7 +108,8 @@ TEST_CASE("TC-006: Concurrent SAVE commands", "[save][.]") {
 	auto r2 = c2.send("SAVE");
 
 	// At least one should succeed
-	REQUIRE((r1.ok || r2.ok));
+	const std::array is_saved{r1.ok, r2.ok};
+	REQUIRE_THAT(is_saved, Catch::Matchers::AnyTrue());
 
 
 	// If one failed, check it was due to concurrency

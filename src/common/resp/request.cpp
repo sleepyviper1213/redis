@@ -3,13 +3,18 @@
 #include "core/error/failed.hpp"
 #include "core/utils/realtime.hpp"
 #include "parser.hpp"
+#include "value.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <expected>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace redis::resp {
 namespace {
@@ -46,30 +51,29 @@ parse_inline(std::string_view data, size_t &pos,
 	return args.size() == before ? RequestKind::Blank : RequestKind::Command;
 }
 
-// Reads an unsigned decimal followed by CRLF at `pos` into `out`, moving `pos`
-// past it. Anything else (a sign, a leading zero, more than 18 digits, no CRLF
-// yet) is left to the generic parser, which is why this is a plain digit loop
-// and not a general integer parser: it runs for every header of every request.
-// It must accept no more than the generic parser does, or the same request
-// would be answered differently depending on where a read ended (#52).
-bool read_length(std::string_view data, size_t &pos, int64_t &out) {
+// Reads an unsigned decimal followed by CRLF at `pos`, moving `pos` past it.
+// Anything else (a sign, a leading zero, more than 18 digits, no CRLF yet) is
+// left to the generic parser, which is why this is a plain digit loop and not a
+// general integer parser: it runs for every header of every request. It must
+// accept no more than the generic parser does, or the same request would be
+// answered differently depending on where a read ended (#52).
+std::optional<int64_t> read_length(std::string_view data, size_t &pos) {
 	constexpr size_t MAX_DIGITS = 18; // 19 digits could overflow an int64_t
 	constexpr int64_t BASE      = 10;
 
 	size_t i      = pos;
 	int64_t value = 0;
 	while (i < data.size() && data[i] >= '0' && data[i] <= '9') {
-		if (i - pos == MAX_DIGITS) return false;
-		if (i > pos && value == 0) return false; // "04": a leading zero
+		if (i - pos == MAX_DIGITS) return std::nullopt;
+		if (i > pos && value == 0) return std::nullopt; // "04": leading zero
 		value = (value * BASE) + (data[i] - '0');
 		++i;
 	}
 	if (i == pos || data.size() - i < 2 || data[i] != '\r' ||
 		data[i + 1] != '\n')
-		return false;
-	out = value;
+		return std::nullopt;
 	pos = i + 2;
-	return true;
+	return value;
 }
 
 // Fast path for the one shape clients really send: an array of non-null bulk
@@ -82,10 +86,9 @@ bool read_length(std::string_view data, size_t &pos, int64_t &out) {
 // generic parser still decides every error and every edge case.
 bool parse_bulk_array(std::string_view data, size_t &pos,
 					  std::vector<std::string_view> &args) {
-	size_t p      = pos + 1; // past '*'
-	int64_t count = 0;
-	if (!read_length(data, p, count) || count < 1 ||
-		count > Parser::MAX_ARRAY_RESERVE)
+	size_t p         = pos + 1; // past '*'
+	const auto count = read_length(data, p);
+	if (!count || *count < 1 || *count > Parser::MAX_ARRAY_RESERVE)
 		return false;
 
 	const size_t before = args.size();
@@ -93,14 +96,13 @@ bool parse_bulk_array(std::string_view data, size_t &pos,
 		args.resize(before);
 		return false;
 	};
-	for (int64_t i = 0; i < count; ++i) {
-		int64_t length = 0;
+	for (int64_t i = 0; i < *count; ++i) {
 		if (p >= data.size() || data[p] != '$') return give_up();
 		++p;
-		if (!read_length(data, p, length) || length < 0 ||
-			length > Parser::MAX_BULK_LENGTH)
+		const auto length = read_length(data, p);
+		if (!length || *length < 0 || *length > Parser::MAX_BULK_LENGTH)
 			return give_up();
-		const auto size = static_cast<size_t>(length);
+		const auto size = static_cast<size_t>(*length);
 		if (data.size() - p < size + 2 || data[p + size] != '\r' ||
 			data[p + size + 1] != '\n')
 			return give_up();

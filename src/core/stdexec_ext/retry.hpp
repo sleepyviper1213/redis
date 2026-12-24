@@ -101,6 +101,51 @@ concept RetryFunc =
 	stdexec::sender<
 		std::invoke_result_t<const F &, size_t, std::exception_ptr>>;
 
+namespace detail {
+/**
+ * One attempt of retry(), as repeat_until runs it: completes with true when
+ * the retry is done (the attempt succeeded, its values kept in \p state, or
+ * \p should_retry gave up, the error kept), false to go again.
+ *
+ * \p state, \p make_attempt and \p should_retry live in retry()'s operation
+ * state, which outlives every attempt.
+ */
+template <class State, class MakeAttempt, class ShouldRetry>
+stdexec::sender auto retry_attempt(State &state,
+								   const MakeAttempt &make_attempt,
+								   const ShouldRetry &should_retry) {
+	return stdexec::just() |
+		   stdexec::let_value([&make_attempt] { return make_attempt(); }) |
+		   stdexec::then([&state]<class... Values>(Values &&...values) {
+			   state.result.emplace(std::forward<Values>(values)...);
+			   return true; // done
+		   }) |
+		   stdexec::let_error(
+			   [&state, &should_retry]<class Error>(Error &&error) {
+				   const std::exception_ptr failure =
+					   as_exception(std::forward<Error>(error));
+				   return should_retry(++state.failures, failure) |
+						  stdexec::then([&state, failure](bool again) {
+							  if (!again) state.error = failure;
+							  return !again; // done when giving up
+						  });
+			   });
+}
+
+/// What retry() completes with once the attempts are over: the kept error,
+/// or the kept values of type \p Result.
+template <class Result, class State>
+auto retry_outcome(State &state) {
+	using Failed  = decltype(stdexec::just_error(std::exception_ptr{}));
+	using Done    = decltype(just_values(std::declval<Result>()));
+	using Outcome = exec::variant_sender<Failed, Done>;
+	return stdexec::let_value([&state]() -> Outcome {
+		if (state.error) return Outcome(stdexec::just_error(state.error));
+		return Outcome(just_values(std::move(*state.result)));
+	});
+}
+} // namespace detail
+
 /**
  * \brief Runs a sender again each time it fails, until it succeeds or
  * \p should_retry says to give up.
@@ -154,42 +199,13 @@ stdexec::sender auto retry(MakeAttempt make_attempt, ShouldRetry should_retry) {
 	};
 
 	return stdexec::just(State{}) |
-		   stdexec::let_value([make_attempt = std::move(make_attempt),
-							   should_retry =
-								   std::move(should_retry)](State &state) {
-			   stdexec::sender auto attempt =
-				   stdexec::just() | stdexec::let_value([&make_attempt] {
-					   return make_attempt();
-				   }) |
-				   stdexec::then([&state]<class... Values>(Values &&...values) {
-					   state.result.emplace(std::forward<Values>(values)...);
-					   return true; // done
-				   }) |
-				   stdexec::let_error(
-					   [&state, &should_retry]<class Error>(Error &&error) {
-						   const std::exception_ptr failure =
-							   detail::as_exception(std::forward<Error>(error));
-						   return should_retry(++state.failures, failure) |
-								  stdexec::then([&state, failure](bool again) {
-									  if (!again) state.error = failure;
-									  return !again; // done when giving up
-								  });
-					   });
-
-			   using Failed =
-				   decltype(stdexec::just_error(std::exception_ptr{}));
-			   using Done =
-				   decltype(detail::just_values(std::declval<Result>()));
-			   using Outcome = exec::variant_sender<Failed, Done>;
-
-			   return exec::repeat_until(std::move(attempt)) |
-					  stdexec::let_value([&state]() -> Outcome {
-						  if (state.error)
-							  return Outcome(stdexec::just_error(state.error));
-						  return Outcome(
-							  detail::just_values(std::move(*state.result)));
-					  });
-		   });
+		   stdexec::let_value(
+			   [make_attempt = std::move(make_attempt),
+				should_retry = std::move(should_retry)](State &state) {
+				   return exec::repeat_until(detail::retry_attempt(
+							  state, make_attempt, should_retry)) |
+						  detail::retry_outcome<Result>(state);
+			   });
 }
 
 namespace detail {
@@ -213,7 +229,8 @@ namespace retry_policy {
 
 /// Try again straight away, up to \p max_attempts attempts in all. Its type
 /// is deduced.
-[[nodiscard]] inline RetryFunc auto immediately(size_t max_attempts) {
+[[nodiscard("nothing retries until the policy is used")]]
+inline RetryFunc auto immediately(size_t max_attempts) {
 	return [max_attempts](size_t failures, const std::exception_ptr &) {
 		return stdexec::just(failures < max_attempts);
 	};
@@ -227,9 +244,10 @@ namespace retry_policy {
  *         `backoff_delay(100ms, 5s, n)` is in milliseconds.
  */
 template <class Duration>
-[[nodiscard]] constexpr Duration
-backoff_delay(Duration initial, std::type_identity_t<Duration> cap,
-			  size_t failures) noexcept {
+[[nodiscard]]
+constexpr Duration backoff_delay(Duration initial,
+								 std::type_identity_t<Duration> cap,
+								 size_t failures) noexcept {
 	if (initial <= Duration::zero()) return Duration::zero();
 	Duration delay = std::min(initial, cap);
 	for (size_t i = 1; i < failures && delay < cap; ++i)
@@ -244,13 +262,14 @@ backoff_delay(Duration initial, std::type_identity_t<Duration> cap,
  * \tparam Duration The waits' type.
  */
 template <class J, class Duration>
-concept Jitter = std::invocable<const J &, Duration> &&
-				 std::convertible_to<std::invoke_result_t<const J &, Duration>,
-									 Duration>;
+concept Jitter =
+	std::invocable<const J &, Duration> &&
+	std::convertible_to<std::invoke_result_t<const J &, Duration>, Duration>;
 
 /// The jitter that does nothing: every wait is the whole backoff delay.
 struct NoJitter {
 	template <class Duration>
+	/// Returns \p upper unchanged.
 	constexpr Duration operator()(Duration upper) const noexcept {
 		return upper;
 	}
@@ -271,9 +290,12 @@ struct NoJitter {
 template <std::uniform_random_bit_generator Engine>
 class FullJitter {
 public:
+	/// A jitter that draws from \p engine.
 	explicit FullJitter(Engine engine) : engine_(std::move(engine)) {}
 
 	template <class Duration>
+	/// A wait drawn uniformly from zero to \p upper; zero when \p upper is not
+	/// positive.
 	Duration operator()(Duration upper) const {
 		if (upper <= Duration::zero()) return Duration::zero();
 		std::uniform_int_distribution<typename Duration::rep> draw(
@@ -288,7 +310,8 @@ private:
 /// Full jitter over \p engine (see FullJitter), as exponential_backoff()'s
 /// last argument: `full_jitter(std::mt19937_64{seed})`.
 template <std::uniform_random_bit_generator Engine>
-[[nodiscard]] FullJitter<Engine> full_jitter(Engine engine) {
+[[nodiscard("the jitter does nothing until it is passed to a retry")]]
+FullJitter<Engine> full_jitter(Engine engine) {
 	return FullJitter<Engine>(std::move(engine));
 }
 
@@ -298,16 +321,24 @@ template <std::uniform_random_bit_generator Engine>
  */
 template <class Scheduler, class Duration, class J>
 struct ExponentialBackoff {
+	/// Where the waits are scheduled.
 	Scheduler scheduler;
+	/// Attempts in all, the first included; the retry gives up after them.
 	size_t max_attempts;
+	/// The delay after the first failure.
 	Duration initial;
+	/// The longest the backoff delay grows to.
 	Duration cap;
+	/// Turns each backoff delay into the wait actually used.
 	J jitter;
 
-	auto operator()(size_t failures, const std::exception_ptr &) const {
+	/// After \p failures failures: a sender that completes with whether to try
+	/// again, once the wait is over; false at once when out of attempts.
+	auto operator()(size_t failures,
+					const std::exception_ptr & /*error*/) const {
 		using GiveUp = decltype(stdexec::just(false));
 		using Wait   = decltype(exec::schedule_after(scheduler, initial) |
-                              stdexec::then(detail::TryAgain{}));
+								stdexec::then(detail::TryAgain{}));
 		using Next   = exec::variant_sender<GiveUp, Wait>;
 
 		if (failures >= max_attempts) return Next(stdexec::just(false));
@@ -333,14 +364,16 @@ struct ExponentialBackoff {
  */
 template <class Scheduler, class Duration, class J = NoJitter>
 	requires TimedScheduler<Scheduler, Duration> && Jitter<J, Duration>
-[[nodiscard]] RetryFunc auto
+[[nodiscard("nothing retries until the policy is used")]]
+RetryFunc auto
 exponential_backoff(Scheduler scheduler, size_t max_attempts, Duration initial,
 					std::type_identity_t<Duration> cap, J jitter = {}) {
-	return ExponentialBackoff<Scheduler, Duration, J>{.scheduler = std::move(scheduler),
-													  .max_attempts = max_attempts,
-													  .initial = initial,
-													  .cap     = cap,
-													  .jitter  = std::move(jitter)};
+	return ExponentialBackoff<Scheduler, Duration, J>{
+		.scheduler    = std::move(scheduler),
+		.max_attempts = max_attempts,
+		.initial      = initial,
+		.cap          = cap,
+		.jitter       = std::move(jitter)};
 }
 
 } // namespace retry_policy

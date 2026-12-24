@@ -1,9 +1,11 @@
 // Key expiry through the commands. Scenario IDs (TC-nnn, LI-nn, #n) are those
 // of docs/features/key_expiry/test_plan.md; the issue is #43.
-#include "absl/strings/match.h"
-#include "commands.fixture.hpp"
+#include "core/chrono/wall_clock.hpp"
+#include "support/command_server.hpp"
 
+#include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <fmt/format.h>
 
@@ -11,33 +13,16 @@
 #include <string>
 
 using Catch::Matchers::ContainsSubstring;
-using Catch::Matchers::StartsWith;
 
 using namespace redis;
-using namespace std::chrono_literals;
 
 namespace {
-/// Give \p key a deadline already past, without waiting (DX-93): with expiry
-/// off the deadline is stored, not acted on, so the key is due but still there.
-void make_due(test::Server &server, const std::string &key) {
-	server.db.set_expiry_enabled(false);
-	REQUIRE(server.run({"PEXPIREAT", key, "1"}) == ":1\r\n");
-	server.db.set_expiry_enabled(true);
-}
-
 /// \p key has \p seconds left, less the time that passed since its deadline
 /// was set (see test::WithinTtl).
 void expect_ttl(test::Server &server, const std::string &key,
 				std::chrono::seconds seconds) {
 	CAPTURE(key, seconds);
 	CHECK_THAT(server.run({"TTL", key}), test::WithinTtl(seconds));
-}
-
-/// PTTL of \p key as a number, for checks that allow for time passing.
-long long pttl(test::Server &server, const std::string &key) {
-	const auto reply = server.run({"PTTL", key});
-	REQUIRE(reply.starts_with(':'));
-	return test::integer_reply(reply);
 }
 } // namespace
 
@@ -57,7 +42,7 @@ SCENARIO("Every value type takes a deadline", "[commands][expiry]") {
 				CHECK(server.run({"TYPE", "list"}) == "+list\r\n");
 				CHECK(server.run({"TYPE", "hash"}) == "+hash\r\n");
 				CHECK(server.run({"TYPE", "set"}) == "+set\r\n");
-				expect_ttl(server, "list", 100s);
+				expect_ttl(server, "list", std::chrono::seconds{100});
 			}
 		}
 
@@ -66,7 +51,7 @@ SCENARIO("Every value type takes a deadline", "[commands][expiry]") {
 			server.run({"EXPIRE", "str", "500"});
 
 			THEN("the new one replaces the old") {
-				expect_ttl(server, "str", 500s);
+				expect_ttl(server, "str", std::chrono::seconds{500});
 			}
 		}
 	}
@@ -92,14 +77,14 @@ SCENARIO("SET with a past EXAT or PXAT keeps the key until it is read",
 	}
 }
 
-SCENARIO("SET over a key that is already due",
-		 "[commands][expiry]") {
+SCENARIO("SET over a key that is already due", "[commands][expiry]") {
 	GIVEN("a key set with a deadline in the past, which nothing has removed") {
 		test::Server server;
 		server.run({"SET", "k", "a", "PXAT", "1"});
 		const auto before = server.db.expired_keys();
 
-		WHEN("TC-265: SET gives it a new value and a deadline in the future (#49)") {
+		WHEN("TC-265: SET gives it a new value and a deadline in the future "
+			 "(#49)") {
 			CHECK(server.run({"SET", "k", "b", "PXAT", "4102444800000"}) ==
 				  "+OK\r\n");
 
@@ -131,14 +116,14 @@ SCENARIO("Options decide whether EXPIRE sets a deadline",
 		WHEN("TC-266: GT, NX, XX and LT are tried in turn (#41)") {
 			THEN("only the deadline that passes its option is set") {
 				CHECK(server.run({"EXPIRE", "k", "50", "GT"}) == ":0\r\n");
-				expect_ttl(server, "k", 100s);
+				expect_ttl(server, "k", std::chrono::seconds{100});
 				CHECK(server.run({"EXPIRE", "k", "200", "GT"}) == ":1\r\n");
-				expect_ttl(server, "k", 200s);
+				expect_ttl(server, "k", std::chrono::seconds{200});
 				CHECK(server.run({"EXPIRE", "k", "10", "NX"}) == ":0\r\n");
 				CHECK(server.run({"EXPIRE", "k", "10", "XX"}) == ":1\r\n");
 				CHECK(server.run({"EXPIRE", "k", "5", "LT"}) == ":1\r\n");
 				CHECK(server.run({"EXPIRE", "k", "9999", "LT"}) == ":0\r\n");
-				expect_ttl(server, "k", 5s);
+				expect_ttl(server, "k", std::chrono::seconds{5});
 			}
 		}
 	}
@@ -156,8 +141,8 @@ SCENARIO("Options decide whether EXPIRE sets a deadline",
 				CHECK(server.run({"TTL", "b"}) == ":-1\r\n");
 				CHECK(server.run({"EXPIRE", "c", "10", "LT"}) == ":1\r\n");
 				CHECK(server.run({"EXPIRE", "d", "10", "NX"}) == ":1\r\n");
-				expect_ttl(server, "c", 10s);
-				expect_ttl(server, "d", 10s);
+				expect_ttl(server, "c", std::chrono::seconds{10});
+				expect_ttl(server, "d", std::chrono::seconds{10});
 			}
 		}
 	}
@@ -211,7 +196,7 @@ SCENARIO("Options with a missing key, a due key and a past deadline",
 	GIVEN("a key whose deadline has passed but which nothing has removed") {
 		test::Server server;
 		server.run({"SET", "k", "v"});
-		make_due(server, "k");
+		server.make_due("k");
 
 		WHEN("TC-268: EXPIRE is sent with XX") {
 			THEN("the key is missing, so the reply is 0") {
@@ -235,8 +220,7 @@ SCENARIO("Options with a missing key, a due key and a past deadline",
 	}
 }
 
-SCENARIO("Refused options and the order of the checks",
-		 "[commands][expiry]") {
+SCENARIO("Refused options and the order of the checks", "[commands][expiry]") {
 	GIVEN("a key") {
 		test::Server server;
 		server.run({"SET", "k", "v"});
@@ -355,24 +339,16 @@ SCENARIO("Writes keep or drop a deadline", "[commands][expiry]") {
 
 			THEN("each keeps its deadline") {
 				for (const char *key : {"n", "list", "hash", "set"})
-					expect_ttl(server, key, 100s);
+					expect_ttl(server, key, std::chrono::seconds{100});
 			}
 		}
 
-		WHEN("TC-104d: a string is replaced by SET or MSET") {
-			server.run({"SET", "n", "2"});
+		// SET is TC-094, in set_ttl.
+		WHEN("TC-104d: a string is replaced by MSET") {
+			REQUIRE(server.run({"MSET", "n", "3", "m", "4"}) == "+OK\r\n");
 
-			THEN("SET clears the deadline") {
+			THEN("the deadline is cleared") {
 				CHECK(server.run({"TTL", "n"}) == ":-1\r\n");
-			}
-
-			AND_WHEN("MSET replaces a key that has one") {
-				server.run({"EXPIRE", "n", "100"});
-				REQUIRE(server.run({"MSET", "n", "3", "m", "4"}) == "+OK\r\n");
-
-				THEN("MSET clears it") {
-					CHECK(server.run({"TTL", "n"}) == ":-1\r\n");
-				}
 			}
 		}
 
@@ -404,8 +380,7 @@ SCENARIO("A key past its deadline is missing to every command",
 		server.run({"RPUSH", "list", "x"});
 		server.run({"HSET", "hash", "f", "v"});
 		server.run({"SET", "live", "v"});
-		for (const char *key : {"str", "list", "hash"})
-			make_due(server, key);
+		for (const char *key : {"str", "list", "hash"}) server.make_due(key);
 
 		THEN("TC-105: reads see them as missing") {
 			CHECK(server.run({"GET", "str"}) == "$-1\r\n");
@@ -475,7 +450,7 @@ SCENARIO("INFO reports the keys with a deadline and the keys that expired",
 		for (int i = 0; i < 5; ++i) {
 			const auto key = fmt::format("k{}", i);
 			server.run({"SET", key, "v"});
-			make_due(server, key);
+			server.make_due(key);
 		}
 		server.run({"GET", "k0"});
 		server.db.active_expire_cycle(100);
@@ -497,7 +472,7 @@ SCENARIO("DEL of a key past its deadline replies 0, as Redis does (#40)",
 	GIVEN("a key whose deadline has passed but which nothing has removed") {
 		test::Server server;
 		server.run({"SET", "k", "v"});
-		make_due(server, "k");
+		server.make_due("k");
 
 		THEN("DEL finds no key, and the key counts as expired") {
 			const auto before = server.db.expired_keys();
@@ -514,7 +489,7 @@ SCENARIO("Key expiry limits by design and commands not implemented",
 	GIVEN("a key whose deadline has passed but which nothing has removed") {
 		test::Server server;
 		server.run({"SET", "k", "v"});
-		make_due(server, "k");
+		server.make_due("k");
 
 		THEN("DBSIZE still counts it, until it is removed (LI-05)") {
 			CHECK(server.run({"DBSIZE"}) == ":1\r\n");
@@ -549,35 +524,43 @@ SCENARIO("Deadlines in the future are read back in their unit",
 		REQUIRE(server.run({"PEXPIRE", "k", "5000"}) == ":1\r\n");
 
 		THEN("TC-087: PTTL is in milliseconds") {
-			CHECK(pttl(server, "k") > 4000);
-			CHECK(pttl(server, "k") <= 5000);
+			CHECK_THAT(server.run({"PTTL", "k"}),
+					   test::WithinPttl(std::chrono::milliseconds{5000}));
 		}
 	}
 
 	GIVEN("a key, and EXPIREAT 100 seconds from now") {
 		test::Server server;
 		server.run({"SET", "k", "v"});
-		const auto now = DateTime::current().to_secs_since_epoch();
-		REQUIRE(server.run({"EXPIREAT", "k", fmt::format("{}", now + 100)}) ==
+		const auto now =
+			std::chrono::floor<std::chrono::seconds>(WallClock::now())
+				.time_since_epoch();
+		REQUIRE(server.run({"EXPIREAT",
+							"k",
+							fmt::to_string(
+								(now + std::chrono::seconds{100}).count())}) ==
 				":1\r\n");
 
 		THEN("TC-088: TTL is in seconds") {
 			// now was rounded down, so up to a second less than 100 s.
-			CHECK_THAT(server.run({"TTL", "k"}), test::WithinTtl(100s));
+			CHECK_THAT(server.run({"TTL", "k"}),
+					   test::WithinTtl(std::chrono::seconds{100}));
 		}
 	}
 
 	GIVEN("a key, and PEXPIREAT 100000 milliseconds from now") {
 		test::Server server;
 		server.run({"SET", "k", "v"});
-		const auto now_ms = DateTime::current().to_msecs_since_epoch();
-		REQUIRE(server.run({"PEXPIREAT", "k",
-							fmt::format("{}", now_ms + 100'000)}) ==
+		const auto now = WallClock::now().time_since_epoch();
+		REQUIRE(server.run({"PEXPIREAT",
+							"k",
+							fmt::to_string(
+								(now + std::chrono::seconds{100}).count())}) ==
 				":1\r\n");
 
 		THEN("TC-089: PTTL is in milliseconds") {
-			CHECK(pttl(server, "k") > 99'000);
-			CHECK(pttl(server, "k") <= 100'000);
+			CHECK_THAT(server.run({"PTTL", "k"}),
+					   test::WithinPttl(std::chrono::seconds{100}));
 		}
 	}
 }

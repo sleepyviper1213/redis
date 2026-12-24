@@ -21,6 +21,8 @@ PORT="${2:-6385}"
 SERVER="$(locate_binary "$PRESET" "$CONFIG" redis_server)"
 TESTS="$(locate_binary "$PRESET" "$CONFIG" redis_integration_test)"
 WORKDIR="$(mktemp -d)"
+# SHORT_DEADLINE in test/integration/expiry_restart.test.cpp, in seconds.
+SHORT_DEADLINE_S=5
 trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
 
 # shellcheck disable=SC2086 # SERVER_ARGS is a list of words
@@ -47,8 +49,9 @@ if grep -q "secret_expiring" "$LOG"; then
     exit 1
 fi
 
-# The short deadline is 1.5 s; the server has been down for part of it.
-sleep 2
+# The short deadline was set before the write phase ended, so sleeping for longer
+# than all of it is enough on any machine.
+sleep "$((SHORT_DEADLINE_S + 1))"
 
 # shellcheck disable=SC2086
 start_server "$SERVER" "$PORT" "$WORKDIR" ${SERVER_ARGS:-}

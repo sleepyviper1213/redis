@@ -49,7 +49,9 @@ public:
 	 */
 	void stop();
 
-	[[nodiscard]] bool is_threaded() const noexcept {
+	/// Whether commands run on a thread pool.
+	[[nodiscard]]
+	bool is_threaded() const noexcept {
 		return pool_.has_value();
 	}
 

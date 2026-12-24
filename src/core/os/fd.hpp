@@ -16,6 +16,8 @@ namespace redis::os {
 /// A descriptor's number, as a type of its own: not an int, so it cannot be
 /// mixed up with a size, a flag set or a process id, and it does not convert
 /// to or from one by accident. Naming a number does not own it.
+// holds any descriptor number, not just the named ones
+// NOLINTNEXTLINE(performance-enum-size)
 enum class FdNumber : int {
 	none            = -1, ///< no descriptor
 	standard_input  = 0,
@@ -24,7 +26,8 @@ enum class FdNumber : int {
 };
 
 /// True for a number that names a descriptor.
-[[nodiscard]] constexpr bool is_valid(FdNumber number) noexcept {
+[[nodiscard]]
+constexpr bool is_valid(FdNumber number) noexcept {
 	return std::to_underlying(number) >= 0;
 }
 
@@ -40,17 +43,21 @@ enum class FdNumber : int {
  * The system calls speak int: adopt() takes one in from them and native()
  * hands one back, and those two are the only places that cross.
  */
-class Fd {
+class [[nodiscard("a dropped Fd closes its descriptor at once")]] Fd {
 public:
 	constexpr Fd() noexcept = default;
+
+	/// Takes ownership of \p number: the Fd closes it.
 	constexpr explicit Fd(FdNumber number) noexcept : number_(number) {}
 
 	Fd(const Fd &)            = delete;
 	Fd &operator=(const Fd &) = delete;
 
+	/// Takes the descriptor from \p other, which is left empty.
 	constexpr Fd(Fd &&other) noexcept
 		: number_(std::exchange(other.number_, FdNumber::none)) {}
 
+	/// Closes the held descriptor, then takes \p other's, leaving it empty.
 	Fd &operator=(Fd &&other) noexcept {
 		if (this != &other) reset(std::exchange(other.number_, FdNumber::none));
 		return *this;
@@ -60,24 +67,31 @@ public:
 
 	/// Take over what open(), pipe(), socket() and the like returned: a
 	/// descriptor, or -1 for failure (which owns nothing).
-	[[nodiscard]] static constexpr Fd adopt(int native) noexcept {
+	static constexpr Fd adopt(int native) noexcept {
 		return Fd(native >= 0 ? FdNumber{native} : FdNumber::none);
 	}
 
 	/// The descriptor's number. Still owned by this.
-	[[nodiscard]] constexpr FdNumber get() const noexcept { return number_; }
+	[[nodiscard]]
+	constexpr FdNumber get() const noexcept {
+		return number_;
+	}
 
 	/// The number as the system calls take it. Still owned by this.
-	[[nodiscard]] constexpr int native() const noexcept {
+	[[nodiscard]]
+	constexpr int native() const noexcept {
 		return std::to_underlying(number_);
 	}
 
-	[[nodiscard]] constexpr bool is_open() const noexcept {
+	/// Whether a descriptor is held.
+	[[nodiscard]]
+	constexpr bool is_open() const noexcept {
 		return is_valid(number_);
 	}
 
 	/// Give the descriptor up without closing it; the caller now owns it.
-	[[nodiscard]] constexpr FdNumber release() noexcept {
+	[[nodiscard("dropping the number leaks the released descriptor")]]
+	constexpr FdNumber release() noexcept {
 		return std::exchange(number_, FdNumber::none);
 	}
 

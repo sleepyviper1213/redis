@@ -26,8 +26,12 @@ Checks: >
   -modernize-avoid-c-arrays,
   -misc-non-private-member-variables-in-classes,
   -readability-math-missing-parentheses,
+  -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,
 
 CheckOptions:
+  # Boost and CTRE mark no IWYU exports, so include-cleaner can only name their
+  # internal headers. Either slash: Windows paths mix them.
+  misc-include-cleaner.IgnoreHeaders: '.*[/\\]boost[/\\].*;.*ctre\.hpp;.*[/\\]ctre[/\\].*'
   readability-identifier-naming.ClassCase: 'CamelCase'
   readability-identifier-naming.GlobalConstantCase: 'UPPER_CASE'
   readability-identifier-naming.EnumConstantCase: 'UPPER_CASE'

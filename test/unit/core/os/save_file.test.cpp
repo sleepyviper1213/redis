@@ -1,17 +1,20 @@
-#include "core/config.hpp"
 #include "core/os/save_file.hpp"
 
+#include "core/config.hpp"
+#include "core/os/save_error.hpp"
 #include "support/temp_file.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <fmt/format.h>
 
 #include <filesystem>
 #include <fstream>
-#include <iterator>
+#include <ios>
 #include <optional>
 #include <string>
-#include <system_error>
+#include <utility>
 
 using Catch::Matchers::ContainsSubstring;
 
@@ -19,11 +22,6 @@ using namespace redis;
 namespace fs = std::filesystem;
 
 namespace {
-std::string contents_of(const fs::path &file) {
-	std::ifstream in(file, std::ios::binary);
-	return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
-
 fs::path temp_beside(const fs::path &target) {
 	return fs::path(target).concat(".new");
 }
@@ -31,7 +29,7 @@ fs::path temp_beside(const fs::path &target) {
 
 SCENARIO("A file is replaced as a whole", "[save_file]") {
 	GIVEN("a file with content, and a new version being written") {
-		test::TempFile const target;
+		const test::TempFile target;
 		const fs::path temp = temp_beside(target.path());
 		std::ofstream(target.path(), std::ios::binary) << "old";
 
@@ -46,7 +44,7 @@ SCENARIO("A file is replaced as a whole", "[save_file]") {
 		save->stream() << "content";
 
 		THEN("the target is still the old one until the commit") {
-			CHECK(contents_of(target.path()) == "old");
+			CHECK(test::contents_of(target.path()) == "old");
 			CHECK(fs::exists(temp));
 		}
 
@@ -54,7 +52,7 @@ SCENARIO("A file is replaced as a whole", "[save_file]") {
 			REQUIRE(save->commit().has_value());
 
 			THEN("the target is the new content and the temporary is gone") {
-				CHECK(contents_of(target.path()) == "new content");
+				CHECK(test::contents_of(target.path()) == "new content");
 				CHECK_FALSE(fs::exists(temp));
 			}
 		}
@@ -63,7 +61,7 @@ SCENARIO("A file is replaced as a whole", "[save_file]") {
 			save.reset();
 
 			THEN("the target is untouched and the temporary is gone") {
-				CHECK(contents_of(target.path()) == "old");
+				CHECK(test::contents_of(target.path()) == "old");
 				CHECK_FALSE(fs::exists(temp));
 			}
 		}
@@ -72,9 +70,9 @@ SCENARIO("A file is replaced as a whole", "[save_file]") {
 
 SCENARIO("A file is created if there was none", "[save_file]") {
 	GIVEN("a target that does not exist") {
-		test::TempFile const target;
-		auto save = os::SaveFile::open(target.path(),
-												temp_beside(target.path()));
+		const test::TempFile target;
+		auto save =
+			os::SaveFile::open(target.path(), temp_beside(target.path()));
 		REQUIRE(save.has_value());
 		REQUIRE(save->write("fresh").has_value());
 
@@ -82,7 +80,7 @@ SCENARIO("A file is created if there was none", "[save_file]") {
 			REQUIRE(save->commit().has_value());
 
 			THEN("the target has the content") {
-				CHECK(contents_of(target.path()) == "fresh");
+				CHECK(test::contents_of(target.path()) == "fresh");
 			}
 		}
 	}
@@ -90,12 +88,13 @@ SCENARIO("A file is created if there was none", "[save_file]") {
 
 SCENARIO("More than the buffer holds is written whole", "[save_file]") {
 	GIVEN("a few times the stream buffer's worth of data") {
-		test::TempFile const target;
+		const test::TempFile target;
 		std::string big;
-		for (int i = 0; i < 300'000; ++i) big += static_cast<char>('a' + i % 26);
+		for (int i = 0; i < 300'000; ++i)
+			big += static_cast<char>('a' + i % 26);
 
-		auto save = os::SaveFile::open(target.path(),
-												temp_beside(target.path()));
+		auto save =
+			os::SaveFile::open(target.path(), temp_beside(target.path()));
 		REQUIRE(save.has_value());
 
 		WHEN("it is written in pieces of mixed sizes and committed") {
@@ -106,8 +105,8 @@ SCENARIO("More than the buffer holds is written whole", "[save_file]") {
 			REQUIRE(save->commit().has_value());
 
 			THEN("every byte arrives, in order") {
-				CHECK(contents_of(target.path()) ==
-					  "head:!" + big + big.substr(0, 7));
+				CHECK(test::contents_of(target.path()) ==
+					  fmt::format("head:!{}{}", big, big.substr(0, 7)));
 			}
 		}
 	}
@@ -115,9 +114,10 @@ SCENARIO("More than the buffer holds is written whole", "[save_file]") {
 
 SCENARIO("A leftover under the temporary's name is replaced", "[save_file]") {
 	GIVEN("a stale temporary file from an earlier crash") {
-		test::TempFile const target;
+		const test::TempFile target;
 		const fs::path temp = temp_beside(target.path());
-		std::ofstream(temp, std::ios::binary) << "stale and much longer content";
+		std::ofstream(temp, std::ios::binary)
+			<< "stale and much longer content";
 
 		auto save = os::SaveFile::open(target.path(), temp);
 		REQUIRE(save.has_value());
@@ -127,7 +127,7 @@ SCENARIO("A leftover under the temporary's name is replaced", "[save_file]") {
 			REQUIRE(save->commit().has_value());
 
 			THEN("none of the stale content is left") {
-				CHECK(contents_of(target.path()) == "fresh");
+				CHECK(test::contents_of(target.path()) == "fresh");
 			}
 		}
 	}
@@ -135,9 +135,9 @@ SCENARIO("A leftover under the temporary's name is replaced", "[save_file]") {
 
 SCENARIO("A save that cannot start says which step failed", "[save_file]") {
 	GIVEN("a temporary file in a directory that does not exist") {
-		test::TempFile const target;
-		const fs::path temp = target.path().parent_path() / "no_such_dir_here" /
-							  "temp";
+		const test::TempFile target;
+		const fs::path temp =
+			target.path().parent_path() / "no_such_dir_here" / "temp";
 
 		WHEN("the save is opened") {
 			const auto save = os::SaveFile::open(target.path(), temp);
@@ -159,8 +159,8 @@ SCENARIO("The temporary is not made through a link", "[save_file][security]") {
 	SKIP("symbolic links are not what they are on POSIX");
 #else
 	GIVEN("a link planted at the temporary's name, pointing at a file") {
-		test::TempFile target;
-		test::TempFile precious;
+		const test::TempFile target;
+		const test::TempFile precious;
 		std::ofstream(precious.path()) << "keep me";
 		const fs::path temp = temp_beside(target.path());
 		fs::create_symlink(precious.path(), temp);
@@ -172,8 +172,8 @@ SCENARIO("The temporary is not made through a link", "[save_file][security]") {
 			REQUIRE(save->commit().has_value());
 
 			THEN("the file behind the link is untouched") {
-				CHECK(contents_of(precious.path()) == "keep me");
-				CHECK(contents_of(target.path()) == "new");
+				CHECK(test::contents_of(precious.path()) == "keep me");
+				CHECK(test::contents_of(target.path()) == "new");
 			}
 		}
 	}

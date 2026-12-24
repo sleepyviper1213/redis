@@ -1,7 +1,10 @@
-#include "redis.fixture.hpp"
+#include "support/redis_fixture.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+
+#include <string_view>
 
 using Catch::Matchers::Equals;
 
@@ -63,8 +66,9 @@ SCENARIO_METHOD(RedisTestFixture, "TC-025: Delete without argument", "[del]") {
 
 			THEN("The command fails with error") {
 				REQUIRE(!res.ok);
-				REQUIRE_THAT(res.error,
-							 Equals("ERR wrong number of arguments for 'del' command"));
+				REQUIRE_THAT(
+					res.error,
+					Equals("ERR wrong number of arguments for 'del' command"));
 			}
 		}
 	}
@@ -87,12 +91,14 @@ SCENARIO_METHOD(RedisTestFixture, "TC-026: Delete with empty key", "[del]") {
 SCENARIO_METHOD(RedisTestFixture, "TC-027: Delete key with binary name",
 				"[del]") {
 	GIVEN("A connected client and a key with binary name") {
-		const char *binary_key = "\x00key";
-		auto setup_res = client.send("SET %b %s", binary_key, (size_t)5, "val");
+		constexpr std::string_view binary_key{"\x00key\x00", 5};
+		auto setup_res = client.send(
+			"SET %b %s", binary_key.data(), binary_key.size(), "val");
 		REQUIRE(setup_res.ok);
 
 		WHEN("Sending DEL command for the binary key") {
-			auto res = client.send("DEL %b", binary_key, (size_t)5);
+			auto res =
+				client.send("DEL %b", binary_key.data(), binary_key.size());
 
 			THEN("One key is deleted") {
 				REQUIRE(res.ok);

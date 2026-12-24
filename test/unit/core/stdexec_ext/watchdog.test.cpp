@@ -1,8 +1,10 @@
 #include "core/stdexec_ext/watchdog.hpp"
 
 #include "core/chrono/elapsed_timer.hpp"
+#include "support/wait.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <exec/timed_scheduler.hpp>
 #include <exec/timed_thread_scheduler.hpp>
 #include <exec/when_any.hpp>
 #include <stdexec/execution.hpp>
@@ -18,7 +20,9 @@
 #include <utility>
 
 using namespace redis::stdexec_ext;
-using namespace std::chrono_literals;
+using std::chrono::hours;
+using std::chrono::milliseconds;
+using std::chrono::seconds;
 namespace ex = stdexec;
 
 namespace {
@@ -26,6 +30,20 @@ namespace {
 /// operation would, and a stop request ends the wait.
 auto slow(exec::timed_thread_scheduler scheduler, std::chrono::milliseconds d) {
 	return exec::schedule_after(scheduler, d) | ex::then([] { return 42; });
+}
+
+/// Work on \p scheduler that goes on until there are \p count \p reports of
+/// it, and a little longer in case there is one too many. It outlives what it
+/// waits for however slow the machine is, where work of a fixed length can end
+/// before the watch had its turn.
+auto until_reported(exec::timed_thread_scheduler scheduler,
+					const std::atomic<int> &reports, int count) {
+	return ex::schedule(scheduler) | ex::then([&reports, count] {
+			   (void)redis::test::wait_for(
+				   [&reports, count] { return reports >= count; });
+			   std::this_thread::sleep_for(milliseconds{20});
+			   return 42;
+		   });
 }
 
 /// What the heartbeat tests describe work with: a name and a size, as the
@@ -57,10 +75,8 @@ SCENARIO("watched() reports work still running past the threshold",
 
 	GIVEN("work that finishes before the threshold") {
 		const auto [value] =
-			ex::sync_wait(watched<ReportPolicy::Once>(ex::just(7),
-													  watch_on,
-													  1h,
-													  on_stall))
+			ex::sync_wait(watched<ReportPolicy::Once>(
+							  ex::just(7), watch_on, hours{1}, on_stall))
 				.value();
 		THEN("its value comes through, at once and unreported") {
 			CHECK(value == 7);
@@ -70,39 +86,39 @@ SCENARIO("watched() reports work still running past the threshold",
 
 	GIVEN("work that runs past the threshold, under Once") {
 		const auto [value] =
-			ex::sync_wait(watched<ReportPolicy::Once>(slow(work_on, 300ms),
-													  watch_on,
-													  5ms,
-													  on_stall))
+			ex::sync_wait(
+				watched<ReportPolicy::Once>(until_reported(work_on, reports, 1),
+											watch_on,
+											milliseconds{5},
+											on_stall))
 				.value();
 		THEN("it is reported once, with how long it had run, and completes") {
 			CHECK(value == 42);
 			CHECK(reports == 1);
-			CHECK(std::chrono::steady_clock::duration(last.load()) >= 5ms);
+			CHECK(std::chrono::steady_clock::duration(last.load()) >=
+				  milliseconds{5});
 		}
 	}
 
 	GIVEN("work that runs past the threshold, under EveryPeriod") {
-		ex::sync_wait(watched<ReportPolicy::EveryPeriod>(slow(work_on, 300ms),
-														 watch_on,
-														 5ms,
-														 on_stall));
+		ex::sync_wait(watched<ReportPolicy::EveryPeriod>(
+			until_reported(work_on, reports, 2),
+			watch_on,
+			milliseconds{5},
+			on_stall));
 		THEN("it is reported again while it keeps running") {
 			CHECK(reports > 1);
 		}
 	}
 
 	GIVEN("work that fails") {
-		auto failing = ex::just() | ex::then([]() -> int {
-						   throw std::runtime_error("boom");
-					   });
+		const auto failing = ex::just() | ex::then([]() -> int {
+								 throw std::runtime_error("boom");
+							 });
 		THEN("the error comes through, unreported") {
-			CHECK_THROWS_AS(
-				ex::sync_wait(watched<ReportPolicy::Once>(std::move(failing),
-														  watch_on,
-														  1h,
-														  on_stall)),
-				std::runtime_error);
+			CHECK_THROWS_AS(ex::sync_wait(watched<ReportPolicy::Once>(
+								failing, watch_on, hours{1}, on_stall)),
+							std::runtime_error);
 			CHECK(reports == 0);
 		}
 	}
@@ -110,12 +126,12 @@ SCENARIO("watched() reports work still running past the threshold",
 	GIVEN("work stopped from outside before it finishes") {
 		// The other side wins the race, which stops the watched work.
 		ex::sync_wait(
-			exec::when_any(watched<ReportPolicy::Once>(slow(work_on, 1h) |
+			exec::when_any(watched<ReportPolicy::Once>(slow(work_on, hours{1}) |
 														   ex::then([](int) {}),
 													   watch_on,
-													   1h,
+													   hours{1},
 													   on_stall),
-						   exec::schedule_after(work_on, 5ms)));
+						   exec::schedule_after(work_on, milliseconds{5})));
 		THEN("the stop reaches the work, and nothing is reported") {
 			CHECK(reports == 0);
 		}
@@ -123,8 +139,9 @@ SCENARIO("watched() reports work still running past the threshold",
 
 	GIVEN("the adaptor form") {
 		const auto [value] =
-			ex::sync_wait(slow(work_on, 300ms) |
-						  watched<ReportPolicy::Once>(watch_on, 5ms, on_stall))
+			ex::sync_wait(until_reported(work_on, reports, 1) |
+						  watched<ReportPolicy::Once>(
+							  watch_on, milliseconds{5}, on_stall))
 				.value();
 		THEN("it is the same watch") {
 			CHECK(value == 42);
@@ -148,8 +165,10 @@ SCENARIO("time_limited() abandons work that runs past its limit",
 
 	GIVEN("work that finishes within the limit") {
 		const auto [value] =
-			ex::sync_wait(
-				time_limited(slow(work_on, 1ms), timer_on, 1h, on_expiry))
+			ex::sync_wait(time_limited(slow(work_on, milliseconds{1}),
+									   timer_on,
+									   hours{1},
+									   on_expiry))
 				.value();
 		THEN("its value comes through, and the limit never ran out") {
 			CHECK(value == 42);
@@ -159,35 +178,35 @@ SCENARIO("time_limited() abandons work that runs past its limit",
 
 	GIVEN("work that would run past the limit") {
 		const redis::ElapsedTimer timer;
-		const auto [value] =
-			ex::sync_wait(
-				time_limited(slow(work_on, 1h), timer_on, 10ms, on_expiry))
-				.value();
+		const auto [value] = ex::sync_wait(time_limited(slow(work_on, hours{1}),
+														timer_on,
+														milliseconds{10},
+														on_expiry))
+								 .value();
 		THEN("it is cancelled at the limit, ending with on_expiry's value") {
 			CHECK(value == -1);
 			CHECK(expiries == 1);
 			// The limit is 10ms; this only rules out waiting for the work.
-			CHECK(timer.elapsed() < 1s);
+			CHECK(timer.elapsed() < seconds{30});
 		}
 	}
 
 	GIVEN("work that fails within the limit") {
-		auto failing = ex::just() | ex::then([]() -> int {
-						   throw std::runtime_error("boom");
-					   });
+		const auto failing = ex::just() | ex::then([]() -> int {
+								 throw std::runtime_error("boom");
+							 });
 		THEN("the error comes through") {
-			CHECK_THROWS_AS(
-				ex::sync_wait(
-					time_limited(std::move(failing), timer_on, 1h, on_expiry)),
-				std::runtime_error);
+			CHECK_THROWS_AS(ex::sync_wait(time_limited(
+								failing, timer_on, hours{1}, on_expiry)),
+							std::runtime_error);
 			CHECK(expiries == 0);
 		}
 	}
 
 	GIVEN("the adaptor form") {
 		const auto [value] =
-			ex::sync_wait(slow(work_on, 1h) |
-						  time_limited(timer_on, 10ms, on_expiry))
+			ex::sync_wait(slow(work_on, hours{1}) |
+						  time_limited(timer_on, milliseconds{10}, on_expiry))
 				.value();
 		THEN("it is the same race") {
 			CHECK(value == -1);
@@ -218,7 +237,8 @@ struct EndedWithError {
 	Ending operator()(std::error_code code) const {
 		return {.value = 0, .code = code, .threw = false};
 	}
-	Ending operator()(const std::exception_ptr &) const {
+
+	Ending operator()(const std::exception_ptr & /*error*/) const {
 		return {.value = 0, .code = {}, .threw = true};
 	}
 };
@@ -226,16 +246,16 @@ struct EndedWithError {
 /// How \p race ended, waiting for it.
 template <class Race>
 Ending ending_of(Race &&race) {
-	auto [ending] = ex::sync_wait(std::forward<Race>(race) |
-								  ex::then(EndedWithValue{}) |
-								  ex::upon_error(EndedWithError{}))
-						.value();
+	auto [ending] =
+		ex::sync_wait(std::forward<Race>(race) | ex::then(EndedWithValue{}) |
+					  ex::upon_error(EndedWithError{}))
+			.value();
 	return ending;
 }
 
 /// Blocks until \p flag is set: work that a stop request cannot end.
 void spin_until(const std::atomic<bool> &flag) {
-	while (!flag) std::this_thread::sleep_for(1ms);
+	while (!flag) std::this_thread::sleep_for(milliseconds{1});
 }
 } // namespace
 
@@ -248,43 +268,45 @@ SCENARIO("fail_after() fails work that runs past its limit",
 
 	GIVEN("work that would run past the limit, and ends when stopped") {
 		std::atomic<bool> stopped{false};
-		auto work = slow(work_on, 10s) | ex::let_stopped([&stopped] {
-						stopped = true;
-						return ex::just_stopped();
-					});
+		const auto work =
+			slow(work_on, seconds{10}) | ex::let_stopped([&stopped] {
+				stopped = true;
+				return ex::just_stopped();
+			});
 
 		const redis::ElapsedTimer timer;
-		const Ending ending = ending_of(std::move(work) |
-									   fail_after(timer_on, 100ms));
+		const Ending ending =
+			ending_of(work | fail_after(timer_on, milliseconds{100}));
 
 		THEN("it fails with timed_out, an error code, once the work stopped") {
 			CHECK(ending.code == std::errc::timed_out);
 			CHECK_FALSE(ending.threw);
 			CHECK(stopped);
-			CHECK(timer.elapsed() < 5s);
+			CHECK(timer.elapsed() < seconds{5});
 		}
 	}
 
 	GIVEN("work that answers within the limit") {
 		const redis::ElapsedTimer timer;
-		const Ending ending = ending_of(ex::just(42) | fail_after(timer_on, 10s));
+		const Ending ending =
+			ending_of(ex::just(42) | fail_after(timer_on, seconds{10}));
 
 		THEN("its value comes through, without waiting out the limit") {
 			CHECK(ending.value == 42);
 			CHECK_FALSE(ending.code);
-			CHECK(timer.elapsed() < 5s);
+			CHECK(timer.elapsed() < seconds{5});
 		}
 	}
 
 	GIVEN("work that fails within the limit") {
 		const redis::ElapsedTimer timer;
-		const Ending ending = ending_of(
-			ex::just_error(std::make_error_code(std::errc::connection_refused)) |
-			fail_after(timer_on, 10s));
+		const Ending ending = ending_of(ex::just_error(std::make_error_code(
+											std::errc::connection_refused)) |
+										fail_after(timer_on, seconds{10}));
 
 		THEN("its error comes through, not timed_out") {
 			CHECK(ending.code == std::errc::connection_refused);
-			CHECK(timer.elapsed() < 5s);
+			CHECK(timer.elapsed() < seconds{5});
 		}
 	}
 
@@ -294,11 +316,11 @@ SCENARIO("fail_after() fails work that runs past its limit",
 		std::atomic<bool> forced_while_running{false};
 		std::atomic<int> expiries{0};
 
-		auto work = ex::schedule(work_on) | ex::then([&] {
-						spin_until(released);
-						work_ended = true;
-						return 42;
-					});
+		const auto work  = ex::schedule(work_on) | ex::then([&] {
+							  spin_until(released);
+							  work_ended = true;
+							  return 42;
+						   });
 		const auto force = [&] {
 			++expiries;
 			forced_while_running = !work_ended;
@@ -307,16 +329,72 @@ SCENARIO("fail_after() fails work that runs past its limit",
 
 		const redis::ElapsedTimer timer;
 		const Ending ending =
-			ending_of(fail_after(std::move(work), timer_on, 100ms, force));
+			ending_of(fail_after(work, timer_on, milliseconds{100}, force));
 
 		THEN("on_expiry runs once, at the limit, while the work still runs") {
 			CHECK(expiries == 1);
 			CHECK(forced_while_running);
-			CHECK(timer.elapsed() >= 100ms);
+			CHECK(timer.elapsed() >= milliseconds{100});
 		}
 
 		THEN("the race fails with timed_out") {
 			CHECK(ending.code == std::errc::timed_out);
+		}
+	}
+}
+
+SCENARIO("fail_after() decides for the timeout before it forces the work",
+		 "[watchdog][fail_after]") {
+	// TC-374. on_expiry used to run before the timeout was produced, so work
+	// it released could finish first and the race answered with its value.
+	exec::timed_thread_context work_context;
+	exec::timed_thread_context timer_context;
+	const auto work_on  = work_context.get_scheduler();
+	const auto timer_on = timer_context.get_scheduler();
+
+	GIVEN("forced work that has ended by the time on_expiry returns") {
+		std::atomic<bool> released{false};
+		std::atomic<bool> work_ended{false};
+
+		const auto work = ex::schedule(work_on) | ex::then([&] {
+							  spin_until(released);
+							  work_ended = true;
+							  return 42;
+						  });
+		// The worst order for the timeout: the work's value is ready before
+		// on_expiry is done.
+		const auto force = [&] {
+			released = true;
+			spin_until(work_ended);
+		};
+
+		const Ending ending =
+			ending_of(fail_after(work, timer_on, milliseconds{50}, force));
+
+		THEN("the race still fails with timed_out") {
+			CHECK(ending.code == std::errc::timed_out);
+			CHECK(ending.value == 0);
+			CHECK(work_ended);
+		}
+	}
+
+	GIVEN("a race stopped from outside before the limit") {
+		std::atomic<int> expiries{0};
+		const auto count = [&] { ++expiries; };
+		ex::inplace_stop_source stop;
+
+		const std::jthread stopper([&stop] {
+			std::this_thread::sleep_for(milliseconds{20});
+			stop.request_stop();
+		});
+		const auto result = ex::sync_wait(
+			fail_after(
+				slow(work_on, seconds{10}), timer_on, seconds{10}, count) |
+			ex::write_env(ex::prop{ex::get_stop_token, stop.get_token()}));
+
+		THEN("it ends stopped, and on_expiry does not run") {
+			CHECK_FALSE(result.has_value());
+			CHECK(expiries == 0);
 		}
 	}
 }
@@ -336,20 +414,20 @@ SCENARIO("escalate() reports slow work, then abandons it",
 		++expiries;
 		return -1;
 	};
-	const Escalation<std::chrono::milliseconds> limits{.report_after = 5ms,
-													   .cancel_after = 50ms};
+	const Escalation<std::chrono::milliseconds> limits{
+		.report_after = milliseconds{5}, .cancel_after = milliseconds{500}};
 
 	GIVEN("work that ends between the two limits") {
-		// Wide apart: on a loaded CI runner a thread can wait tens of
-		// milliseconds to run, and the work must still end before the second.
-		const Escalation<std::chrono::milliseconds> patient{.report_after = 5ms,
-															.cancel_after = 5s};
+		// The second limit is longer than the work waits for its report.
+		const Escalation<std::chrono::milliseconds> patient{
+			.report_after = milliseconds{5}, .cancel_after = seconds{60}};
 		const auto [value] =
-			ex::sync_wait(escalate<ReportPolicy::Once>(slow(work_on, 100ms),
-													   watch_on,
-													   patient,
-													   on_stall,
-													   on_expiry))
+			ex::sync_wait(escalate<ReportPolicy::Once>(
+							  until_reported(work_on, reports, 1),
+							  watch_on,
+							  patient,
+							  on_stall,
+							  on_expiry))
 				.value();
 		THEN("it is reported, and finishes") {
 			CHECK(value == 42);
@@ -360,11 +438,9 @@ SCENARIO("escalate() reports slow work, then abandons it",
 
 	GIVEN("work that runs past both") {
 		const auto [value] =
-			ex::sync_wait(slow(work_on, 1h) |
-						  escalate<ReportPolicy::Once>(watch_on,
-													   limits,
-													   on_stall,
-													   on_expiry))
+			ex::sync_wait(slow(work_on, hours{1}) |
+						  escalate<ReportPolicy::Once>(
+							  watch_on, limits, on_stall, on_expiry))
 				.value();
 		THEN("it is reported, then abandoned") {
 			CHECK(value == -1);
@@ -375,11 +451,9 @@ SCENARIO("escalate() reports slow work, then abandons it",
 
 	GIVEN("work that ends before either") {
 		const auto [value] =
-			ex::sync_wait(escalate<ReportPolicy::Once>(ex::just(7),
-													   watch_on,
-													   limits,
-													   on_stall,
-													   on_expiry))
+			ex::sync_wait(
+				escalate<ReportPolicy::Once>(
+					ex::just(7), watch_on, limits, on_stall, on_expiry))
 				.value();
 		THEN("nothing happens to it") {
 			CHECK(value == 7);
@@ -403,9 +477,9 @@ SCENARIO("A heartbeat slot says what work is running, consistently",
 		THEN("it reads back whole, with when it started") {
 			const auto beat = slot.read();
 			REQUIRE(beat);
-			CHECK(beat->subject.name == "SORT");
-			CHECK(beat->subject.size == 3);
-			CHECK(beat->started == t0);
+			CHECK(beat.value().subject.name == "SORT");
+			CHECK(beat.value().subject.size == 3);
+			CHECK(beat.value().started == t0);
 		}
 		WHEN("it ends") {
 			slot.rest();
@@ -422,7 +496,7 @@ SCENARIO("A heartbeat slot says what work is running, consistently",
 		THEN("their generations tell them apart, in order") {
 			REQUIRE(first);
 			REQUIRE(second);
-			CHECK(second->generation > first->generation);
+			CHECK(second.value().generation > first.value().generation);
 		}
 	}
 
@@ -458,38 +532,38 @@ SCENARIO("A stall detector reports work past its threshold",
 	const auto t0 = Clock::now();
 
 	GIVEN("ReportPolicy::Once") {
-		StallDetector<Job, Clock> detector(slot, ReportPolicy::Once, 50ms);
+		StallDetector<Job, Clock> detector(
+			slot, ReportPolicy::Once, milliseconds{50});
 		slot.beat({.name = "KEYS", .size = 2}, t0);
 		THEN("it is not reported before the threshold") {
-			CHECK_FALSE(detector.check(t0 + 10ms));
+			CHECK_FALSE(detector.check(t0 + milliseconds{10}));
 		}
 		THEN("it is reported once past it, with how long it ran") {
-			const auto stall = detector.check(t0 + 60ms);
+			const auto stall = detector.check(t0 + milliseconds{60});
 			REQUIRE(stall);
-			CHECK(stall->subject.name == "KEYS");
-			CHECK(stall->running == 60ms);
-			CHECK_FALSE(detector.check(t0 + 1s));
+			CHECK(stall.value().subject.name == "KEYS");
+			CHECK(stall.value().running == milliseconds{60});
+			CHECK_FALSE(detector.check(t0 + seconds{1}));
 		}
 		THEN("the next piece of work is reported too") {
-			REQUIRE(detector.check(t0 + 60ms));
-			slot.beat({.name = "SORT", .size = 2}, t0 + 100ms);
-			const auto stall = detector.check(t0 + 200ms);
+			REQUIRE(detector.check(t0 + milliseconds{60}));
+			slot.beat({.name = "SORT", .size = 2}, t0 + milliseconds{100});
+			const auto stall = detector.check(t0 + milliseconds{200});
 			REQUIRE(stall);
-			CHECK(stall->subject.name == "SORT");
+			CHECK(stall.value().subject.name == "SORT");
 		}
 	}
 
 	GIVEN("ReportPolicy::EveryPeriod") {
-		StallDetector<Job, Clock> detector(slot,
-										   ReportPolicy::EveryPeriod,
-										   50ms);
+		StallDetector<Job, Clock> detector(
+			slot, ReportPolicy::EveryPeriod, milliseconds{50});
 		slot.beat({.name = "KEYS", .size = 2}, t0);
 		THEN("it is reported at every look past the threshold") {
-			const auto first  = detector.check(t0 + 60ms);
-			const auto second = detector.check(t0 + 160ms);
+			const auto first  = detector.check(t0 + milliseconds{60});
+			const auto second = detector.check(t0 + milliseconds{160});
 			REQUIRE(first);
 			REQUIRE(second);
-			CHECK(second->running == 160ms);
+			CHECK(second.value().running == milliseconds{160});
 		}
 	}
 }
@@ -505,30 +579,32 @@ SCENARIO("monitor() reports work stuck past its threshold",
 	};
 
 	GIVEN("work that started long ago, under Once") {
-		slot.beat({.name = "DEBUG", .size = 2}, Clock::now() - 1s);
-		WHEN("the monitor runs for a while, then is stopped") {
+		slot.beat({.name = "DEBUG", .size = 2}, Clock::now() - seconds{1});
+		WHEN("the monitor runs until it has reported, then is stopped") {
 			// The other side wins the race, which stops the monitor.
 			ex::sync_wait(exec::when_any(
 				monitor(slot,
 						watch_context.get_scheduler(),
-						1ms,
+						milliseconds{1},
 						ReportPolicy::Once,
 						std::chrono::milliseconds(1),
 						on_stall),
-				exec::schedule_after(timer_context.get_scheduler(), 50ms)));
+				until_reported(timer_context.get_scheduler(), reports, 1) |
+					ex::then([](int) {})));
 			THEN("it was reported once") { CHECK(reports == 1); }
 		}
 	}
 
 	GIVEN("no work running") {
-		ex::sync_wait(exec::when_any(
-			monitor(slot,
-					watch_context.get_scheduler(),
-					1ms,
-					ReportPolicy::EveryPeriod,
-					std::chrono::milliseconds(1),
-					on_stall),
-			exec::schedule_after(timer_context.get_scheduler(), 20ms)));
+		ex::sync_wait(
+			exec::when_any(monitor(slot,
+								   watch_context.get_scheduler(),
+								   milliseconds{1},
+								   ReportPolicy::EveryPeriod,
+								   std::chrono::milliseconds(1),
+								   on_stall),
+						   exec::schedule_after(timer_context.get_scheduler(),
+												milliseconds{20})));
 		THEN("nothing is reported") { CHECK(reports == 0); }
 	}
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/utils/function_ref.hpp"
 #include "core/utils/transparent_hash.hpp"
 
 #include <absl/container/flat_hash_set.h>
@@ -7,6 +8,7 @@
 #include <ankerl/unordered_dense.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -26,13 +28,14 @@ struct AbslStringHash {
 	/// Abseil's hash mixes every bit, so unordered_dense need not mix again.
 	using is_avalanching = void;
 
-	[[nodiscard]] size_t operator()(std::string_view text) const noexcept {
+	[[nodiscard]]
+	size_t operator()(std::string_view text) const noexcept {
 		return absl::Hash<std::string_view>{}(text);
 	}
 };
 
 /// Which table a set holds, chosen at configure time (REDIS_SET_TABLE).
-enum class SetTable {
+enum class SetTable : std::uint8_t {
 	Node,      ///< std::unordered_set: one node per member; SPOP is O(1)
 	Flat,      ///< absl::flat_hash_set: no node per member; SPOP walks, O(size)
 	Convert,   ///< flat until the first SPOP, then node-based for good
@@ -64,7 +67,7 @@ enum class SetTable {
 template <typename String, SetTable Table>
 class BasicSet {
 public:
-	using allocator_type = typename std::allocator_traits<
+	using allocator_type = std::allocator_traits<
 		typename String::allocator_type>::template rebind_alloc<String>;
 	using Flat  = absl::flat_hash_set<String, AbslStringHash, std::equal_to<>,
 									  allocator_type>;
@@ -89,7 +92,7 @@ public:
 		: table_(copy_table(other.table_, alloc)) {}
 
 	BasicSet(BasicSet &&other, const allocator_type &alloc)
-		: table_(move_table(std::move(other.table_), alloc)) {}
+		: table_(move_table(std::move(other).table_, alloc)) {}
 
 	BasicSet(const BasicSet &)                = default;
 	BasicSet(BasicSet &&) noexcept            = default;
@@ -112,7 +115,8 @@ public:
 			table_);
 	}
 
-	[[nodiscard]] allocator_type get_allocator() const {
+	[[nodiscard]]
+	allocator_type get_allocator() const {
 		return std::visit(
 			[](const auto &table) -> allocator_type {
 				return table.get_allocator();
@@ -120,10 +124,10 @@ public:
 			table_);
 	}
 
-	[[nodiscard]] bool contains(std::string_view member) const {
+	[[nodiscard]]
+	bool contains(std::string_view member) const {
 		return std::visit(
-			[&](const auto &table) { return table.contains(member); },
-			table_);
+			[&](const auto &table) { return table.contains(member); }, table_);
 	}
 
 	/// Removes \p member; the number removed, 0 or 1.
@@ -138,16 +142,19 @@ public:
 			table_);
 	}
 
-	[[nodiscard]] size_t size() const {
+	[[nodiscard]]
+	size_t size() const {
 		return std::visit([](const auto &table) { return table.size(); },
 						  table_);
 	}
 
-	[[nodiscard]] bool empty() const { return size() == 0; }
+	[[nodiscard]]
+	bool is_empty() const {
+		return size() == 0;
+	}
 
 	/// Calls \p visitor with every member, in no defined order.
-	template <typename Visitor>
-	void for_each(Visitor &&visitor) const {
+	void for_each(function_ref<void(const String &)> visitor) const {
 		std::visit(
 			[&](const auto &table) {
 				for (const String &member : table) visitor(member);
@@ -158,7 +165,8 @@ public:
 	/// Removes a uniformly random member and returns it. The set must not be
 	/// empty. With SetTable::Convert the first call turns the set into a
 	/// node-based one, an O(size) copy, so that every later call is O(1).
-	[[nodiscard]] String take_random() {
+	[[nodiscard("dropping it loses the member it removed")]]
+	String take_random() {
 		if constexpr (Table == SetTable::Convert) convert_to_nodes();
 		if (auto *nodes = std::get_if<Nodes>(&table_))
 			return take_random_node(*nodes);
@@ -168,12 +176,14 @@ public:
 	}
 
 	/// Whether the members are on the dense table (for tests).
-	[[nodiscard]] bool is_dense() const {
+	[[nodiscard]]
+	bool is_dense() const {
 		return std::holds_alternative<Dense>(table_);
 	}
 
 	/// Whether the members are on the node-based table (for tests).
-	[[nodiscard]] bool is_node_based() const {
+	[[nodiscard]]
+	bool is_node_based() const {
 		return std::holds_alternative<Nodes>(table_);
 	}
 
@@ -206,7 +216,7 @@ private:
 			[&](auto &&table) {
 				return Variant(
 					std::in_place_type<std::decay_t<decltype(table)>>,
-					std::move(table),
+					std::forward<decltype(table)>(table),
 					alloc);
 			},
 			std::move(other));
@@ -235,16 +245,14 @@ private:
 	/// A random non-empty bucket, then a random entry within it: O(buckets)
 	/// worst case, no copy of the set.
 	static String take_random_node(Nodes &nodes) {
-		std::uniform_int_distribution<size_t> pick_bucket(0,
-														  nodes.bucket_count() -
-															  1);
+		std::uniform_int_distribution<size_t> pick_bucket(
+			0, nodes.bucket_count() - 1);
 		size_t bucket = pick_bucket(engine());
 		while (nodes.bucket_size(bucket) == 0)
 			bucket = (bucket + 1) % nodes.bucket_count();
 
 		std::uniform_int_distribution<size_t> pick_entry(
-			0,
-			nodes.bucket_size(bucket) - 1);
+			0, nodes.bucket_size(bucket) - 1);
 		auto local = nodes.begin(bucket);
 		std::advance(local, pick_entry(engine()));
 		return std::move(nodes.extract(nodes.find(*local)).value());

@@ -1,7 +1,7 @@
 #pragma once
+#include "common/store/database_fwd.hpp"
 #include "core/os/child_process.hpp"
 #include "server/persistence/persist_error.hpp"
-#include "common/store/database_fwd.hpp"
 
 #include <expected>
 #include <filesystem>
@@ -13,8 +13,9 @@ namespace redis::persistence::detail {
  * before renaming it into place. Unique per process, so a SAVE and a BGSAVE
  * child never share one. A save that is killed leaves it behind.
  */
-[[nodiscard]] std::filesystem::path
-snapshot_temp_path(const std::filesystem::path &file, os::pid_type pid);
+[[nodiscard]]
+std::filesystem::path snapshot_temp_path(const std::filesystem::path &file,
+										 os::pid_type pid);
 
 /**
  * \brief Write every live key of \p db to \p file, atomically.
@@ -28,7 +29,8 @@ snapshot_temp_path(const std::filesystem::path &file, os::pid_type pid);
  *
  * The format is this project's own (see snapshot.cpp), not Redis' RDB.
  */
-[[nodiscard]] std::expected<void, PersistError>
+[[nodiscard("the error is the only sign the snapshot was not saved")]]
+std::expected<void, PersistError>
 save_snapshot(const Database &db, const std::filesystem::path &file);
 
 /**
@@ -36,11 +38,12 @@ save_snapshot(const Database &db, const std::filesystem::path &file);
  *
  * A missing file is not an error: the server starts empty. Keys whose
  * deadline passed while the server was down are skipped - unless
- * \p is_keeping_expired, for the base of an append-only file: the commands logged
- * after it may still refer to such keys, and are followed by the DEL that
- * removes them.
+ * \p is_keeping_expired, for the base of an append-only file: the commands
+ * logged after it may still refer to such keys, and are followed by the DEL
+ * that removes them.
  */
-[[nodiscard]] std::expected<void, PersistError>
+[[nodiscard("the error is the only sign the snapshot was not loaded")]]
+std::expected<void, PersistError>
 load_snapshot(Database &db, const std::filesystem::path &file,
 			  bool is_keeping_expired = false);
 

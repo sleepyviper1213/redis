@@ -28,15 +28,19 @@ inline std::atomic<std::size_t> jemalloc_in_use{0};
 template <typename T>
 class JemallocAllocator {
 public:
+	/// The allocated type.
 	using value_type = T;
 
 	constexpr JemallocAllocator() noexcept = default;
 
 	template <typename U>
+	/// Rebinding conversion from an allocator of another type.
 	constexpr JemallocAllocator( // NOLINT(google-explicit-constructor)
 		const JemallocAllocator<U> & /*other*/) noexcept {}
 
-	[[nodiscard]] T *allocate(std::size_t count) {
+	/// Allocates room for \p count objects of T, uninitialised.
+	[[nodiscard("dropping the pointer leaks the allocation")]]
+	T *allocate(std::size_t count) {
 		if (count > max_count()) throw std::bad_array_new_length();
 		const std::size_t size = count * sizeof(T);
 		// jemalloc cannot allocate zero bytes; one is what std::allocator
@@ -48,6 +52,7 @@ public:
 		return static_cast<T *>(block);
 	}
 
+	/// Frees a block from allocate(); \p count must be what it was asked for.
 	void deallocate(T *block, std::size_t count) noexcept {
 		const std::size_t size  = count * sizeof(T);
 		const std::size_t asked = size == 0 ? 1 : size;
@@ -57,13 +62,15 @@ public:
 
 	template <typename U>
 	constexpr bool
+	/// All instances are interchangeable, so any two compare equal.
 	operator==(const JemallocAllocator<U> & /*other*/) const noexcept {
 		return true;
 	}
 
 	/// Bytes jemalloc reserved through any JemallocAllocator and not yet got
 	/// back, by usable size.
-	[[nodiscard]] static std::size_t bytes_in_use() noexcept {
+	[[nodiscard]]
+	static std::size_t bytes_in_use() noexcept {
 		return in_use_.load(std::memory_order_relaxed);
 	}
 

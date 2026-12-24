@@ -34,12 +34,15 @@ void clear_current_command() noexcept;
 
 /// What a crash report reads: the name is empty when no command is running.
 struct CurrentCommand {
+	/// The command name; empty when none is running.
 	std::string_view name;
+	/// The argument count the handler was called with.
 	std::size_t argc = 0;
 };
 
 /// The record as it is now. Async-signal-safe: a few loads, no allocation.
-[[nodiscard]] CurrentCommand current_command() noexcept;
+[[nodiscard]]
+CurrentCommand current_command() noexcept;
 
 /// The command running now and since when, as the watchdog sees it.
 using CommandHeartbeat = stdexec_ext::HeartbeatSlot<CurrentCommand, TickClock>;
@@ -50,5 +53,6 @@ using CommandHeartbeat = stdexec_ext::HeartbeatSlot<CurrentCommand, TickClock>;
  * never a mix of two commands; see HeartbeatSlot. The name is whole, not cut
  * short as current_command()'s is.
  */
-[[nodiscard]] const CommandHeartbeat &command_heartbeat() noexcept;
+[[nodiscard]]
+const CommandHeartbeat &command_heartbeat() noexcept;
 } // namespace redis::diagnostics

@@ -1,31 +1,46 @@
 #include "append_only_file.hpp"
 
 #include "common/store/database.hpp" // IWYU pragma: keep (db.drain_expired())
+#include "common/store/database_fwd.hpp"
 #include "core/error/failed.hpp"
 #include "core/error/try.hpp"
 #include "core/error/verify.hpp"
+#include "core/logging/lifecycle.hpp"
+#include "core/os/child_process.hpp"
+#include "core/os/durable_file.hpp"
 #include "core/os/save_file.hpp"
 #include "core/size_units.hpp"
+#include "core/utils/badge.hpp"
 #include "detail/aof_replay.hpp"
 #include "detail/snapshot.hpp"
+#include "server/commands/args.hpp"
 #include "server/commands/handler.hpp"
 #include "server/log_channels.hpp"
+#include "server/persistence/aof_config.hpp"
+#include "server/persistence/persist_error.hpp"
 
+#include <fmt/base.h>
 #include <fmt/format.h>
-#include <fmt/std.h>
+#include <fmt/std.h> // IWYU pragma: keep (formats std::filesystem::path)
 #include <spdlog/logger.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
-#include <exception>
+#include <expected>
+#include <filesystem>
 #include <fstream>
-#include <ios>
 #include <iterator>
 #include <memory>
-#include <stdexcept>
+#include <mutex>
+#include <span>
+#include <stop_token>
+#include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -35,8 +50,6 @@ namespace {
 namespace fs = std::filesystem;
 using persistence::PersistError;
 using persistence::PersistKind;
-
-using std::chrono_literals::operator""s;
 
 constexpr std::string_view MANIFEST_NAME = "appendonly.manifest";
 /// Held for as long as a server uses the directory; see AppendOnlyFile::load.
@@ -50,15 +63,11 @@ lock_directory(const fs::path &dir) {
 	const fs::path path = dir / LOCK_NAME;
 	auto lock           = os::DurableFile::open_append(path);
 	if (!lock)
-		REDIS_FAILED(PersistError{.kind  = PersistKind::CannotOpen,
-								  .cause = lock.error(),
-								  .path  = path});
+		REDIS_FAILED(io_failure(PersistKind::CannotOpen, path, lock.error()));
 	if (const auto busy = lock->try_lock()) {
 		if (busy == std::errc::resource_unavailable_try_again)
 			REDIS_FAILED(PersistError{.kind = PersistKind::InUse, .path = dir});
-		REDIS_FAILED(PersistError{.kind  = PersistKind::CannotLock,
-								  .cause = busy,
-								  .path  = path});
+		REDIS_FAILED(io_failure(PersistKind::CannotLock, path, busy));
 	}
 	return std::move(*lock);
 }
@@ -67,9 +76,8 @@ lock_directory(const fs::path &dir) {
 std::expected<void, PersistError> create_empty(const fs::path &path) {
 	const auto created = os::DurableFile::open_append(path);
 	if (!created)
-		REDIS_FAILED(PersistError{.kind  = PersistKind::CannotCreate,
-								  .cause = created.error(),
-								  .path  = path});
+		REDIS_FAILED(
+			io_failure(PersistKind::CannotCreate, path, created.error()));
 	return {};
 }
 
@@ -106,8 +114,8 @@ bool is_managed_name(std::string_view name, std::string_view suffix) {
 		return false;
 	const auto seq =
 		name.substr(PREFIX.size(), name.size() - PREFIX.size() - suffix.size());
-	return std::ranges::all_of(seq,
-							   [](char c) { return c >= '0' && c <= '9'; });
+	return std::ranges::all_of(
+		seq, [](unsigned char c) { return c >= '0' && c <= '9'; });
 }
 
 } // namespace
@@ -128,9 +136,8 @@ std::expected<AppendOnlyFile::Manifest, PersistError>
 AppendOnlyFile::read_manifest(const fs::path &file) {
 	// What is wrong with this manifest; quoted is the text that is.
 	const auto bad = [&file](PersistKind kind, std::string quoted = {}) {
-		REDIS_FAILED(PersistError{.kind   = kind,
-								  .path   = file,
-								  .quoted = std::move(quoted)});
+		REDIS_FAILED(PersistError{
+			.kind = kind, .path = file, .quoted = std::move(quoted)});
 	};
 
 	std::ifstream in(file);
@@ -149,9 +156,10 @@ AppendOnlyFile::read_manifest(const fs::path &file) {
 				return bad(PersistKind::ManifestBadIncr, value);
 			manifest.incr.push_back(value);
 		} else if (key == "seq") {
-			const auto [ptr, ec] = std::from_chars(value.data(),
-												   value.data() + value.size(),
-												   manifest.seq);
+			const auto [ptr, ec] =
+				std::from_chars(std::to_address(value.begin()),
+								std::to_address(value.end()),
+								manifest.seq);
 			if (ec != std::errc())
 				return bad(PersistKind::ManifestBadSeq, value);
 		} else {
@@ -196,27 +204,17 @@ std::vector<fs::path> AppendOnlyFile::files() const {
 std::expected<void, PersistError>
 AppendOnlyFile::replay(const fs::path &file, bool is_last, CommandContext &ctx,
 					   const CommandHandler &handler, size_t &commands) {
-	// What is wrong with this file.
-	const auto bad = [&file](PersistKind kind,
-							 std::error_code cause = {},
-							 std::uint64_t at      = 0,
-							 std::int64_t code     = 0) {
-		REDIS_FAILED(PersistError{.kind  = kind,
-								  .cause = cause,
-								  .path  = file,
-								  .at    = at,
-								  .code  = code});
-	};
-
 	// Opened once: what is read, and what is cut below, is the same file
 	// however the name changes meanwhile. Only the last file can have a torn
 	// end, so only it is opened for cutting.
-	auto opened = os::DurableFile::open_existing(file,
-												 is_last ? os::Access::read_write
-													  : os::Access::read);
-	if (!opened) return bad(PersistKind::CannotOpen, opened.error());
+	auto opened = os::DurableFile::open_existing(
+		file, is_last ? os::Access::read_write : os::Access::read);
+	if (!opened)
+		REDIS_FAILED(io_failure(PersistKind::CannotOpen, file, opened.error()));
 	auto content = opened->read_all();
-	if (!content) return bad(PersistKind::CannotRead, content.error());
+	if (!content)
+		REDIS_FAILED(
+			io_failure(PersistKind::CannotRead, file, content.error()));
 	const std::string_view data = *content;
 
 	auto whole = persistence::detail::replay_log(data, ctx, handler, commands);
@@ -230,12 +228,13 @@ AppendOnlyFile::replay(const fs::path &file, bool is_last, CommandContext &ctx,
 	// The server died while writing the last command. Redis' default too:
 	// drop the torn command and carry on, rather than refuse to start over a
 	// few bytes. Anywhere but the end it is corruption.
-	if (!is_last) return bad(PersistKind::LogTornInside);
+	if (!is_last)
+		REDIS_FAILED(io_failure(PersistKind::LogTornInside, file, {}));
 	log().warn("{} ends in the middle of a command: cutting {} bytes",
 			   file,
 			   data.size() - *whole);
 	if (const auto cut = opened->truncate(*whole))
-		return bad(PersistKind::CannotTruncate, cut);
+		REDIS_FAILED(io_failure(PersistKind::CannotTruncate, file, cut));
 	return {};
 }
 
@@ -243,16 +242,78 @@ std::expected<void, PersistError>
 AppendOnlyFile::create_directory(const fs::path &dir) {
 	std::error_code ec;
 	const bool is_created = fs::create_directories(dir, ec);
-	if (ec)
-		REDIS_FAILED(PersistError{.kind  = PersistKind::CannotCreate,
-								  .cause = ec,
-								  .path  = dir});
+	if (ec) REDIS_FAILED(io_failure(PersistKind::CannotCreate, dir, ec));
 	// A directory the server makes is the server's alone. One it was pointed at
 	// keeps the permissions its owner gave it.
 	if (is_created) {
-		fs::permissions(dir, fs::perms::owner_all, fs::perm_options::replace, ec);
+		fs::permissions(
+			dir, fs::perms::owner_all, fs::perm_options::replace, ec);
 		if (ec) log().warn("Cannot make {} private: {}", dir, ec.message());
 	}
+	return {};
+}
+
+std::expected<void, PersistError> AppendOnlyFile::take_lock() {
+	if (lock_.is_open()) return {};
+	auto lock = lock_directory(config_.dir);
+	if (!lock) REDIS_FAILED(lock.error());
+	lock_ = std::move(*lock);
+	return {};
+}
+
+// First start with AOF. What the server had - the snapshot - becomes the base,
+// so turning AOF on does not start from an empty keyspace.
+std::expected<void, PersistError> AppendOnlyFile::start_log(Database &db) {
+	manifest_.seq  = 1;
+	manifest_.incr = {incr_name(1)};
+	if (fs::exists(snapshot_file_)) {
+		REDIS_TRY(persistence::detail::load_snapshot(db, snapshot_file_));
+		manifest_.base = base_name(1);
+		REDIS_TRY(
+			persistence::detail::save_snapshot(db, path_of(*manifest_.base)));
+		log().info(
+			"AOF started from snapshot {}: {} keys", snapshot_file_, db.size());
+	}
+	REDIS_TRY(create_empty(path_of(manifest_.incr.back())));
+	return write_manifest(manifest_);
+}
+
+std::expected<void, PersistError>
+AppendOnlyFile::load_log(const fs::path &file, CommandContext &ctx,
+						 const CommandHandler &handler) {
+	auto manifest = read_manifest(file);
+	if (!manifest) REDIS_FAILED(manifest.error());
+	manifest_ = std::move(*manifest);
+
+	// What was replayed ran at an earlier time: nothing may expire until it is
+	// all back, or a later command could find a key gone that its original run
+	// still saw.
+	Database &db = ctx.db;
+	if (manifest_.base) {
+		REDIS_TRY(
+			persistence::detail::load_snapshot(db,
+											   path_of(*manifest_.base),
+											   /*is_keeping_expired=*/true));
+	}
+	// After the snapshot: loading it replaces the whole keyspace, flags
+	// included.
+	db.set_expiry_enabled(false);
+	size_t commands = 0;
+	CommandContext replaying{.db = ctx.db, .persistence = ctx.persistence};
+	for (size_t i = 0; i < manifest_.incr.size(); ++i) {
+		// No exists() first: replay() opens the file and says why when it
+		// cannot, which is the only check that cannot go stale.
+		REDIS_TRY(replay(path_of(manifest_.incr[i]),
+						 i + 1 == manifest_.incr.size(),
+						 replaying,
+						 handler,
+						 commands));
+	}
+	db.set_expiry_enabled(true);
+	log().info("AOF loaded: {} commands from {} file(s), {} keys",
+			   commands,
+			   manifest_.incr.size(),
+			   db.size());
 	return {};
 }
 
@@ -263,81 +324,15 @@ AppendOnlyFile::load(CommandContext &ctx, const CommandHandler &handler) {
 	// Before anything is read or written: from here on this server is the only
 	// one using the directory, so what it checks about the files in it (is
 	// there a manifest yet?) is still true when it acts on it.
-	if (!lock_.is_open()) {
-		auto lock = lock_directory(config_.dir);
-		if (!lock) REDIS_FAILED(lock.error());
-		lock_ = std::move(*lock);
-	}
+	REDIS_TRY(take_lock());
 
-	Database &db        = ctx.db;
 	const fs::path file = path_of(MANIFEST_NAME);
+	if (!fs::exists(file)) REDIS_TRY(start_log(ctx.db));
+	else REDIS_TRY(load_log(file, ctx, handler));
 
-	if (!fs::exists(file)) {
-		// First start with AOF. What the server had - the snapshot - becomes
-		// the base, so turning AOF on does not start from an empty keyspace.
-		manifest_.seq  = 1;
-		manifest_.incr = {incr_name(1)};
-		if (fs::exists(snapshot_file_)) {
-			if (auto loaded =
-					persistence::detail::load_snapshot(db, snapshot_file_);
-				!loaded)
-				return loaded;
-			manifest_.base = base_name(1);
-			if (auto saved = persistence::detail::save_snapshot(
-					db,
-					path_of(*manifest_.base));
-				!saved)
-				return saved;
-			log().info("AOF started from snapshot {}: {} keys",
-					   snapshot_file_,
-					   db.size());
-		}
-		if (auto made = create_empty(path_of(manifest_.incr.back())); !made)
-			return made;
-		if (auto written = write_manifest(manifest_); !written) return written;
-	} else {
-		auto manifest = read_manifest(file);
-		if (!manifest) REDIS_FAILED(manifest.error());
-		manifest_ = std::move(*manifest);
-
-		// What was replayed ran at an earlier time: nothing may expire until
-		// it is all back, or a later command could find a key gone that its
-		// original run still saw.
-		if (manifest_.base) {
-			if (auto loaded =
-					persistence::detail::load_snapshot(db,
-													   path_of(*manifest_.base),
-													   /*is_keeping_expired=*/true);
-				!loaded)
-				return loaded;
-		}
-		// After the snapshot: loading it replaces the whole keyspace, flags
-		// included.
-		db.set_expiry_enabled(false);
-		size_t commands = 0;
-		CommandContext replaying{.db = ctx.db, .persistence = ctx.persistence};
-		for (size_t i = 0; i < manifest_.incr.size(); ++i) {
-			// No exists() first: replay() opens the file and says why when it
-			// cannot, which is the only check that cannot go stale.
-			const fs::path part = path_of(manifest_.incr[i]);
-			if (auto replayed = replay(part,
-									   i + 1 == manifest_.incr.size(),
-									   replaying,
-									   handler,
-									   commands);
-				!replayed)
-				return replayed;
-		}
-		db.set_expiry_enabled(true);
-		log().info("AOF loaded: {} commands from {} file(s), {} keys",
-				   commands,
-				   manifest_.incr.size(),
-				   db.size());
-	}
-
-	if (auto opened = open_for_append(); !opened) return opened;
-	db.release_owner(); // the keyspace thread claims it again
-	db.track_expired(true);
+	REDIS_TRY(open_for_append());
+	ctx.db.release_owner(); // the keyspace thread claims it again
+	ctx.db.track_expired(true);
 	ctx.aof = this;
 	return {};
 }
@@ -346,16 +341,14 @@ std::expected<void, PersistError> AppendOnlyFile::open_for_append() {
 	incr_path_  = path_of(manifest_.incr.back());
 	auto opened = os::DurableFile::open_append(incr_path_);
 	if (!opened)
-		REDIS_FAILED(PersistError{.kind  = PersistKind::CannotOpenForAppend,
-								  .cause = opened.error(),
-								  .path  = incr_path_});
+		REDIS_FAILED(io_failure(
+			PersistKind::CannotOpenForAppend, incr_path_, opened.error()));
 	// Asked of the open file, not of the name: it is this file's end that
 	// good_size_ stands for.
 	const auto size = opened->size();
 	if (!size)
-		REDIS_FAILED(PersistError{.kind  = PersistKind::CannotSize,
-								  .cause = size.error(),
-								  .path  = incr_path_});
+		REDIS_FAILED(
+			io_failure(PersistKind::CannotSize, incr_path_, size.error()));
 	good_size_ = *size;
 	auto file  = std::make_shared<os::DurableFile>(std::move(*opened));
 	{
@@ -374,6 +367,14 @@ void AppendOnlyFile::replace(std::span<const std::string_view> args) {
 	REDIS_VERIFY(replaced_.empty(), "replace() called twice for one command");
 	encode_command(replaced_, args);
 }
+
+void AppendOnlyFile::command_starting(
+	Badge<CommandHandler> /*unused*/) noexcept {
+	replaced_.clear();
+	is_discarded_ = false;
+}
+
+void AppendOnlyFile::discard() noexcept { is_discarded_ = true; }
 
 void AppendOnlyFile::log_expired(Database &db) {
 	if (!db.has_expired()) return;
@@ -452,7 +453,8 @@ void AppendOnlyFile::after_batch() {
 void AppendOnlyFile::sync_loop(const std::stop_token &stop) {
 	std::unique_lock lock(mutex_);
 	while (!stop.stop_requested()) {
-		wake_.wait_for(lock, stop, 1s, [] { return false; });
+		wake_.wait_for(
+			lock, stop, std::chrono::seconds{1}, [] { return false; });
 		if (stop.stop_requested()) break;
 		if (!is_dirty_.exchange(false, std::memory_order_acq_rel)) continue;
 		// A reference of its own to the file, so a rewrite that moves on to the
@@ -488,11 +490,7 @@ void AppendOnlyFile::close() {
 
 // ---- rewriting ------------------------------------------------------------
 
-std::expected<void, PersistError>
-AppendOnlyFile::start_rewrite(const Database &db) {
-	if (child_)
-		REDIS_FAILED(PersistError{.kind = PersistKind::RewriteInProgress});
-
+std::expected<void, PersistError> AppendOnlyFile::start_next_incr() {
 	// Everything so far belongs to the old files: land it there, then log to a
 	// new file, which is what the new base will not contain.
 	write_out();
@@ -504,11 +502,18 @@ AppendOnlyFile::start_rewrite(const Database &db) {
 	Manifest next = manifest_;
 	next.seq += 1;
 	next.incr.push_back(incr_name(next.seq));
-	if (auto made = create_empty(path_of(next.incr.back())); !made) return made;
-	if (auto written = write_manifest(next); !written) return written;
+	REDIS_TRY(create_empty(path_of(next.incr.back())));
+	REDIS_TRY(write_manifest(next));
 
 	manifest_ = std::move(next);
-	if (auto opened = open_for_append(); !opened) return opened;
+	return open_for_append();
+}
+
+std::expected<void, PersistError>
+AppendOnlyFile::start_rewrite(const Database &db) {
+	if (child_)
+		REDIS_FAILED(PersistError{.kind = PersistKind::RewriteInProgress});
+	REDIS_TRY(start_next_incr());
 
 	rewrite_base_      = base_name(manifest_.seq);
 	rewrite_base_path_ = path_of(rewrite_base_);
@@ -533,8 +538,8 @@ void AppendOnlyFile::poll() {
 }
 
 void AppendOnlyFile::finish_rewrite(const os::ChildResult &result) {
-	// NOLINTNEXTLINE(bugprone-unchecked-optional-access): only called while a
-	// child runs
+	// Only called while a child runs.
+	// NOLINTNEXTLINE(bugprone-unchecked-optional-access): see above
 	const os::pid_type pid = child_->pid();
 	child_.reset();
 	if (!result.is_successful) {
@@ -564,10 +569,15 @@ void AppendOnlyFile::finish_rewrite(const os::ChildResult &result) {
 	log().info("Background AOF rewrite finished successfully");
 }
 
+[[nodiscard]]
+std::filesystem::path AppendOnlyFile::path_of(std::string_view name) const {
+	return config_.dir / name;
+}
+
 void AppendOnlyFile::cancel_rewrite() {
 	if (!child_) return;
-	// NOLINTNEXTLINE(bugprone-unchecked-optional-access): only called while a
-	// child runs
+	// Checked above.
+	// NOLINTNEXTLINE(bugprone-unchecked-optional-access): see above
 	const os::pid_type pid = child_->pid();
 	log().warn("Killing the AOF rewrite child {}", pid);
 	os::kill_child(pid);
@@ -578,11 +588,11 @@ void AppendOnlyFile::cancel_rewrite() {
 			   ignored);
 }
 
-[[nodiscard]] bool AppendOnlyFile::is_rewrite_in_progress() const noexcept {
+bool AppendOnlyFile::is_rewrite_in_progress() const noexcept {
 	return child_.has_value();
 }
 
-[[nodiscard]] FsyncPolicy AppendOnlyFile::fsync_policy() const noexcept {
+FsyncPolicy AppendOnlyFile::fsync_policy() const noexcept {
 	return config_.fsync;
 }
 

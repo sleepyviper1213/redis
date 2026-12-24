@@ -8,7 +8,9 @@
 // argument declares a second variable in an inner scope, and a short name would
 // shadow the outer one (-Wshadow).
 
+// Macros because they return from the calling function, which no function can.
 #ifndef REDIS_TRY
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define REDIS_TRY(expression)                                                  \
 	__extension__({                                                            \
 		auto &&redis_try_result_ = (expression);                               \
@@ -25,6 +27,7 @@
 // not compile: falling out of the failure branch would run .value() on an error
 // and throw, which is the exception the expected-based code exists to avoid.
 #ifndef REDIS_TRY_FROM
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage): returns from the caller
 #define REDIS_TRY_FROM(expr, E2)                                               \
 	__extension__({                                                            \
 		auto &&redis_try_result_ = (expr);                                     \

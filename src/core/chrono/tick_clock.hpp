@@ -1,5 +1,6 @@
 #pragma once
 
+#include "clock.hpp"
 #include "core/config.hpp"
 
 #include <chrono>
@@ -19,14 +20,23 @@ namespace redis {
  * machine sleeps: on macOS it stops then.
  */
 struct TickClock {
-	using duration   = std::chrono::nanoseconds;
-	using rep        = duration::rep;
-	using period     = duration::period;
+	/// Tick length type, as std::chrono clocks require.
+	using duration = std::chrono::nanoseconds;
+	/// Count type of duration.
+	using rep = duration::rep;
+	/// Ratio of one tick to a second.
+	using period = duration::period;
+	/// A point in time on this clock.
 	using time_point = std::chrono::time_point<TickClock>;
 
+	/// Monotonic: never goes backwards.
 	static constexpr bool is_steady = true;
 
-	[[nodiscard]] static time_point now() noexcept REDIS_NONBLOCKING;
+	/// The current tick. Does not block.
+	[[nodiscard]]
+	static time_point now() noexcept REDIS_NONBLOCKING;
 };
+
+static_assert(MonotonicClock<TickClock>);
 
 } // namespace redis

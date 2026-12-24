@@ -2,12 +2,11 @@
 // What the server's log channels are. The mechanism lives in
 // core/logging/channels.hpp; this is the list.
 
-#include "core/logging.hpp"
+#include <spdlog/logger.h>
 
 #include <array>
 #include <cstdint>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace redis::logging {
@@ -35,13 +34,11 @@ inline constexpr std::array ALL_CHANNELS{
 
 /// The name each channel prints under, in enumerator order. Put these in
 /// settings::channels before init().
-[[nodiscard]] inline std::vector<std::string> channel_names() {
-	return {"server", "net", "commands", "persistence"};
-}
+[[nodiscard]]
+std::vector<std::string> channel_names();
 
 /// The logger for \p which. Cheap; do not keep the reference across init().
-[[nodiscard]] inline spdlog::logger &logger_for(channel which) noexcept {
-	return logger_at(static_cast<std::size_t>(which));
-}
+[[nodiscard]]
+spdlog::logger &logger_for(channel which) noexcept;
 
 } // namespace redis::logging

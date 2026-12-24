@@ -38,13 +38,13 @@ struct Request {
 	bool operator==(const Request &) const = default;
 };
 
-std::expected<Request, RespError> parse_one(std::string_view data,
-											size_t pos) {
+std::expected<Request, RespError> parse_one(std::string_view data, size_t pos) {
 	std::vector<std::string_view> args;
 	std::deque<std::string> owned;
 	const auto kind = parse_request(data, pos, args, owned);
 	if (!kind) return std::unexpected(kind.error());
-	return Request{*kind, pos, {args.begin(), args.end()}};
+	return Request{
+		.kind = *kind, .end = pos, .args = {args.begin(), args.end()}};
 }
 
 /// The bytes before \p cut, a fraction of the rest picked by \p selector.
@@ -61,8 +61,9 @@ void check_prefix_agrees(std::string_view data, size_t pos, uint8_t selector,
 					 "a prefix parsed to another request than the whole input");
 		return;
 	}
-	REDIS_VERIFY(Parser::is_incomplete(prefix.error()) ||
-					 (!whole && whole.error() == prefix.error()),
+	const bool is_explained = Parser::is_incomplete(prefix.error()) ||
+							  (!whole && whole.error() == prefix.error());
+	REDIS_VERIFY(is_explained,
 				 "a prefix failed with an error the whole input does not have");
 }
 
@@ -81,8 +82,8 @@ bool check_step(std::string_view data, size_t &pos, uint8_t selector,
 		REDIS_VERIFY(args.size() == arg_count, "an error appended arguments");
 		return false;
 	}
-	REDIS_VERIFY(pos > start && pos <= data.size(),
-				 "a request did not advance within the input");
+	const bool is_advanced = pos > start && pos <= data.size();
+	REDIS_VERIFY(is_advanced, "a request did not advance within the input");
 	if (*kind == RequestKind::Command)
 		REDIS_VERIFY(args.size() > arg_count, "a command has no arguments");
 	else
@@ -94,8 +95,9 @@ bool check_step(std::string_view data, size_t &pos, uint8_t selector,
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
 	if (size == 0) return 0;
+	// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): libFuzzer passes bytes as uint8_t
 	const std::string_view input(reinterpret_cast<const char *>(data), size);
-	const uint8_t selector = data[0];
+	const uint8_t selector = *data;
 
 	// Kept across requests, as a session keeps them for a whole batch.
 	std::vector<std::string_view> args;

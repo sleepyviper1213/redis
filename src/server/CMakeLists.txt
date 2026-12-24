@@ -4,6 +4,8 @@
 # unit tested without opening sockets.
 add_library(
     redis_server_lib STATIC
+    commands/command.cpp
+    commands/detail/expire_time.cpp
     commands/handler.cpp
     commands/hash.cpp
     commands/keyspace.cpp
@@ -14,18 +16,24 @@ add_library(
 
     diagnostics/current_command.cpp
     diagnostics/command_watchdog.cpp
+
     net/detail/accept_loop.cpp
     net/detail/admission.cpp
     net/detail/close_socket_on_stop.cpp
+    net/detail/io_config.cpp
     net/detail/conversation.cpp
+    net/detail/session.cpp
+    net/listener.cpp
     net/executor.cpp
     net/guard.cpp
     net/net_error.cpp
     net/detail/pipeline.cpp
+
+    log_channels.cpp
+    memory_limit.cpp
     redis_server.cpp
     server_error.cpp
-    net/detail/session.cpp
-    net/listener.cpp
+    stats.cpp
 
     persistence/append_only_file.cpp
     persistence/persist_error.cpp

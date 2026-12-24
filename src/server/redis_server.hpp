@@ -1,6 +1,7 @@
 #pragma once
 #include "core/stdexec_ext/task.hpp"
 #include "diagnostics/command_watchdog.hpp"
+#include "memory_limit_settings.hpp"
 #include "net/net_limits.hpp"
 #include "persistence/aof_config.hpp"
 #include "server_error.hpp"
@@ -21,8 +22,11 @@ namespace net = boost::asio;
 struct Services;
 
 struct ServerConfig {
+	/// Redis' port.
+	static constexpr uint16_t DEFAULT_PORT = 6379;
+
 	std::string host                = "127.0.0.1";
-	uint16_t port                   = 6379;
+	uint16_t port                   = DEFAULT_PORT;
 	std::filesystem::path dump_file = "dump.snap";
 	/// Threads running network I/O. 1 runs everything on one thread; more
 	/// adds a thread dedicated to executing commands (see Executor).
@@ -32,6 +36,8 @@ struct ServerConfig {
 	std::optional<AofConfig> aof;
 	/// Client count, buffer and idle limits.
 	NetLimits limits;
+	/// maxmemory and what to do past it (FR-025).
+	MemoryLimitSettings memory;
 	/// Let clients change settings with CONFIG SET.
 	bool is_config_set_enabled = false;
 	/// Report a command that holds up the keyspace thread too long.
@@ -61,16 +67,16 @@ class RedisServer {
 
 public:
 	/**
-	 * rief A server ready to run(), or why not: Asio could not set up its
+	 * \brief A server ready to run(), or why not: Asio could not set up its
 	 * event loop or the SIGINT / SIGTERM handling (it reports that by
 	 * throwing). Not movable, so handed out by pointer, never null.
 	 */
-	[[nodiscard]] static std::expected<std::unique_ptr<RedisServer>,
-									   ServerError>
-	create(ServerConfig config);
+	[[nodiscard("dropping the server tears it down at once")]]
+	static std::expected<std::unique_ptr<RedisServer>, ServerError>
+	create_from(ServerConfig config);
 
 	/// For create() only; throws what Asio throws.
-	RedisServer(Token, ServerConfig config);
+	RedisServer(Token /*token*/, ServerConfig config);
 
 	RedisServer(const RedisServer &)            = delete;
 	RedisServer &operator=(const RedisServer &) = delete;
@@ -85,7 +91,8 @@ public:
 	 *         persists to cannot be read, an I/O thread failed, or the final
 	 *         snapshot could not be written.
 	 */
-	[[nodiscard]] std::expected<void, ServerError> run();
+	[[nodiscard("the error is the only sign the server failed")]]
+	std::expected<void, ServerError> run();
 
 private:
 	/// Periodic housekeeping, like Redis' serverCron: active expiry and

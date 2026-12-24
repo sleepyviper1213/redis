@@ -9,8 +9,9 @@
 // text must match it. Slow inputs (exponential backtracking) show as
 // libFuzzer timeouts.
 
-#include "core/error/verify.hpp"
 #include "core/utils/glob.hpp"
+
+#include "core/error/verify.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -36,9 +37,10 @@ struct Token {
 	char byte       = 0;     ///< Byte
 	bool is_negated = false; ///< Class
 	/// Class: inclusive ranges; a single byte is a range of one.
+	// NOLINTNEXTLINE(readability-redundant-member-init): keeps -Wmissing-field-initializers quiet where a designated initializer omits it
 	std::vector<std::pair<char, char>> ranges{};
 
-	[[nodiscard]] bool is_in_class(char c) const {
+	bool is_in_class(char c) const {
 		const bool is_listed =
 			std::ranges::any_of(ranges, [c](const std::pair<char, char> &r) {
 				return r.first <= c && c <= r.second;
@@ -47,7 +49,7 @@ struct Token {
 	}
 
 	/// Whether this token, not being a star, consumes \p c.
-	[[nodiscard]] bool matches(char c) const {
+	bool matches(char c) const {
 		switch (kind) {
 		case Kind::Any: return true;
 		case Kind::Byte: return byte == c;
@@ -74,7 +76,7 @@ Token parse_class(std::string_view pattern, size_t &p) {
 			p += 2;
 		} else if (p + 2 < pattern.size() && pattern[p + 1] == '-' &&
 				   pattern[p + 2] != ']') {
-			token.ranges.push_back(std::minmax(pattern[p], pattern[p + 2]));
+			token.ranges.emplace_back(std::minmax(pattern[p], pattern[p + 2]));
 			p += 3;
 		} else {
 			token.ranges.emplace_back(pattern[p], pattern[p]);
@@ -101,7 +103,8 @@ std::vector<Token> tokenise(std::string_view pattern) {
 		case '[': tokens.push_back(parse_class(pattern, p)); break;
 		case '\\':
 			if (p + 1 < pattern.size()) {
-				tokens.push_back({.kind = Token::Kind::Byte, .byte = pattern[p + 1]});
+				tokens.push_back(
+					{.kind = Token::Kind::Byte, .byte = pattern[p + 1]});
 				p += 2;
 			} else {
 				tokens.push_back({.kind = Token::Kind::Never});
@@ -126,13 +129,13 @@ bool reference_match(const std::vector<Token> &tokens, std::string_view text) {
 	next[n] = 1;                      // no tokens match only the empty rest
 	for (size_t i = tokens.size(); i-- > 0;) {
 		const Token &token = tokens[i];
-		for (size_t j = n + 1; j-- > 0;) {
+		for (size_t j = n + 1; j-- > 0;)
 			if (token.kind == Token::Kind::Star)
-				row[j] = static_cast<char>(next[j] || (j < n && row[j + 1]));
+				row[j] = static_cast<char>(next[j] != 0 ||
+										   (j < n && row[j + 1] != 0));
 			else
 				row[j] = static_cast<char>(j < n && token.matches(text[j]) &&
-										   next[j + 1]);
-		}
+										   next[j + 1] != 0);
 		std::swap(row, next);
 	}
 	return next[0] != 0;
@@ -156,12 +159,13 @@ constexpr size_t MAX_REFERENCE_CELLS = size_t{1} << 23;
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+	// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): libFuzzer passes bytes as uint8_t
 	const std::string_view input(reinterpret_cast<const char *>(data), size);
-	const size_t split           = input.find('\n');
+	const size_t split             = input.find('\n');
 	const std::string_view pattern = input.substr(0, split);
-	const std::string_view text =
-		split == std::string_view::npos ? std::string_view{}
-										: input.substr(split + 1);
+	const std::string_view text    = split == std::string_view::npos
+										 ? std::string_view{}
+										 : input.substr(split + 1);
 
 	const bool is_matched = redis::is_glob_match(pattern, text);
 	if ((pattern.size() + 1) * (text.size() + 1) <= MAX_REFERENCE_CELLS)

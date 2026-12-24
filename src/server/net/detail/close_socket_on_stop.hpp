@@ -2,7 +2,10 @@
 #include <boost/asio/ip/tcp.hpp>
 #include <stdexec/stop_token.hpp>
 
+#include <memory>
 #include <mutex>
+#include <string>
+#include <string_view>
 
 /**
  * \brief Closes a socket once a stop is requested, so that every operation
@@ -27,9 +30,10 @@ public:
 	~CloseSocketOnStop();
 
 	/// From now on, a stop request on \p stop closes \p socket, which must
-	/// not move any more. Called once.
+	/// not move any more. Called once. \p label names the session in the
+	/// trace lines of the request and the close (DX-114).
 	void arm(boost::asio::ip::tcp::socket &socket,
-			 stdexec::inplace_stop_token stop);
+			 stdexec::inplace_stop_token stop, std::string_view label);
 
 private:
 	/// What the queued close and the destructor share: the socket, until
@@ -37,6 +41,8 @@ private:
 	struct Target {
 		std::mutex mutex;
 		boost::asio::ip::tcp::socket *socket = nullptr;
+		/// The session's label, for trace lines.
+		std::string label;
 	};
 
 	/// Runs on the socket's executor.

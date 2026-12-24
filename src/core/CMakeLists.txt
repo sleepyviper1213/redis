@@ -2,6 +2,8 @@
 # general-purpose containers and utilities. Depends on nothing in this tree.
 add_library(
     redis_core
+    error/display_debug.cpp
+    error/failure_note.cpp
     error/simple_message.cpp
     logging/channels.cpp
     logging/guard.cpp
@@ -9,8 +11,8 @@ add_library(
     os/sandbox.cpp
     os/save_file.cpp
     utils/glob.cpp
+    utils/move_only_function.cpp
     utils/parse_number.cpp
-    chrono/date_time.cpp
 )
 
 add_library(redis::core ALIAS redis_core)

@@ -1,4 +1,4 @@
-#include "commands.fixture.hpp"
+#include "support/command_server.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 

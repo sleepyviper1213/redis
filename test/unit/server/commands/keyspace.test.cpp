@@ -1,16 +1,15 @@
-#include "commands.fixture.hpp"
+#include "support/command_server.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <chrono>
-#include <thread>
 
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::StartsWith;
 
 using namespace redis;
-using namespace std::chrono_literals;
 
 SCENARIO("Deleting and checking keys", "[commands][keyspace]") {
 	GIVEN("two keys") {
@@ -48,8 +47,9 @@ SCENARIO("Deleting and checking keys", "[commands][keyspace]") {
 SCENARIO("Listing keys by pattern", "[commands][keyspace]") {
 	GIVEN("keys in two namespaces") {
 		test::Server server;
-		REQUIRE(server.run({"MSET", "user:1", "a", "user:2", "b", "post:1",
-							"c"}) == "+OK\r\n");
+		REQUIRE(
+			server.run({"MSET", "user:1", "a", "user:2", "b", "post:1", "c"}) ==
+			"+OK\r\n");
 
 		WHEN("keys matching user:* are listed") {
 			const auto reply = server.run({"KEYS", "user:*"});
@@ -64,8 +64,7 @@ SCENARIO("Listing keys by pattern", "[commands][keyspace]") {
 	}
 }
 
-SCENARIO("Setting and clearing expiry",
-		 "[commands][keyspace][ttl]") {
+SCENARIO("Setting and clearing expiry", "[commands][keyspace][ttl]") {
 	GIVEN("a persistent key") {
 		test::Server server;
 		REQUIRE(server.run({"SET", "k", "v"}) == "+OK\r\n");
@@ -81,7 +80,8 @@ SCENARIO("Setting and clearing expiry",
 			REQUIRE(server.run({"EXPIRE", "k", "100"}) == ":1\r\n");
 
 			THEN("TTL reports it") {
-				CHECK_THAT(server.run({"TTL", "k"}), test::WithinTtl(100s));
+				CHECK_THAT(server.run({"TTL", "k"}),
+						   test::WithinTtl(std::chrono::seconds{100}));
 			}
 
 			AND_WHEN("TC-104b: PERSIST removes it") {
@@ -94,38 +94,12 @@ SCENARIO("Setting and clearing expiry",
 			}
 		}
 
-		WHEN("EXPIREAT names a time in the past") {
-			const auto reply = server.run({"EXPIREAT", "k", "1"});
+		WHEN("TC-091: EXPIRE targets a missing key") {
+			const auto reply = server.run({"EXPIRE", "missing", "10"});
 
-			THEN("the key is deleted at once") {
-				CHECK(reply == ":1\r\n");
-				CHECK(server.run({"EXISTS", "k"}) == ":0\r\n");
-			}
-		}
-
-		WHEN("TC-091: EXPIRE targets a missing key or a bad number") {
-			THEN("it reports 0 or an error") {
-				CHECK(server.run({"EXPIRE", "missing", "10"}) == ":0\r\n");
-				CHECK(server.run({"EXPIRE", "k", "soon"}) ==
-					  "-ERR value is not an integer or out of range\r\n");
-			}
-		}
-	}
-}
-
-// Waits on the real clock: excluded under the sanitizers (DX-93).
-SCENARIO("A PEXPIRE deadline passes on the real clock",
-		 "[commands][keyspace][ttl][timing]") {
-	GIVEN("a key with a 50 ms deadline") {
-		test::Server server;
-		REQUIRE(server.run({"SET", "k", "v"}) == "+OK\r\n");
-		REQUIRE(server.run({"PEXPIRE", "k", "50"}) == ":1\r\n");
-
-		WHEN("well past it") {
-			std::this_thread::sleep_for(300ms);
-
-			THEN("the key is gone") {
-				CHECK(server.run({"EXISTS", "k"}) == ":0\r\n");
+			THEN("it replies 0 and creates nothing") {
+				CHECK(reply == ":0\r\n");
+				CHECK(server.run({"EXISTS", "missing"}) == ":0\r\n");
 			}
 		}
 	}

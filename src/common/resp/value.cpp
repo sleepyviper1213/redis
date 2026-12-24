@@ -1,5 +1,5 @@
-#include "core/config.hpp"
 #include "common/resp.hpp"
+#include "core/config.hpp"
 #include "core/error.hpp"
 #include "core/utils/parse_number.hpp"
 
@@ -133,76 +133,69 @@ fmt::format_context::iterator write_line(fmt::format_context::iterator it,
 	std::ranges::replace(clean, '\n', ' ');
 	return fmt::format_to(it, FMT_COMPILE("{}{}\r\n"), prefix, clean);
 }
+
+/// \p value as redis-cli shows it: `{:?}`.
+fmt::format_context::iterator write_debug(fmt::format_context::iterator it,
+										  const Value &value) {
+	using enum Value::Type;
+	switch (value.type()) {
+	case SimpleString: return fmt::format_to(it, "{}", value.as_string());
+	case SimpleError:
+		return fmt::format_to(it, "(error) {}", value.as_string());
+	case Integer: return fmt::format_to(it, "(integer) {}", value.as_integer());
+	case BulkString: return fmt::format_to(it, "{:?}", value.as_string());
+	case Array: {
+		const auto &arr = value.as_array();
+		if (arr.empty()) return fmt::format_to(it, "(empty array)");
+		return fmt::format_to(it, "(array) {:?}", fmt::join(arr, " "));
+	}
+	case Null:
+	case NullArray: return fmt::format_to(it, "(null)");
+	case Double: return fmt::format_to(it, "(double) {}", value.as_double());
+	default: REDIS_UNREACHABLE();
+	}
+}
+
+/// \p value in the RESP wire format: `{}` or `{:e}`.
+fmt::format_context::iterator write_wire(fmt::format_context::iterator it,
+										 const Value &value) {
+	using enum Value::Type;
+	switch (value.type()) {
+	case SimpleString: return write_line(it, '+', value.as_string());
+	case SimpleError: return write_line(it, '-', value.as_string());
+	case Integer:
+		return fmt::format_to(it, FMT_COMPILE(":{}\r\n"), value.as_integer());
+	case BulkString: {
+		const auto &str = value.as_string();
+		return fmt::format_to(
+			it, FMT_COMPILE("${}\r\n{}\r\n"), str.size(), str);
+	}
+	case Array: {
+		const auto &arr = value.as_array();
+		return fmt::format_to(
+			it, FMT_COMPILE("*{}\r\n{:e}"), arr.size(), fmt::join(arr, ""));
+	}
+	// RESP2 null bulk string. RESP3's "_" is only legal after a client
+	// negotiates protocol 3 with HELLO, which this server does not offer.
+	case Null: return fmt::format_to(it, FMT_COMPILE("$-1\r\n"));
+	case NullArray: return fmt::format_to(it, FMT_COMPILE("*-1\r\n"));
+	case Double:
+		return fmt::format_to(it, FMT_COMPILE(",{}\r\n"), value.as_double());
+	default: REDIS_UNREACHABLE();
+	}
+}
 } // namespace
 
+/// @cond
 auto fmt::formatter<Value>::format(const Value &value,
 								   format_context &ctx) const
 	-> format_context::iterator {
-	using enum Value::Type;
-
-	auto it = ctx.out();
 	switch (presentation) {
-	case '?':
-		switch (value.type()) {
-		case SimpleString:
-			it = fmt::format_to(it, "{}", value.as_string());
-			break;
-		case SimpleError:
-			it = fmt::format_to(it, "(error) {}", value.as_string());
-			break;
-		case Integer:
-			it = fmt::format_to(it, "(integer) {}", value.as_integer());
-			break;
-		case BulkString: {
-			it = fmt::format_to(it, "{:?}", value.as_string());
-			break;
-		}
-		case Array: {
-			const auto &arr = value.as_array();
-			if (arr.empty()) it = fmt::format_to(it, "(empty array)");
-			else it = fmt::format_to(it, "(array) {:?}", fmt::join(arr, " "));
-			break;
-		}
-		case Null:
-		case NullArray: it = fmt::format_to(it, "(null)"); break;
-		case Double:
-			it = fmt::format_to(it, "(double) {}", value.as_double());
-			break;
-		default: REDIS_UNREACHABLE();
-		}
-		break;
+	case '?': return write_debug(ctx.out(), value);
 	case 'e':
-	case 0:
-		switch (value.type()) {
-		case SimpleString: it = write_line(it, '+', value.as_string()); break;
-		case SimpleError: it = write_line(it, '-', value.as_string()); break;
-		case Integer:
-			it = fmt::format_to(it, FMT_COMPILE(":{}\r\n"), value.as_integer());
-			break;
-		case BulkString: {
-			const auto &str = value.as_string();
-			it = fmt::format_to(it, FMT_COMPILE("${}\r\n{}\r\n"), str.size(), str);
-			break;
-		}
-		case Array: {
-			const auto &arr = value.as_array();
-			it              = fmt::format_to(it,
-											 FMT_COMPILE("*{}\r\n{:e}"),
-											 arr.size(),
-											 fmt::join(arr, ""));
-			break;
-		}
-		// RESP2 null bulk string. RESP3's "_" is only legal after a client
-		// negotiates protocol 3 with HELLO, which this server does not offer.
-		case Null: it = fmt::format_to(it, FMT_COMPILE("$-1\r\n")); break;
-		case NullArray: it = fmt::format_to(it, FMT_COMPILE("*-1\r\n")); break;
-		case Double:
-			it = fmt::format_to(it, FMT_COMPILE(",{}\r\n"), value.as_double());
-			break;
-		default: REDIS_UNREACHABLE();
-		}
-		break;
+	case 0: return write_wire(ctx.out(), value);
 	default: REDIS_UNREACHABLE();
 	}
-	return it;
 }
+
+/// @endcond

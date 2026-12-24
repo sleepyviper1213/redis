@@ -1,26 +1,34 @@
 #include "redis_server.hpp"
 
+#include "core/chrono/elapsed_timer.hpp"
 #include "core/error/failed.hpp"
+#include "core/error/try.hpp"
 #include "core/os/sandbox.hpp"
 #include "core/stdexec_ext/supervise.hpp"
+#include "core/stdexec_ext/task.hpp"
+#include "diagnostics/command_watchdog.hpp"
 #include "log_channels.hpp"
 #include "net/detail/asio_context.hpp"
 #include "net/detail/io_config.hpp"
-#include "net/formatter.hpp"
 #include "net/listener.hpp"
 #include "net/net_error.hpp"
+#include "server_error.hpp"
 #include "services.hpp"
 
 #include <boost/asio/executor_work_guard.hpp>
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/signal_set.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/system/system_error.hpp>
 #include <exec/asio/use_sender.hpp>
 #include <exec/start_detached.hpp>
 #include <exec/when_any.hpp>
-#include <fmt/format.h>
+#include <spdlog/logger.h>
 #include <stdexec/execution.hpp>
 
+#include <chrono>
 #include <csignal>
+#include <cstddef>
 #include <exception>
 #include <expected>
 #include <functional>
@@ -69,7 +77,7 @@ public:
 	}
 
 	/// What was recorded, if anything.
-	[[nodiscard]] std::optional<std::string> &message() { return message_; }
+	std::optional<std::string> &message() { return message_; }
 
 private:
 	std::once_flag once_;
@@ -101,19 +109,49 @@ void run_until_stopped(boost::asio::io_context &io, FirstFailure &failure,
 }
 
 /**
- * \brief Serve until the first of the accept loop, the housekeeping and the
- * wait for a signal finishes; then cancel the others, drain the sessions and
- * stop the event loop.
- *
- * A coroutine, not a sender chain: it runs once, and it is sequential logic
- * whose failure path is naturally a try/catch. The pieces it strings
- * together stay senders.
+ * \brief The race serve() runs: the accept loop, the housekeeping and the
+ * wait for a signal, until the first of them finishes.
  *
  * The first of the three to finish, however it finishes, cancels the other
  * two through the stop token, and when_any completes once they have unwound,
  * with the first one's result. The accept loop and the housekeeping are
- * FailFast: the server is of no use without them, so their failure ends it,
- * and is recorded in \p failure. A signal is the normal way to end.
+ * FailFast: the server is of no use without them, so their failure ends it.
+ * A signal is the normal way to end. Stopped from outside (\p stop) is still
+ * an end: it completes with nothing, so serve() carries on to the shutdown.
+ */
+stdexec::sender auto race(Listener &server,
+						  stdexec_ext::InlineTask<void> housekeeping,
+						  boost::asio::signal_set &signals,
+						  stdexec::inplace_stop_token stop) {
+	using stdexec_ext::FailPolicy;
+	using stdexec_ext::supervised;
+
+	return exec::when_any(
+			   supervised<FailPolicy::FailFast>(
+				   server.run(),
+				   [](const std::exception_ptr &error) noexcept {
+					   log_error(connection_error(
+						   ConnectionKind::AcceptLoopFailed, error));
+				   }),
+			   supervised<FailPolicy::FailFast>(std::move(housekeeping)),
+			   signals.async_wait(exec::asio::use_sender) |
+				   stdexec::then([](int sig) {
+					   log().info("Received {}, shutting down",
+								  signal_name(sig));
+				   })) |
+		   stdexec::write_env(stdexec::prop{stdexec::get_stop_token, stop}) |
+		   stdexec::upon_stopped([]() noexcept {});
+}
+
+/**
+ * \brief Serve until the first of the accept loop, the housekeeping and the
+ * wait for a signal finishes (see race()); then cancel the others, drain the
+ * sessions and stop the event loop.
+ *
+ * A coroutine, not a sender chain: it runs once, and it is sequential logic
+ * whose failure path is naturally a try/catch. The pieces it strings
+ * together stay senders. A failure that ends the race is recorded in
+ * \p failure.
  *
  * \p stop applies to the race only, not to the whole coroutine: a stop request
  * does not resume a coroutine, it destroys its frame. Were the coroutine
@@ -128,37 +166,16 @@ void run_until_stopped(boost::asio::io_context &io, FirstFailure &failure,
 // The references are the point: these objects are run()'s, which outlives
 // the coroutine by joining every I/O thread first (see the lifetime note
 // there), and copies of a listener or an io_context would not be the same
-// objects.
-// NOLINTBEGIN(cppcoreguidelines-avoid-reference-coroutine-parameters)
+// objects. stdexec::task's promise has static members, which the coroutine's
+// own machinery (its start and every co_await) reaches through the promise
+// object.
+// NOLINTBEGIN(cppcoreguidelines-avoid-reference-coroutine-parameters,readability-static-accessed-through-instance)
 stdexec_ext::InlineTask<void>
 serve(Listener &server, stdexec_ext::InlineTask<void> housekeeping,
 	  boost::asio::signal_set &signals, boost::asio::io_context &io,
 	  stdexec::inplace_stop_token stop, FirstFailure &failure) {
-	// NOLINTEND(cppcoreguidelines-avoid-reference-coroutine-parameters)
-	using stdexec_ext::FailPolicy;
-	using stdexec_ext::supervised;
-
-	stdexec::sender auto signalled =
-		signals.async_wait(exec::asio::use_sender) | stdexec::then([](int sig) {
-			log().info("Received {}, shutting down", signal_name(sig));
-		});
-
 	try {
-		co_await (
-			exec::when_any(
-				supervised<FailPolicy::FailFast>(
-					server.run(),
-					[](const std::exception_ptr &error) noexcept {
-						log_error(
-							connection_error(ConnectionKind::AcceptLoopFailed,
-											 error));
-					}),
-				supervised<FailPolicy::FailFast>(std::move(housekeeping)),
-				signalled) |
-			stdexec::write_env(stdexec::prop{stdexec::get_stop_token, stop})
-			// Stopped from outside is still an end: carry on to the shutdown
-			// below rather than have the frame destroyed.
-			| stdexec::upon_stopped([]() noexcept {}));
+		co_await race(server, std::move(housekeeping), signals, stop);
 	} catch (...) {
 		// co_await turns whatever error ended the race into an exception.
 		failure.record(describe(std::current_exception()));
@@ -171,6 +188,120 @@ serve(Listener &server, stdexec_ext::InlineTask<void> housekeeping,
 	co_await server.drained();
 	io.stop();
 }
+
+// NOLINTEND(cppcoreguidelines-avoid-reference-coroutine-parameters,readability-static-accessed-through-instance)
+
+/// Runs \p io on this thread and \p threads - 1 more until it is stopped. A
+/// failed handler shuts the server down; see run_until_stopped. Returns once
+/// every thread is joined: from then on, nothing else touches \p failure.
+void run_io_threads(boost::asio::io_context &io, unsigned threads,
+					FirstFailure &failure,
+					stdexec::inplace_stop_source &stop_serving) {
+	std::vector<std::jthread> workers;
+	for (unsigned i = 1; i < threads; ++i)
+		workers.emplace_back(run_until_stopped,
+							 std::ref(io),
+							 std::ref(failure),
+							 std::ref(stop_serving));
+	run_until_stopped(io, failure, stop_serving);
+}
+
+/// Loads what the server persisted: with an append-only file, that is the
+/// source of truth, as it holds everything since the last rewrite, which the
+/// snapshot does not.
+std::expected<void, ServerError> load_data(Services &services) {
+	const auto loaded = services.aof
+							? services.aof->load(services.ctx, services.handler)
+							: services.persistence.load(services.db);
+	if (!loaded) {
+		// Refuse to start rather than serve an empty keyspace and later
+		// overwrite the unreadable files with it.
+		REDIS_FAILED(ServerError{.kind   = ServerKind::LoadFailed,
+								 .source = loaded.error()});
+	}
+	return {};
+}
+
+/// From here on every thread may make only the calls serving needs
+/// (ADR-0014).
+std::expected<void, ServerError> confine() {
+	const auto confined = os::confine_syscalls();
+	if (!confined)
+		REDIS_FAILED(ServerError{.kind   = ServerKind::SandboxFailed,
+								 .detail = display(confined.error())});
+	log().info("Sandbox: system calls {}", *confined);
+	return {};
+}
+
+/**
+ * \brief What run() does once serving is over: settle the keyspace and save
+ * it. \p worker_failure, if any, is reported after the save, so the final
+ * save keeps the writes since the last one (UC-017 A2, DX-76).
+ */
+std::expected<void, ServerError>
+shut_down(Services &services, std::optional<std::string> worker_failure) {
+	// A batch may still be executing: wait for it before reading the keyspace.
+	services.keyspace.stop();
+
+	// A running BGSAVE would make the final save below fail ("already in
+	// progress"), and its snapshot predates the latest writes anyway.
+	services.persistence.cancel_background_save();
+
+	// Nothing runs commands any more: what is logged is final. An unfinished
+	// rewrite is dropped; the files it would have replaced are still whole.
+	if (services.aof) {
+		services.aof->cancel_rewrite();
+		services.aof->close();
+	}
+
+	// Redis refuses to exit when this fails, and keeps serving. This server
+	// cannot resume once its loop has stopped, so it fails loudly instead: the
+	// error is returned and main() exits non-zero, which a supervisor sees,
+	// rather than a clean shutdown that lost the data.
+	if (auto saved = services.persistence.save(services.db); !saved)
+		REDIS_FAILED(ServerError{.kind   = ServerKind::FinalSaveFailed,
+								 .source = saved.error()});
+	// After a successful save, a worker failure still ends the server non-zero.
+	if (worker_failure)
+		REDIS_FAILED(ServerError{.kind   = ServerKind::WorkerFailed,
+								 .detail = std::move(*worker_failure)});
+	log().info("Redis is now ready to exit, bye bye...");
+	return {};
+}
+
+/// One housekeeping tick on the keyspace thread: the LRU clock (\p since_start
+/// is the server's age), active expiry of up to \p max_expired keys, stats,
+/// and the persistence that polls.
+void housekeep(Services &services, const ElapsedTimer &since_start,
+			   size_t max_expired) {
+	services.db.set_lru(since_start.elapsed<std::chrono::seconds>());
+	if (const auto expired = services.db.active_expire_cycle(max_expired))
+		log().trace("Expired {} keys", expired);
+	services.stats.sample();
+	services.persistence.poll();
+	if (services.aof) {
+		// The expiry above, and the writes since the last batch, if any, need
+		// to reach the file too.
+		services.aof->log_expired(services.db);
+		services.aof->after_batch();
+		services.aof->poll();
+	}
+}
+
+/// The listener on \p config's host and port, or why it cannot listen.
+std::expected<std::unique_ptr<Listener>, ServerError>
+listen(net::io_context &io, const ServerConfig &config,
+	   const std::shared_ptr<Services> &services) {
+	auto listening = Listener::create(io.get_executor(),
+									  config.host,
+									  config.port,
+									  services,
+									  config.io_threads > 1);
+	if (!listening)
+		REDIS_FAILED(ServerError{.kind   = ServerKind::ListenFailed,
+								 .source = listening.error()});
+	return std::move(*listening);
+}
 } // namespace
 
 RedisServer::RedisServer(Token /*only create()*/, ServerConfig config)
@@ -180,62 +311,39 @@ RedisServer::RedisServer(Token /*only create()*/, ServerConfig config)
 	  command_watchdog_(diagnostics::ReportPolicy::Once, config_.watchdog),
 	  services_(std::make_shared<Services>(
 		  config_.dump_file, config_.io_threads > 1, config_.aof,
-		  config_.limits, config_.is_config_set_enabled)) {}
+		  config_.limits, config_.is_config_set_enabled, config_.memory)) {}
 
 std::expected<std::unique_ptr<RedisServer>, ServerError>
-RedisServer::create(ServerConfig config) {
+RedisServer::create_from(ServerConfig config) {
 	// io_context and signal_set report a failure only by throwing.
 	try {
 		return std::make_unique<RedisServer>(Token{}, std::move(config));
 	} catch (const boost::system::system_error &e) {
-		REDIS_FAILED(ServerError{.kind = ServerKind::SetupFailed,
-								 .detail = e.what()});
+		REDIS_FAILED(
+			ServerError{.kind = ServerKind::SetupFailed, .detail = e.what()});
 	}
 }
 
+// Lifetime: serve() holds references to server, failure and stop_serving,
+// locals of run(), and its steps run on the I/O threads, not in run()
+// (InlineTask has no scheduler affinity). That is safe only because run()
+// destroys them after every I/O thread has been joined, and the last thing
+// serve() does is stop the loop those threads run.
 std::expected<void, ServerError> RedisServer::run() {
-	// With an append-only file it is the source of truth: it holds everything
-	// since the last rewrite, which the snapshot does not.
-	const auto loaded =
-		services_->aof
-			? services_->aof->load(services_->ctx, services_->handler)
-			: services_->persistence.load(services_->db);
-	if (!loaded) {
-		// Refuse to start rather than serve an empty keyspace and later
-		// overwrite the unreadable files with it.
-		REDIS_FAILED(ServerError{.kind   = ServerKind::LoadFailed,
-								 .source = loaded.error()});
-	}
+	REDIS_TRY(load_data(*services_));
 
-	auto listening = Listener::create(io_.get_executor(),
-									  config_.host,
-									  config_.port,
-									  services_,
-									  config_.io_threads > 1);
-	if (!listening)
-		REDIS_FAILED(ServerError{.kind   = ServerKind::ListenFailed,
-								 .source = listening.error()});
-	Listener &server = **listening;
+	const std::unique_ptr<Listener> listener =
+		REDIS_TRY(listen(io_, config_, services_));
+	Listener &server = *listener;
 
-	// Everything is set up: the data loaded, the port bound. From here on
-	// every thread may make only the calls serving needs (ADR-0014).
-	if (config_.is_sandboxed) {
-		const auto confined = os::confine_syscalls();
-		if (!confined)
-			REDIS_FAILED(ServerError{.kind   = ServerKind::SandboxFailed,
-									 .detail = display(confined.error())});
-		log().info("Sandbox: system calls {}", *confined);
-	}
+	// Everything is set up: the data loaded, the port bound.
+	if (config_.is_sandboxed) REDIS_TRY(confine());
 
 	FirstFailure failure;
 	// Stops serve()'s tasks from outside them: an I/O thread that failed.
 	stdexec::inplace_stop_source stop_serving;
 
-	// Lifetime: serve() holds references to server, failure and stop_serving,
-	// locals of this function, and its steps run on the I/O threads, not here
-	// (InlineTask has no scheduler affinity). That is safe only because this
-	// function destroys them after every I/O thread has been joined below, and
-	// the last thing serve() does is stop the loop those threads run.
+	// serve() uses the locals above: see the lifetime note before run().
 	exec::start_detached(serve(server,
 							   housekeeping(),
 							   signals_,
@@ -247,55 +355,20 @@ std::expected<void, ServerError> RedisServer::run() {
 	// as serve() having finished: at shutdown serve() waits for the watchdog,
 	// whose cancelled wait completes on the watchdog's own thread and is no
 	// work of io_'s. Returning then would destroy what serve() still uses (see
-	// the lifetime note above). So the loop runs until serve() stops it, which
-	// is the last thing serve() does.
+	// the lifetime note before run()). So the loop runs until serve() stops it,
+	// which is the last thing serve() does.
 	const auto until_served = boost::asio::make_work_guard(io_);
 
 	log().info("Ready to accept connections");
-	{
-		// A failed handler shuts the server down; see run_until_stopped.
-		std::vector<std::jthread> workers;
-		for (unsigned i = 1; i < config_.io_threads; ++i)
-			workers.emplace_back(run_until_stopped,
-								 std::ref(io_),
-								 std::ref(failure),
-								 std::ref(stop_serving));
-		run_until_stopped(io_, failure, stop_serving);
-	} // joins the workers: from here on, nothing else touches failure
-	// A FailFast end does not return here: the shutdown below still runs, so
-	// the final save keeps the writes since the last one. The failure is
-	// reported after it (UC-017 A2, DX-76).
-	std::optional<std::string> worker_failure = std::move(failure.message());
-
-	// A batch may still be executing: wait for it before reading the keyspace.
-	services_->keyspace.stop();
-
-	// A running BGSAVE would make the final save below fail ("already in
-	// progress"), and its snapshot predates the latest writes anyway.
-	services_->persistence.cancel_background_save();
-
-	// Nothing runs commands any more: what is logged is final. An unfinished
-	// rewrite is dropped; the files it would have replaced are still whole.
-	if (services_->aof) {
-		services_->aof->cancel_rewrite();
-		services_->aof->close();
-	}
-
-	// Redis refuses to exit when this fails, and keeps serving. This server
-	// cannot resume once its loop has stopped, so it fails loudly instead: the
-	// error is returned and main() exits non-zero, which a supervisor sees,
-	// rather than a clean shutdown that lost the data.
-	if (auto saved = services_->persistence.save(services_->db); !saved)
-		REDIS_FAILED(ServerError{.kind   = ServerKind::FinalSaveFailed,
-								 .source = saved.error()});
-	// After a successful save, a worker failure still ends the server non-zero.
-	if (worker_failure)
-		REDIS_FAILED(ServerError{.kind   = ServerKind::WorkerFailed,
-								 .detail = std::move(*worker_failure)});
-	log().info("Redis is now ready to exit, bye bye...");
-	return {};
+	run_io_threads(io_, config_.io_threads, failure, stop_serving);
+	// A FailFast end does not return here: the shutdown still runs, and the
+	// failure is reported after it.
+	return shut_down(*services_, std::move(failure.message()));
 }
 
+// stdexec::task's promise has static members, which the coroutine's own
+// machinery (its start and every co_await) reaches through the promise object.
+// NOLINTBEGIN(readability-static-accessed-through-instance)
 stdexec_ext::InlineTask<void> RedisServer::housekeeping() {
 	// Neither ends on its own, so when_all ends when the race in serve() stops
 	// it, or when one fails, which stops the other. A watchdog with no
@@ -320,9 +393,11 @@ stdexec_ext::InlineTask<void> RedisServer::cron() {
 	boost::asio::steady_timer timer(io_);
 	// Housekeeping touches the keyspace on its thread and comes back here.
 	detail::AsioContext back(io_.get_executor());
-	const auto services = services_;
+	const auto services   = services_;
 	const auto fail_after = config_.fail_housekeeping_after;
-	unsigned ticks = 0;
+	unsigned ticks        = 0;
+	// The access clock for LRU eviction: seconds since the server started.
+	const ElapsedTimer since_start;
 	while (true) {
 		timer.expires_after(CRON_PERIOD);
 		co_await timer.async_wait(exec::asio::use_sender);
@@ -333,22 +408,13 @@ stdexec_ext::InlineTask<void> RedisServer::cron() {
 
 		// Touches the keyspace, so it runs where commands run.
 		co_await services->keyspace.run_on(
-			[&services] {
-				if (const auto expired =
-						services->db.active_expire_cycle(EXPIRE_KEYS_PER_RUN))
-					log().trace("Expired {} keys", expired);
-				services->stats.sample();
-				services->persistence.poll();
-				if (services->aof) {
-					// The expiry above, and the writes since the last batch,
-					// if any, need to reach the file too.
-					services->aof->log_expired(services->db);
-					services->aof->after_batch();
-					services->aof->poll();
-				}
+			[&services, &since_start] {
+				housekeep(*services, since_start, EXPIRE_KEYS_PER_RUN);
 			},
 			back.get_scheduler());
 	}
 }
+
+// NOLINTEND(readability-static-accessed-through-instance)
 
 } // namespace redis

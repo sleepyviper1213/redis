@@ -28,10 +28,19 @@
 #include "linearizability.hpp"
 
 #include <CLI/CLI.hpp>
-#include <boost/asio.hpp>
+#include <boost/asio/buffer.hpp>
+#include <boost/asio/error.hpp>
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/address.hpp>
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/write.hpp>        // IWYU pragma: keep
+#include <boost/system/error_code.hpp> // IWYU pragma: keep
+#include <boost/system/system_error.hpp>
+#include <fmt/base.h>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 #include <hiredis/hiredis.h>
+#include <hiredis/read.h>
 
 #include <algorithm>
 #include <array>
@@ -39,22 +48,28 @@
 #include <barrier>
 #include <charconv>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
 #include <exception>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <random>
+#include <ranges>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -103,8 +118,17 @@ std::string printable(std::string_view bytes, size_t limit = 48) {
 // Replies
 // --------------------------------------------------------------------------
 
+// NOLINTNEXTLINE(misc-no-recursion): replies nest as deep as the server's arrays, a level or two
 struct Reply {
-	enum class Kind { Status, Error, Integer, Bulk, Nil, Array, Other };
+	enum class Kind : std::uint8_t {
+		Status,
+		Error,
+		Integer,
+		Bulk,
+		Nil,
+		Array,
+		Other
+	};
 	Kind kind         = Kind::Other;
 	long long integer = 0;
 	std::string text;
@@ -148,10 +172,12 @@ struct Reply {
 	template <typename Range>
 	static Reply bulks(const Range &values) {
 		std::vector<Reply> out;
+		out.reserve(std::ranges::size(values));
 		for (const auto &v : values) out.push_back(bulk(std::string(v)));
 		return array(std::move(out));
 	}
 
+	// NOLINTNEXTLINE(misc-no-recursion): replies nest as deep as the server's arrays, a level or two
 	bool operator==(const Reply &) const = default;
 };
 } // namespace
@@ -179,10 +205,8 @@ struct fmt::formatter<Reply> {
 			constexpr size_t SHOWN = 6;
 			auto out = fmt::format_to(ctx.out(), "*{}[", reply.elements.size());
 			for (size_t i = 0; i < reply.elements.size() && i < SHOWN; ++i)
-				out = fmt::format_to(out,
-									 "{}{}",
-									 i ? ", " : "",
-									 reply.elements[i]);
+				out = fmt::format_to(
+					out, "{}{}", i != 0 ? ", " : "", reply.elements[i]);
 			if (reply.elements.size() > SHOWN)
 				out = fmt::format_to(out, ", ...");
 			return fmt::format_to(out, "]");
@@ -194,6 +218,7 @@ struct fmt::formatter<Reply> {
 };
 
 namespace {
+// NOLINTNEXTLINE(misc-no-recursion): replies nest as deep as the server's arrays, a level or two
 Reply to_reply(const redisReply &r) {
 	switch (r.type) {
 	case REDIS_REPLY_STATUS: return Reply::status({r.str, r.len});
@@ -204,8 +229,8 @@ Reply to_reply(const redisReply &r) {
 	case REDIS_REPLY_ARRAY: {
 		std::vector<Reply> elements;
 		elements.reserve(r.elements);
-		for (size_t i = 0; i < r.elements; ++i)
-			elements.push_back(to_reply(*r.element[i]));
+		for (const redisReply *element : std::span(r.element, r.elements))
+			elements.push_back(to_reply(*element));
 		return Reply::array(std::move(elements));
 	}
 	default: return Reply::other(fmt::format("type {}", r.type));
@@ -214,42 +239,30 @@ Reply to_reply(const redisReply &r) {
 
 /// A request as RESP bytes, encoded by hiredis.
 /// The argument count is part of the type: `encode({"GET", key})` deduces it.
-template <size_t N>
-std::string encode(const std::string_view (&args)[N]) {
-	std::array<const char *, N> argv{};
-	std::array<size_t, N> lens{};
-	for (size_t i = 0; i < N; ++i) {
-		argv[i] = args[i].data();
-		lens[i] = args[i].size();
+/// A request whose argument count is known only at run time.
+std::string encode_argv(std::span<const std::string_view> args) {
+	std::vector<const char *> argv;
+	std::vector<size_t> lens;
+	argv.reserve(args.size());
+	lens.reserve(args.size());
+	for (const auto a : args) {
+		argv.push_back(a.data());
+		lens.push_back(a.size());
 	}
 	char *cmd      = nullptr;
-	const auto len = redisFormatCommandArgv(&cmd,
-											static_cast<int>(N),
-											argv.data(),
-											lens.data());
+	const auto len = redisFormatCommandArgv(
+		&cmd, static_cast<int>(args.size()), argv.data(), lens.data());
 	if (len < 0) throw Failure("hiredis could not encode a request");
 	std::string out(cmd, static_cast<size_t>(len));
 	redisFreeCommand(cmd);
 	return out;
 }
 
-/// A request whose argument count is known only at run time.
-std::string encode_argv(const std::vector<std::string_view> &args) {
-	std::vector<const char *> argv;
-	std::vector<size_t> lens;
-	for (const auto a : args) {
-		argv.push_back(a.data());
-		lens.push_back(a.size());
-	}
-	char *cmd      = nullptr;
-	const auto len = redisFormatCommandArgv(&cmd,
-											static_cast<int>(args.size()),
-											argv.data(),
-											lens.data());
-	if (len < 0) throw Failure("hiredis could not encode a request");
-	std::string out(cmd, static_cast<size_t>(len));
-	redisFreeCommand(cmd);
-	return out;
+/// A request as RESP bytes, encoded by hiredis.
+/// The argument count is part of the type: `encode({"GET", key})` deduces it.
+template <size_t N>
+std::string encode(const std::string_view (&args)[N]) {
+	return encode_argv(std::span<const std::string_view, N>(args));
 }
 
 // --------------------------------------------------------------------------
@@ -288,18 +301,16 @@ public:
 			if (redisReaderGetReply(reader_.get(), &raw) != REDIS_OK)
 				throw Failure(fmt::format("malformed RESP from the server: {}",
 										  reader_->errstr));
-			if (raw) {
+			if (raw != nullptr) {
 				const std::unique_ptr<redisReply, void (*)(void *)> reply(
-					static_cast<redisReply *>(raw),
-					freeReplyObject);
+					static_cast<redisReply *>(raw), freeReplyObject);
 				// Bytes left over are the start of the next reply.
 				partial_ = reader_->pos < reader_->len;
 				return to_reply(*reply);
 			}
 
-			std::array<char, 65536> buf;
 			boost::system::error_code ec;
-			const size_t n = socket_.read_some(asio::buffer(buf), ec);
+			const size_t n = socket_.read_some(asio::buffer(buf_), ec);
 			if (ec == asio::error::eof || ec == asio::error::connection_reset ||
 				ec == asio::error::connection_aborted) {
 				// Bytes received since the last whole reply: a truncated one.
@@ -313,7 +324,7 @@ public:
 			}
 			if (ec) throw Failure(fmt::format("read failed: {}", ec.message()));
 			partial_ = true;
-			if (redisReaderFeed(reader_.get(), buf.data(), n) != REDIS_OK)
+			if (redisReaderFeed(reader_.get(), buf_.data(), n) != REDIS_OK)
 				throw Failure(fmt::format("malformed RESP from the server: {}",
 										  reader_->errstr));
 		}
@@ -341,19 +352,20 @@ private:
 	std::unique_ptr<redisReader, ReaderDeleter> reader_;
 	/// Bytes have arrived that are not yet part of a returned reply.
 	bool partial_ = false;
+	std::array<char, 65536> buf_{}; ///< read_reply()'s socket reads
 };
 
 /// What differs between two replies, down to the first differing byte, since
 /// a truncated printout of two long values can look identical.
+// NOLINTNEXTLINE(misc-no-recursion): replies nest as deep as the server's arrays, a level or two
 std::string diff(const Reply &want, const Reply &got) {
 	if (want.kind == Reply::Kind::Array && got.kind == Reply::Kind::Array) {
 		const auto &w = want.elements;
 		const auto &g = got.elements;
 		for (size_t i = 0; i < w.size() && i < g.size(); ++i)
 			if (!(w[i] == g[i]))
-				return fmt::format("element {} of the array: {}",
-								   i,
-								   diff(w[i], g[i]));
+				return fmt::format(
+					"element {} of the array: {}", i, diff(w[i], g[i]));
 		return fmt::format("expected {} elements, got {}: expected {}, got {}",
 						   w.size(),
 						   g.size(),
@@ -374,7 +386,7 @@ std::string diff(const Reply &want, const Reply &got) {
 		const size_t from = i > 12 ? i - 12 : 0;
 		return fmt::format(
 			"{}{}",
-			from ? "..." : "",
+			from != 0 ? "..." : "",
 			printable(std::string_view(t).substr(from, 32), 160));
 	};
 	return fmt::format(
@@ -473,11 +485,11 @@ public:
 		}
 	}
 
-	[[nodiscard]] long long shared_incrs() const { return shared_incrs_; }
+	long long shared_incrs() const { return shared_incrs_; }
 
-	[[nodiscard]] long long shared_adds() const { return shared_adds_; }
+	long long shared_adds() const { return shared_adds_; }
 
-	[[nodiscard]] std::string trace() const {
+	std::string trace() const {
 		std::string out;
 		for (const auto &line : trace_)
 			fmt::format_to(std::back_inserter(out), "    {}\n", line);
@@ -503,12 +515,12 @@ private:
 	/// Set members come from a small pool, so adds and removes often find
 	/// the member already there, or already gone.
 	static constexpr unsigned MEMBERS   = 12;
-	static constexpr size_t BATCH_BYTES = 32 * 1024;
-	static constexpr size_t LARGE_VALUE = 16 * 1024;
+	static constexpr size_t BATCH_BYTES = size_t{32} * 1024;
+	static constexpr size_t LARGE_VALUE = size_t{16} * 1024;
 
 	/// Unordered: an array whose order the server chooses (SMEMBERS), compared
 	/// sorted; the expected reply is built sorted.
-	enum class Check { Exact, Unordered, SharedCounter };
+	enum class Check : std::uint8_t { Exact, Unordered, SharedCounter };
 
 	struct Op {
 		std::string wire;
@@ -518,19 +530,19 @@ private:
 		bool large = false;
 	};
 
-	[[nodiscard]] std::string str_key(unsigned k) const {
+	std::string str_key(unsigned k) const {
 		return fmt::format("{}k{}", prefix_, k);
 	}
 
-	[[nodiscard]] std::string counter_key(unsigned k) const {
+	std::string counter_key(unsigned k) const {
 		return fmt::format("{}n{}", prefix_, k);
 	}
 
-	[[nodiscard]] std::string list_key(unsigned k) const {
+	std::string list_key(unsigned k) const {
 		return fmt::format("{}l{}", prefix_, k);
 	}
 
-	[[nodiscard]] std::string set_key(unsigned k) const {
+	std::string set_key(unsigned k) const {
 		return fmt::format("{}s{}", prefix_, k);
 	}
 
@@ -542,11 +554,18 @@ private:
 			   span;
 	}
 
+	/// LRANGE's arguments: inclusive, negative counting from the end.
+	struct Indexes {
+		long long start = 0;
+		long long stop  = 0;
+	};
+
 	/// LRANGE as Redis defines it: negative indexes count from the end, and
 	/// the range is clamped to the list.
 	static std::vector<std::string> lrange(const std::deque<std::string> &list,
-										   long long start, long long stop) {
-		const auto n = static_cast<long long>(list.size());
+										   Indexes range) {
+		auto [start, stop] = range;
+		const auto n       = static_cast<long long>(list.size());
 		if (start < 0) start += n;
 		if (stop < 0) stop += n;
 		start = std::max(start, 0LL);
@@ -561,7 +580,7 @@ private:
 	Op mget_op() {
 		std::vector<std::string> keys;
 		std::vector<Reply> values;
-		for (auto n = 1 + rng_() % 5; n; --n) {
+		for (auto n = 1 + rng_() % 5; n != 0; --n) {
 			keys.push_back(str_key(static_cast<unsigned>(rng_() % KEYS)));
 			const auto it = strs_.find(keys.back());
 			values.push_back(it == strs_.end() ? Reply::nil()
@@ -582,7 +601,7 @@ private:
 		if (roll < 40) {
 			const bool head = rng_() % 2 == 0;
 			std::vector<std::string> pushed;
-			for (auto n = 1 + rng_() % 3; n; --n)
+			for (auto n = 1 + rng_() % 3; n != 0; --n)
 				pushed.push_back(
 					fmt::format("w{}:{}:{}", id_, seq_, pushed.size()));
 			for (const auto &e : pushed)
@@ -614,8 +633,9 @@ private:
 			const auto stop  = list_index(list.size());
 			op.wire          = encode(
 				{"LRANGE", key, fmt::to_string(start), fmt::to_string(stop)});
-			op.expected = Reply::bulks(lrange(list, start, stop));
-			op.what     = fmt::format("LRANGE {} {} {}", key, start, stop);
+			op.expected =
+				Reply::bulks(lrange(list, {.start = start, .stop = stop}));
+			op.what = fmt::format("LRANGE {} {} {}", key, start, stop);
 		} else {
 			op.wire = encode({"LLEN", key});
 			op.expected =
@@ -634,12 +654,12 @@ private:
 		if (roll < 60) {
 			const bool add = roll < 35;
 			std::vector<std::string> members;
-			for (auto n = 1 + rng_() % 3; n; --n)
+			for (auto n = 1 + rng_() % 3; n != 0; --n)
 				members.push_back(fmt::format("m{}", rng_() % MEMBERS));
 			long long changed = 0;
 			for (const auto &m : members)
-				changed += add ? (set.insert(m).second ? 1 : 0)
-							   : static_cast<long long>(set.erase(m));
+				if (add) changed += set.insert(m).second ? 1 : 0;
+				else changed += static_cast<long long>(set.erase(m));
 			std::vector<std::string_view> args{add ? "SADD" : "SREM", key};
 			args.insert(args.end(), members.begin(), members.end());
 			op.wire     = encode_argv(args);
@@ -670,8 +690,8 @@ private:
 	std::string make_value(bool &large) {
 		std::string v   = fmt::format("w{}:{}:", id_, seq_);
 		const auto roll = rng_() % 100;
-		size_t len;
-		bool binary = false;
+		size_t len      = 0;
+		bool binary     = false;
 		if (roll < 90) {
 			len = rng_() % 65;
 		} else if (roll < 98) {
@@ -710,16 +730,17 @@ private:
 				it == strs_.end() ? Reply::nil() : Reply::bulk(it->second);
 			op.what = fmt::format("GET {}", key);
 		} else if (roll < 68) {
-			op.wire     = encode({"DEL", key});
-			op.expected = Reply::integer_of(strs_.erase(key) ? 1 : 0);
-			op.what     = fmt::format("DEL {}", key);
+			op.wire = encode({"DEL", key});
+			op.expected =
+				Reply::integer_of(static_cast<long long>(strs_.erase(key)));
+			op.what = fmt::format("DEL {}", key);
 		} else if (roll < 72) {
 			op.wire     = encode({"EXISTS", key});
 			op.expected = Reply::integer_of(strs_.contains(key) ? 1 : 0);
 			op.what     = fmt::format("EXISTS {}", key);
 		} else if (roll < 79) {
 			std::string tail = fmt::format("<{}>", seq_);
-			for (auto n = rng_() % 200; n; --n)
+			for (auto n = rng_() % 200; n != 0; --n)
 				tail += static_cast<char>(rng_() & 0xff);
 			op.wire = encode({"APPEND", key, tail});
 			auto &v = strs_[key];
@@ -774,8 +795,7 @@ private:
 		if (op.check == Check::SharedCounter) {
 			if (got.kind != Reply::Kind::Integer || got.integer <= last_shared_)
 				fail(fmt::format(
-					"the shared counter did not strictly increase: {}",
-					got));
+					"the shared counter did not strictly increase: {}", got));
 			last_shared_ = got.integer;
 		} else if (op.check == Check::Unordered &&
 				   got.kind == Reply::Kind::Array) {
@@ -857,7 +877,7 @@ private:
 template <typename Body>
 void in_context(const std::string &context, Body &&body) {
 	try {
-		body();
+		std::forward<Body>(body)();
 	} catch (const Failure &f) {
 		throw Failure(fmt::format("{}: {}", context, f.what()));
 	} catch (const boost::system::system_error &e) {
@@ -906,10 +926,9 @@ void fragmentation(const Options &opt, std::mt19937_64 &rng) {
 			 encode({"GET", "frag:b"})),
 		 .replies = {Reply::status("OK"),
 					 Reply::bulk(std::string("a\r\n$3\r\nb*1\r\n", 12))}},
-		{.name    = "3000-byte value",
-		 .wire    = fmt::format("{}{}",
-								encode({"SET", "frag:l", big}),
-								encode({"GET", "frag:l"})),
+		{.name = "3000-byte value",
+		 .wire = fmt::format(
+			 "{}{}", encode({"SET", "frag:l", big}), encode({"GET", "frag:l"})),
 		 .replies = {Reply::status("OK"), Reply::bulk(big)}},
 	}};
 
@@ -924,19 +943,17 @@ void fragmentation(const Options &opt, std::mt19937_64 &rng) {
 				splits.push_back(p);
 
 		for (const size_t p : splits)
-			in_context(fmt::format("{} split at byte {} of {}",
-								   c.name,
-								   p,
-								   c.wire.size()),
-					   [&] {
-						   conn.send(std::string_view(c.wire).substr(0, p));
-						   std::this_thread::sleep_for(
-							   std::chrono::milliseconds(1));
-						   conn.send(std::string_view(c.wire).substr(p));
-						   for (const auto &want : c.replies)
-							   expect(conn.expect_reply(), want, "reply");
-						   note_progress();
-					   });
+			in_context(
+				fmt::format(
+					"{} split at byte {} of {}", c.name, p, c.wire.size()),
+				[&] {
+					conn.send(std::string_view(c.wire).substr(0, p));
+					std::this_thread::sleep_for(std::chrono::milliseconds(1));
+					conn.send(std::string_view(c.wire).substr(p));
+					for (const auto &want : c.replies)
+						expect(conn.expect_reply(), want, "reply");
+					note_progress();
+				});
 
 		in_context(fmt::format("{} sent one byte at a time", c.name), [&] {
 			for (const char ch : c.wire) conn.send(std::string_view(&ch, 1));
@@ -968,9 +985,8 @@ void malformed(const Options &opt, std::mt19937_64 &rng) {
 			const auto first = conn.expect_reply();
 			if (first.kind != Reply::Kind::Error ||
 				!first.text.starts_with("ERR Protocol error"))
-				throw Failure(
-					fmt::format("not answered with ERR Protocol error: {}",
-								first));
+				throw Failure(fmt::format(
+					"not answered with ERR Protocol error: {}", first));
 			if (conn.read_reply())
 				throw Failure(
 					"connection stayed open after the protocol error");
@@ -1004,8 +1020,9 @@ void malformed(const Options &opt, std::mt19937_64 &rng) {
 			Connection conn(opt);
 			std::string junk(rng() % 512, '\0');
 			for (auto &c : junk) c = static_cast<char>(rng() & 0xff);
-			if (rng() % 4) conn.send(junk);
+			if (rng() % 4 != 0) conn.send(junk);
 			conn.close();
+			// NOLINTNEXTLINE(bugprone-empty-catch): a reset while sending garbage is the server's right
 		} catch (const boost::system::system_error &) {
 			// A reset while sending garbage is the server's right.
 		}
@@ -1043,18 +1060,27 @@ std::string race_value(lin::ValueId id) {
 					   id & ((std::uint64_t{1} << RACE_ID_BITS) - 1));
 }
 
+/// \p text as a T, all of it, or nothing.
+template <typename T>
+std::optional<T> parse_whole(std::string_view text) {
+	T value{};
+	const char *const last = std::to_address(text.end());
+	const auto [end, ec] =
+		std::from_chars(std::to_address(text.begin()), last, value);
+	if (ec != std::errc{} || end != last) return std::nullopt;
+	return value;
+}
+
 std::optional<lin::ValueId> parse_race_value(std::string_view text) {
-	unsigned client = 0;
-	std::uint64_t n = 0;
-	if (!text.starts_with("v:")) return std::nullopt;
-	const char *p   = text.data() + 2;
-	const char *end = text.data() + text.size();
-	auto parsed     = std::from_chars(p, end, client);
-	if (parsed.ec != std::errc{} || parsed.ptr == end || *parsed.ptr != ':')
-		return std::nullopt;
-	parsed = std::from_chars(parsed.ptr + 1, end, n);
-	if (parsed.ec != std::errc{} || parsed.ptr != end) return std::nullopt;
-	return race_id(client, n);
+	constexpr std::string_view PREFIX = "v:";
+	if (!text.starts_with(PREFIX)) return std::nullopt;
+	text.remove_prefix(PREFIX.size());
+	const size_t colon = text.find(':');
+	if (colon == std::string_view::npos) return std::nullopt;
+	const auto client = parse_whole<unsigned>(text.substr(0, colon));
+	const auto n      = parse_whole<std::uint64_t>(text.substr(colon + 1));
+	if (!client || !n) return std::nullopt;
+	return race_id(*client, *n);
 }
 
 /// One client of the race: sends a pipeline per round and records what it
@@ -1104,11 +1130,11 @@ public:
 		}
 	}
 
-	[[nodiscard]] const std::vector<lin::Op> &ops() const { return ops_; }
+	const std::vector<lin::Op> &ops() const { return ops_; }
 
 	/// This round's requests and replies, one per line, times relative to
 	/// \p origin.
-	[[nodiscard]] std::string describe(std::int64_t origin) const {
+	std::string describe(std::int64_t origin) const {
 		std::string out;
 		for (size_t i = 0; i < ops_.size(); ++i)
 			fmt::format_to(
@@ -1173,6 +1199,7 @@ private:
 void same_key_race(const Options &opt) {
 	const auto key = fmt::format("r{}:race", opt.run_id);
 	std::vector<std::unique_ptr<Racer>> racers;
+	racers.reserve(opt.race_clients);
 	for (unsigned i = 0; i < opt.race_clients; ++i)
 		racers.push_back(std::make_unique<Racer>(i, opt, key));
 
@@ -1205,9 +1232,8 @@ void same_key_race(const Options &opt) {
 			if (after.empty()) {
 				std::string before;
 				for (const auto v : possible)
-					fmt::format_to(std::back_inserter(before),
-								   " {}",
-								   race_value(v));
+					fmt::format_to(
+						std::back_inserter(before), " {}", race_value(v));
 				std::string requests;
 				for (const auto &r : racers) requests += r->describe(origin);
 				failure = fmt::format(
@@ -1236,6 +1262,7 @@ void same_key_race(const Options &opt) {
 					  end_of_round);
 
 	std::vector<std::thread> threads;
+	threads.reserve(opt.race_clients);
 	for (unsigned i = 0; i < opt.race_clients; ++i)
 		threads.emplace_back([&, i] {
 			try {
@@ -1323,13 +1350,12 @@ int main(int argc, char **argv) {
 		for (;;) {
 			std::this_thread::sleep_for(std::chrono::seconds(1));
 			if (now_ms() - g_progress_ms.load() > opt.stall_sec * 1000LL) {
-				fmt::print(
-					stderr,
-					"\nSTALLED: no verified reply for {} s. The server "
-					"is hung, or a reply was never sent.\nreplay with "
-					"--seed {}\n",
-					opt.stall_sec,
-					opt.seed);
+				fmt::print(stderr,
+						   "\nSTALLED: no verified reply for {} s. The server "
+						   "is hung, or a reply was never sent.\nreplay with "
+						   "--seed {}\n",
+						   opt.stall_sec,
+						   opt.seed);
 				std::fflush(stderr);
 				std::_Exit(2);
 			}
@@ -1351,13 +1377,14 @@ int main(int argc, char **argv) {
 			run.workers.push_back(std::make_unique<Worker>(i, opt, shared));
 
 		std::vector<std::thread> threads;
+		threads.reserve(run.workers.size());
 		for (auto &w : run.workers)
 			threads.emplace_back([&run, &w] {
 				try {
 					w->run();
 					w->sweep();
 				} catch (const std::exception &e) {
-					const std::lock_guard lock(run.mutex);
+					const std::scoped_lock lock(run.mutex);
 					run.failures.emplace_back(e.what());
 				}
 			});
@@ -1365,7 +1392,8 @@ int main(int argc, char **argv) {
 
 		if (run.failures.empty()) {
 			fmt::print("phase 3: shared state\n");
-			long long incrs = 0, adds = 0;
+			long long incrs = 0;
+			long long adds  = 0;
 			for (const auto &w : run.workers) {
 				incrs += w->shared_incrs();
 				adds += w->shared_adds();

@@ -12,15 +12,17 @@
 // bytes before that point, into a new keyspace, ends at the same place
 // without error and runs as many commands.
 
+#include "server/persistence/detail/aof_replay.hpp"
+
 #include "common/resp/parser.hpp"
 #include "common/resp/request.hpp"
 #include "common/resp/value.hpp"
-#include "common/store/database.hpp"
+#include "common/store/database.hpp" // IWYU pragma: keep (Database complete)
+#include "common/store/database_fwd.hpp"
 #include "core/error/verify.hpp"
 #include "server/commands/args.hpp"
 #include "server/commands/command.hpp"
 #include "server/commands/handler.hpp"
-#include "server/persistence/detail/aof_replay.hpp"
 #include "server/persistence/persist_error.hpp"
 #include "server/persistence/snapshot_manager.hpp"
 
@@ -40,7 +42,7 @@ using redis::CommandInfo;
 using redis::persistence::PersistError;
 using redis::persistence::PersistKind;
 
-redis::resp::Value not_while_fuzzing(CommandContext &, Args) {
+redis::resp::Value not_while_fuzzing(CommandContext & /*ctx*/, Args /*args*/) {
 	return redis::reply::error("ERR not run while fuzzing");
 }
 
@@ -66,8 +68,8 @@ Replayed replay(std::string_view log) {
 	db.set_expiry_enabled(false);
 	CommandContext ctx{.db = db, .persistence = persistence};
 	Replayed out;
-	out.end = redis::persistence::detail::replay_log(log, ctx, handler,
-													 out.commands);
+	out.end =
+		redis::persistence::detail::replay_log(log, ctx, handler, out.commands);
 	return out;
 }
 
@@ -93,20 +95,23 @@ void check_stop(std::string_view log, const Replayed &replayed) {
 	std::deque<std::string> owned;
 	size_t pos      = stop;
 	const auto rest = redis::resp::parse_request(log, pos, args, owned);
-	REDIS_VERIFY(!rest && redis::resp::Parser::is_incomplete(rest.error()),
-				 "replay stopped before a command it could have run");
+	const bool is_torn =
+		!rest && redis::resp::Parser::is_incomplete(rest.error());
+	REDIS_VERIFY(is_torn, "replay stopped before a command it could have run");
 }
 
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+	// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): libFuzzer passes bytes as uint8_t
 	const std::string_view log(reinterpret_cast<const char *>(data), size);
 	const Replayed whole = replay(log);
 	check_stop(log, whole);
 
 	const size_t stop       = stop_of(whole);
 	const Replayed before   = replay(log.substr(0, stop));
-	REDIS_VERIFY(before.end.has_value() && *before.end == stop,
+	const bool is_same_stop = before.end.has_value() && *before.end == stop;
+	REDIS_VERIFY(is_same_stop,
 				 "the bytes before the stop do not replay to the stop");
 	REDIS_VERIFY(before.commands == whole.commands,
 				 "the bytes before the stop ran another number of commands");

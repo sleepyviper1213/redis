@@ -1,10 +1,10 @@
 #pragma once
-#include "core/os/child_process.hpp"
-#include "core/os/durable_file.hpp"
-#include "persist_error.hpp"
 #include "aof_config.hpp"
 #include "common/store/database_fwd.hpp"
+#include "core/os/child_process.hpp"
+#include "core/os/durable_file.hpp"
 #include "core/utils/badge.hpp"
+#include "persist_error.hpp"
 #include "server/commands/args.hpp"
 
 #include <atomic>
@@ -33,8 +33,8 @@ struct CommandContext;
  * Laid out like Redis 7's multi-part AOF, in a directory:
  *
  *   appendonly.manifest          which files make up the log
- *   appendonly.<n>.base.snap     a snapshot (this project's format)
- *   appendonly.<n>.incr.aof      commands since the base, or since the
+ *   `appendonly.<n>.base.snap`   a snapshot (this project's format)
+ *   `appendonly.<n>.incr.aof`    commands since the base, or since the
  *                                previous incremental file
  *
  * The manifest lists at most one base and the incremental files in order. The
@@ -66,10 +66,14 @@ struct CommandContext;
  */
 class AppendOnlyFile {
 public:
+	/// An append-only file configured by \p config, whose base snapshot is
+	/// \p snapshot_file.
 	AppendOnlyFile(AofConfig config, std::filesystem::path snapshot_file);
 
 	AppendOnlyFile(const AppendOnlyFile &)            = delete;
 	AppendOnlyFile &operator=(const AppendOnlyFile &) = delete;
+	AppendOnlyFile(AppendOnlyFile &&)                 = delete;
+	AppendOnlyFile &operator=(AppendOnlyFile &&)      = delete;
 
 	/// Writes out and syncs what is buffered, and abandons a rewrite in
 	/// progress.
@@ -89,12 +93,14 @@ public:
 	 * keys. Call on the thread that will start the server; the keyspace is
 	 * handed over afterwards.
 	 */
-	[[nodiscard]] std::expected<void, persistence::PersistError>
+	[[nodiscard("the error is the only sign the log failed to load")]]
+	std::expected<void, persistence::PersistError>
 	load(CommandContext &ctx, const CommandHandler &handler);
 
 	/// Create \p dir if it is missing, private to its owner. load() does it;
 	/// main() does it first when the sandbox will confine files to it.
-	[[nodiscard]] static std::expected<void, persistence::PersistError>
+	[[nodiscard("the error is the only sign the directory was not created")]]
+	static std::expected<void, persistence::PersistError>
 	create_directory(const std::filesystem::path &dir);
 
 	/**
@@ -103,8 +109,8 @@ public:
 	 * \p logged, the command itself - or what replace() set in its place.
 	 * The dispatcher's to call: a command calling it would log itself twice.
 	 */
-	void command_ran(Badge<CommandHandler>, Database &db, bool is_logged,
-					 Args args);
+	void command_ran(Badge<CommandHandler> /*badge*/, Database &db,
+					 bool is_logged, Args args);
 
 	/// Log \p args instead of the command's own arguments. Call from a command
 	/// while it runs, and only when `ctx.aof` is set.
@@ -118,16 +124,13 @@ public:
 
 	/// A command is about to run: forget what the last one left (replace(),
 	/// discard()), whether or not it reached command_ran(). The dispatcher's.
-	void command_starting(Badge<CommandHandler> /*unused*/) noexcept {
-		replaced_.clear();
-		is_discarded_ = false;
-	}
+	void command_starting(Badge<CommandHandler> /*unused*/) noexcept;
 
 	/// Log nothing for the command that is running: it did not change the
 	/// keyspace, and what it was told (EXPIRE ... GT, say) could change it on a
 	/// replay. Call from a command while it runs, and only when `ctx.aof` is
 	/// set.
-	void discard() noexcept { is_discarded_ = true; }
+	void discard() noexcept;
 
 	/// Log the keys that expired since the last call (the periodic tick).
 	void log_expired(Database &db);
@@ -143,7 +146,8 @@ public:
 	 * \brief Start rewriting the log into a snapshot (BGREWRITEAOF).
 	 * \return Why not, if one is already running or it cannot start.
 	 */
-	[[nodiscard]] std::expected<void, persistence::PersistError>
+	[[nodiscard("the error is the only sign the rewrite did not start")]]
+	std::expected<void, persistence::PersistError>
 	start_rewrite(const Database &db);
 
 	/// Collect a finished rewrite, if any. Never blocks.
@@ -152,12 +156,17 @@ public:
 	/// Kill a running rewrite and clean up after it.
 	void cancel_rewrite();
 
-	[[nodiscard]] bool is_rewrite_in_progress() const noexcept;
+	/// Whether a rewrite child is running.
+	[[nodiscard]]
+	bool is_rewrite_in_progress() const noexcept;
 
-	[[nodiscard]] FsyncPolicy fsync_policy() const noexcept;
+	/// How often the log is flushed to disk.
+	[[nodiscard]]
+	FsyncPolicy fsync_policy() const noexcept;
 
 	/// The files the manifest lists, base first. For tests and diagnostics.
-	[[nodiscard]] std::vector<std::filesystem::path> files() const;
+	[[nodiscard]]
+	std::vector<std::filesystem::path> files() const;
 
 private:
 	struct Manifest {
@@ -166,26 +175,45 @@ private:
 		uint64_t seq = 0; ///< the highest number used in a file name
 	};
 
-	[[nodiscard]] static std::expected<void, persistence::PersistError>
+	[[nodiscard("the error is the only sign the replay of the file stopped")]]
+	static std::expected<void, persistence::PersistError>
 	replay(const std::filesystem::path &file, bool is_last, CommandContext &ctx,
 		   const CommandHandler &handler, size_t &commands);
 
-	[[nodiscard]] std::expected<void, persistence::PersistError>
-	open_for_append();
+	[[nodiscard("the error is the only sign the log was not opened")]]
+	std::expected<void, persistence::PersistError> open_for_append();
+
+	/// load()'s steps: take the directory's lock unless held; start a log
+	/// where there is none (from the snapshot, if any); or load the one the
+	/// manifest \p file lists.
+	[[nodiscard("the error is the only sign the lock was not taken")]]
+	std::expected<void, persistence::PersistError> take_lock();
+	[[nodiscard("the error is the only sign the log was not started")]]
+	std::expected<void, persistence::PersistError> start_log(Database &db);
+	[[nodiscard("the error is the only sign the log failed to load")]]
+	std::expected<void, persistence::PersistError>
+	load_log(const std::filesystem::path &file, CommandContext &ctx,
+			 const CommandHandler &handler);
+
+	/// start_rewrite()'s first step: lands what is buffered in the current
+	/// incremental file, then logs to a new one that the manifest lists.
+	[[nodiscard("the error is the only sign the log did not move on")]]
+	std::expected<void, persistence::PersistError> start_next_incr();
 
 	void write_out();
 	void sync_now();
 	void sync_loop(const std::stop_token &stop);
 	void finish_rewrite(const os::ChildResult &result);
 
-	[[nodiscard]] std::filesystem::path path_of(std::string_view name) const {
-		return config_.dir / name;
-	}
+	[[nodiscard]]
+	std::filesystem::path path_of(std::string_view name) const;
 
-	[[nodiscard]] static std::expected<Manifest, persistence::PersistError>
+	[[nodiscard("the error is the only sign the manifest could not be read")]]
+	static std::expected<Manifest, persistence::PersistError>
 	read_manifest(const std::filesystem::path &file);
 
-	[[nodiscard]] std::expected<void, persistence::PersistError>
+	[[nodiscard("the error is the only sign the manifest was not written")]]
+	std::expected<void, persistence::PersistError>
 	write_manifest(const Manifest &manifest) const;
 
 	AofConfig config_;
@@ -205,8 +233,8 @@ private:
 	std::filesystem::path incr_path_; ///< out_'s name, for messages
 	uintmax_t good_size_ = 0; ///< bytes of out_ known to be whole commands
 
-	// The once-a-second sync: is_dirty_ says there is something to sync; the file
-	// is out_, read under mutex_.
+	// The once-a-second sync: is_dirty_ says there is something to sync; the
+	// file is out_, read under mutex_.
 	std::atomic<bool> is_dirty_{false};
 	std::mutex mutex_;
 	std::condition_variable_any wake_;

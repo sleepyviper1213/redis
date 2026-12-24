@@ -46,4 +46,6 @@ endif()
 if(REDIS_BUILD_TESTS)
     find_package(Catch2 3 CONFIG REQUIRED)
     find_package(Hiredis REQUIRED)
+    # Compile-time regular expressions, for tests that read log lines back.
+    find_package(ctre CONFIG REQUIRED)
 endif()

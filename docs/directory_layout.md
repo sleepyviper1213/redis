@@ -186,6 +186,10 @@ client's last exchanges, and prints the seed to replay it. Use `SERVER_ARGS` and
 `STRESS_ARGS` to run it against several I/O threads.
 
 Tests are written BDD-style (`SCENARIO` / `GIVEN` / `WHEN` / `THEN`). Files
-are named `<component>.test.cpp`; helpers shared by sibling suites live in a
-`<component>.fixture.hpp` next to them. Scenarios tagged `[fork]` need a real
-`fork()`.
+are named `<component>.test.cpp`. Helpers shared by more than one suite live in
+`test/support/`, declared in a `.hpp` and defined in a `.cpp` (only templates
+stay in the header). Each one is compiled once, into an object library that the
+test executables link: `redis_unit_support` for the unit tests, and
+`redis_integration_support` (the hiredis client and fixture) for the
+integration tests. Suites include them as `support/<name>.hpp`. Scenarios
+tagged `[fork]` need a real `fork()`.

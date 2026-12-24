@@ -46,10 +46,15 @@ class RingBuffer {
 				  "fancy pointers are not supported");
 
 public:
-	using value_type      = T;
-	using allocator_type  = Allocator;
-	using size_type       = std::size_t;
-	using reference       = T &;
+	/// Element type.
+	using value_type = T;
+	/// Allocator type.
+	using allocator_type = Allocator;
+	/// Type of sizes, indices and capacities.
+	using size_type = std::size_t;
+	/// Mutable element reference.
+	using reference = T &;
+	/// Read-only element reference.
 	using const_reference = const T &;
 
 	template <bool Const>
@@ -64,16 +69,19 @@ public:
 		using pointer           = std::conditional_t<Const, const T *, T *>;
 
 		Iterator() = default;
+
 		Iterator(Owner *owner, size_type index)
 			: owner_(owner), index_(index) {}
 
 		reference operator*() const { return (*owner_)[index_]; }
+
 		pointer operator->() const { return &(*owner_)[index_]; }
 
 		Iterator &operator++() {
 			++index_;
 			return *this;
 		}
+
 		Iterator operator++(int) {
 			Iterator before = *this;
 			++index_;
@@ -87,19 +95,23 @@ public:
 		size_type index_ = 0;
 	};
 
-	using iterator       = Iterator<false>;
+	/// Forward iterator over the elements, front to back.
+	using iterator = Iterator<false>;
+	/// Read-only forward iterator.
 	using const_iterator = Iterator<true>;
 
 	RingBuffer() noexcept(std::is_nothrow_default_constructible_v<Allocator>) =
 		default;
 
+	/// An empty buffer that will allocate from \p alloc.
 	explicit RingBuffer(const Allocator &alloc) noexcept : alloc_(alloc) {}
 
+	/// Copies the elements, using the allocator the traits select for a copy.
 	RingBuffer(const RingBuffer &other)
-		: RingBuffer(other,
-					 traits::select_on_container_copy_construction(
-						 other.alloc_)) {}
+		: RingBuffer(other, traits::select_on_container_copy_construction(
+								other.alloc_)) {}
 
+	/// Copies the elements into storage from \p alloc.
 	RingBuffer(const RingBuffer &other, const Allocator &alloc)
 		: alloc_(alloc) {
 		reserve(other.size_);
@@ -115,7 +127,9 @@ public:
 		  size_(std::exchange(other.size_, 0)) {}
 
 	/// Steals the array when \p alloc can free it; otherwise moves the
-	/// elements one by one into storage from \p alloc.
+	/// elements one by one into storage from \p alloc. Either way the parts
+	/// are moved, never the buffer as a whole.
+	// NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved)
 	RingBuffer(RingBuffer &&other, const Allocator &alloc) : alloc_(alloc) {
 		if (traits::is_always_equal::value || alloc_ == other.alloc_) {
 			steal(other);
@@ -126,14 +140,15 @@ public:
 		other.clear();
 	}
 
+	/// Copy-assigns with strong exception safety; the allocator follows
+	/// propagate_on_container_copy_assignment.
 	RingBuffer &operator=(const RingBuffer &other) {
 		if (this == &other) return *this;
 		// Build the copy with the allocator this buffer will end up with,
 		// then take it over: strongly exception-safe.
 		const Allocator &next =
-			traits::propagate_on_container_copy_assignment::value
-				? other.alloc_
-				: alloc_;
+			traits::propagate_on_container_copy_assignment::value ? other.alloc_
+																  : alloc_;
 		RingBuffer copy(other, next);
 		release();
 		if constexpr (traits::propagate_on_container_copy_assignment::value)
@@ -142,6 +157,8 @@ public:
 		return *this;
 	}
 
+	/// Move-assigns: steals the array when the allocator allows it, otherwise
+	/// moves the elements one by one.
 	RingBuffer &operator=(RingBuffer &&other) noexcept(
 		traits::propagate_on_container_move_assignment::value ||
 		traits::is_always_equal::value) {
@@ -171,7 +188,8 @@ public:
 			using std::swap;
 			swap(alloc_, other.alloc_);
 		} else {
-			REDIS_VERIFY(traits::is_always_equal::value || alloc_ == other.alloc_);
+			REDIS_VERIFY(traits::is_always_equal::value ||
+						 alloc_ == other.alloc_);
 		}
 		std::swap(data_, other.data_);
 		std::swap(capacity_, other.capacity_);
@@ -179,60 +197,111 @@ public:
 		std::swap(size_, other.size_);
 	}
 
+	/// Swaps two buffers; see swap(RingBuffer&).
 	friend void swap(RingBuffer &a, RingBuffer &b) noexcept { a.swap(b); }
 
-	[[nodiscard]] allocator_type get_allocator() const noexcept {
+	/// A copy of the allocator.
+	[[nodiscard]]
+	allocator_type get_allocator() const noexcept {
 		return alloc_;
 	}
 
-	[[nodiscard]] size_type size() const noexcept { return size_; }
-	[[nodiscard]] bool empty() const noexcept { return size_ == 0; }
-	[[nodiscard]] size_type capacity() const noexcept { return capacity_; }
+	/// The number of elements.
+	[[nodiscard]]
+	size_type size() const noexcept {
+		return size_;
+	}
+
+	/// Whether the buffer holds no elements.
+	[[nodiscard]]
+	bool empty() const noexcept {
+		return size_ == 0;
+	}
+
+	/// The number of elements the array holds before it must grow.
+	[[nodiscard]]
+	size_type capacity() const noexcept {
+		return capacity_;
+	}
 
 	/// \pre \p i < size().
-	[[nodiscard]] T &operator[](size_type i) noexcept {
+	[[nodiscard]]
+	T &operator[](size_type i) noexcept {
 		REDIS_VERIFY(i < size_);
-		return data_[slot(i)];
-	}
-	[[nodiscard]] const T &operator[](size_type i) const noexcept {
-		REDIS_VERIFY(i < size_);
-		return data_[slot(i)];
+		return *element(slot(i));
 	}
 
-	[[nodiscard]] T &front() noexcept { return (*this)[0]; }
-	[[nodiscard]] const T &front() const noexcept { return (*this)[0]; }
-	[[nodiscard]] T &back() noexcept { return (*this)[size_ - 1]; }
-	[[nodiscard]] const T &back() const noexcept { return (*this)[size_ - 1]; }
+	/// \pre \p i < size().
+	[[nodiscard]]
+	const T &operator[](size_type i) const noexcept {
+		REDIS_VERIFY(i < size_);
+		return *element(slot(i));
+	}
+
+	/// The first element. \pre !empty().
+	[[nodiscard]]
+	T &front() noexcept {
+		return (*this)[0];
+	}
+
+	/// The first element. \pre !empty().
+	[[nodiscard]]
+	const T &front() const noexcept {
+		return (*this)[0];
+	}
+
+	/// The last element. \pre !empty().
+	[[nodiscard]]
+	T &back() noexcept {
+		return (*this)[size_ - 1];
+	}
+
+	/// The last element. \pre !empty().
+	[[nodiscard]]
+	const T &back() const noexcept {
+		return (*this)[size_ - 1];
+	}
 
 	template <typename... Args>
+	/// Constructs an element at the back and returns it. Grows the array when
+	/// full, which invalidates references and iterators.
 	T &emplace_back(Args &&...args) {
 		if (size_ == capacity_) grow();
-		T *place = data_ + slot(size_);
+		T *place = element(slot(size_));
 		traits::construct(alloc_, place, std::forward<Args>(args)...);
 		++size_;
 		return *place;
 	}
 
 	template <typename... Args>
+	/// Constructs an element at the front and returns it. Grows the array when
+	/// full, which invalidates references and iterators.
 	T &emplace_front(Args &&...args) {
 		if (size_ == capacity_) grow();
 		const size_type before = (head_ + capacity_ - 1) & (capacity_ - 1);
-		T *place               = data_ + before;
+		T *place               = element(before);
 		traits::construct(alloc_, place, std::forward<Args>(args)...);
 		head_ = before;
 		++size_;
 		return *place;
 	}
 
+	/// Appends a copy of \p value.
 	void push_back(const T &value) { emplace_back(value); }
+
+	/// Appends \p value by move.
 	void push_back(T &&value) { emplace_back(std::move(value)); }
+
+	/// Prepends a copy of \p value.
 	void push_front(const T &value) { emplace_front(value); }
+
+	/// Prepends \p value by move.
 	void push_front(T &&value) { emplace_front(std::move(value)); }
 
 	/// \pre !empty().
 	void pop_front() noexcept {
 		REDIS_VERIFY(size_ > 0);
-		traits::destroy(alloc_, data_ + head_);
+		traits::destroy(alloc_, element(head_));
 		head_ = (head_ + 1) & (capacity_ - 1);
 		--size_;
 	}
@@ -240,14 +309,14 @@ public:
 	/// \pre !empty().
 	void pop_back() noexcept {
 		REDIS_VERIFY(size_ > 0);
-		traits::destroy(alloc_, data_ + slot(size_ - 1));
+		traits::destroy(alloc_, element(slot(size_ - 1)));
 		--size_;
 	}
 
 	/// Destroys every element; keeps the array for reuse.
 	void clear() noexcept {
 		for (size_type i = 0; i < size_; ++i)
-			traits::destroy(alloc_, data_ + slot(i));
+			traits::destroy(alloc_, element(slot(i)));
 		head_ = 0;
 		size_ = 0;
 	}
@@ -257,11 +326,31 @@ public:
 		if (n > capacity_) reallocate(std::bit_ceil(n));
 	}
 
-	[[nodiscard]] iterator begin() noexcept { return {this, 0}; }
-	[[nodiscard]] iterator end() noexcept { return {this, size_}; }
-	[[nodiscard]] const_iterator begin() const noexcept { return {this, 0}; }
-	[[nodiscard]] const_iterator end() const noexcept { return {this, size_}; }
+	/// Iterator to the first element.
+	[[nodiscard]]
+	iterator begin() noexcept {
+		return {this, 0};
+	}
 
+	/// Iterator one past the last element.
+	[[nodiscard]]
+	iterator end() noexcept {
+		return {this, size_};
+	}
+
+	/// Iterator to the first element.
+	[[nodiscard]]
+	const_iterator begin() const noexcept {
+		return {this, 0};
+	}
+
+	/// Iterator one past the last element.
+	[[nodiscard]]
+	const_iterator end() const noexcept {
+		return {this, size_};
+	}
+
+	/// Equal when the sizes match and the elements compare equal in order.
 	friend bool operator==(const RingBuffer &a, const RingBuffer &b) {
 		return a.size_ == b.size_ && std::equal(a.begin(), a.end(), b.begin());
 	}
@@ -292,8 +381,17 @@ private:
 		size_     = std::exchange(other.size_, 0);
 	}
 
-	[[nodiscard]] size_type slot(size_type i) const noexcept {
+	[[nodiscard]]
+	size_type slot(size_type i) const noexcept {
 		return (head_ + i) & (capacity_ - 1);
+	}
+
+	/// The storage at array index \p index. \pre index < capacity_.
+	[[nodiscard]]
+	T *element(size_type index) const noexcept {
+		// The array is a raw allocation of capacity_ Ts, used circularly.
+		// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+		return data_ + index;
 	}
 
 	void grow() { reallocate(capacity_ == 0 ? MIN_CAPACITY : capacity_ * 2); }
@@ -302,7 +400,9 @@ private:
 	void reallocate(size_type capacity) {
 		T *fresh = traits::allocate(alloc_, capacity);
 		for (size_type i = 0; i < size_; ++i) {
-			T &old = data_[slot(i)];
+			T &old = *element(slot(i));
+			// fresh is a raw allocation of capacity Ts, filled from the start.
+			// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
 			traits::construct(alloc_, fresh + i, std::move(old));
 			traits::destroy(alloc_, &old);
 		}

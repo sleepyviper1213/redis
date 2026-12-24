@@ -1,6 +1,7 @@
-#include "redis.fixture.hpp"
+#include "support/redis_fixture.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 using Catch::Matchers::Equals;
@@ -9,8 +10,7 @@ using Catch::Matchers::Equals;
 // Ping/Pong basic cases
 // ---------------------------------------------------------
 
-SCENARIO_METHOD(RedisTestFixture,
-				" Single client can PING and receive PONG",
+SCENARIO_METHOD(RedisTestFixture, " Single client can PING and receive PONG",
 				"[server][ping_pong]") {
 	GIVEN("a connected client") {
 		WHEN("the client sends PING") {
@@ -68,8 +68,7 @@ SCENARIO_METHOD(RedisTestFixture,
 	}
 }
 
-SCENARIO_METHOD(RedisTestFixture,
-				" Multiple PING requests preserve order",
+SCENARIO_METHOD(RedisTestFixture, " Multiple PING requests preserve order",
 				"[server][ping_pong]") {
 	GIVEN("a connected client") {
 		WHEN("the client sends PING twice") {

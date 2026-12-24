@@ -1,6 +1,7 @@
 #include "current_command.hpp"
 
-#include <algorithm>
+#include "core/chrono/tick_clock.hpp"
+
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -17,6 +18,7 @@ constexpr std::size_t MAX_NAME = 32;
 // Relaxed atomics: a crash handler needs no ordering, only no torn sizes.
 // A copy of the name, not a pointer to it: a crash report must not follow a
 // pointer that may have gone bad.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): see above
 std::array<char, MAX_NAME> name_buf{};
 std::atomic<std::size_t> name_len{0};
 std::atomic<std::size_t> arg_count{0};
@@ -24,13 +26,13 @@ std::atomic<std::size_t> arg_count{0};
 // For the watchdog, which reads while commands run, so name_buf (plain chars)
 // is off limits to it: the slot keeps a view of the name instead of a copy.
 constinit CommandHeartbeat heartbeat_slot;
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 } // namespace
 
 void set_current_command(std::string_view name, std::size_t argc,
 						 TickClock::time_point started) noexcept {
-	const auto len = std::min(name.size(), MAX_NAME);
-	std::copy_n(name.data(), len, name_buf.data());
+	const auto len = name.copy(name_buf.data(), name_buf.size());
 	arg_count.store(argc, std::memory_order_relaxed);
 	name_len.store(len, std::memory_order_release);
 	heartbeat_slot.beat({.name = name, .argc = argc}, started);

@@ -9,6 +9,7 @@
 #include "current_command.hpp"
 #include "detail/unwind.hpp"
 
+#include <sys/types.h>
 #include <sys/ucontext.h>
 
 #include <fcntl.h>
@@ -18,10 +19,10 @@
 
 #if REDIS_HAS_EXECINFO
 #include <execinfo.h>
-#define REDIS_HAVE_BACKTRACE 1
 #endif
 
 #if REDIS_LINUX
+#include <elf.h>
 #include <link.h>
 #elif REDIS_APPLE
 #include <mach-o/dyld.h>
@@ -39,7 +40,10 @@
 #include <cstring>
 #include <exception>
 #include <filesystem>
+#include <limits>
+#include <span>
 #include <string_view>
+#include <utility>
 
 // Everything reachable from the signal handler must be async-signal-safe:
 // no allocation, no stdio, no locks, so no logger and no fmt. Output goes
@@ -47,6 +51,10 @@
 // path is built without AddressSanitizer (REDIS_NO_SANITIZE_ADDRESS, DX-97).
 namespace redis::diagnostics {
 namespace {
+
+// The handler's state is global: a signal handler gets no context of its own,
+// so what it reads was put at namespace scope at install time.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables)
 
 /// The log file, opened at install time (the owner; the handler only reads the
 /// number): open(2) is safe in a handler, but a
@@ -75,7 +83,9 @@ bool is_stalling_report = false;
 /// A crash on a thread that has run out of stack needs another stack to
 /// report from. Covers the thread that installed the handler (main).
 constexpr std::size_t ALT_STACK_SIZE = 64 * KiB;
-alignas(16) std::array<std::byte, ALT_STACK_SIZE> alt_stack;
+/// The strictest alignment a stack needs on a supported system (arm64's).
+constexpr std::size_t STACK_ALIGNMENT = 16;
+alignas(STACK_ALIGNMENT) std::array<std::byte, ALT_STACK_SIZE> alt_stack;
 
 /// Bounds of the installing thread's stack (DX-84); 0 where unknown.
 std::uintptr_t stack_low = 0;
@@ -91,7 +101,10 @@ constexpr std::uintptr_t OVERFLOW_WINDOW = 256 * KiB;
 /// Unmapped on every supported system (the first page never is), and not null,
 /// so neither the compiler nor UBSan turns the write into a trap of its own.
 /// Volatile, so the compiler cannot see what it points to.
-volatile std::uintptr_t seam_fault_address = 16;
+constexpr std::uintptr_t UNMAPPED_ADDRESS  = 16;
+volatile std::uintptr_t seam_fault_address = UNMAPPED_ADDRESS;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // ---- the binaries a frame can be in (DX-98) -------------------------------
 
@@ -104,20 +117,42 @@ struct LoadedBinary {
 	const char *name     = nullptr;
 };
 
+/// More than a server loads: its own libraries and the system's.
+constexpr std::size_t MAX_BINARIES = 256;
+
+// handler state, see above
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables)
 /// Immutable once installed. A binary loaded later is reported as "?".
-std::array<LoadedBinary, 256> binaries;
+std::array<LoadedBinary, MAX_BINARIES> binaries;
 std::size_t binary_count = 0;
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
+#if REDIS_LINUX || REDIS_APPLE
+/// Record \p binary, unless the table is full.
+void add_binary(const LoadedBinary &binary) noexcept {
+	if (binary_count == binaries.size()) return;
+	// below size(), checked above
+	// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-constant-array-index)
+	binaries[binary_count] = binary;
+	++binary_count;
+}
+#endif
 
 #if REDIS_LINUX
+/// Room for the executable's path; a longer one is cut short.
+constexpr std::size_t EXECUTABLE_PATH_SIZE = 1024;
+
 /// The executable's path: dl_iterate_phdr gives it an empty name.
-std::array<char, 1024> executable_path{};
+// handler state, see above
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+std::array<char, EXECUTABLE_PATH_SIZE> executable_path{};
 
 int collect_binary(dl_phdr_info *info, std::size_t /*size*/, void * /*data*/) {
 	if (binary_count == binaries.size()) return 1;
 	std::uintptr_t low  = UINTPTR_MAX;
 	std::uintptr_t high = 0;
-	for (int i = 0; i < info->dlpi_phnum; ++i) {
-		const auto &segment = info->dlpi_phdr[i];
+	const std::span segments(info->dlpi_phdr, info->dlpi_phnum);
+	for (const auto &segment : segments) {
 		if (segment.p_type != PT_LOAD) continue;
 		const std::uintptr_t start = info->dlpi_addr + segment.p_vaddr;
 		low                        = std::min(low, start);
@@ -127,19 +162,19 @@ int collect_binary(dl_phdr_info *info, std::size_t /*size*/, void * /*data*/) {
 	if (high <= low) return 0;
 	const bool is_executable =
 		info->dlpi_name == nullptr || *info->dlpi_name == '\0';
-	binaries[binary_count++] = {.start = low,
-								.end   = high,
-								.bias  = info->dlpi_addr,
-								.name  = is_executable ? executable_path.data()
-													   : info->dlpi_name};
+	add_binary(
+		{.start = low,
+		 .end   = high,
+		 .bias  = info->dlpi_addr,
+		 .name  = is_executable ? executable_path.data() : info->dlpi_name});
 	return 0;
 }
 
 void collect_binaries() {
-	const auto n = ::readlink("/proc/self/exe",
-							  executable_path.data(),
-							  executable_path.size() - 1);
-	if (n > 0) executable_path[static_cast<std::size_t>(n)] = '\0';
+	// The array is zeroed and readlink() writes at most size - 1 bytes, so the
+	// path stays terminated, and empty if the link cannot be read.
+	[[maybe_unused]] const ssize_t length = ::readlink(
+		"/proc/self/exe", executable_path.data(), executable_path.size() - 1);
 	::dl_iterate_phdr(collect_binary, nullptr);
 }
 #elif REDIS_APPLE
@@ -174,10 +209,10 @@ void collect_binaries() {
 				reinterpret_cast<const char *>(command) + command->cmdsize);
 		}
 		if (high > low)
-			binaries[binary_count++] = {.start = low,
-										.end   = high,
-										.bias  = slide,
-										.name  = ::_dyld_get_image_name(i)};
+			add_binary({.start = low,
+						.end   = high,
+						.bias  = slide,
+						.name  = ::_dyld_get_image_name(i)});
 	}
 }
 #else
@@ -186,21 +221,23 @@ void collect_binaries() {}
 
 REDIS_NO_SANITIZE_ADDRESS const LoadedBinary *
 binary_of(std::uintptr_t address) noexcept {
-	for (std::size_t i = 0; i < binary_count; ++i)
-		if (address >= binaries[i].start && address < binaries[i].end)
-			return &binaries[i];
+	for (const LoadedBinary &binary : std::span(binaries).first(binary_count))
+		if (address >= binary.start && address < binary.end) return &binary;
 	return nullptr;
 }
 
 // ---- reading a stack that may be corrupt (DX-85) --------------------------
 
 #if REDIS_LINUX
+// handler state, see above
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables)
 /// /proc/self/mem, opened at install (before the sandbox): a read of an
 /// unmapped address fails with EIO instead of faulting again.
 os::Fd memory_fd;
 /// The process that opened it: in a forked child the descriptor still reads
 /// the parent's memory, so it must not be used there.
 pid_t memory_fd_owner = -1;
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 #endif
 
 REDIS_NO_SANITIZE_ADDRESS bool
@@ -212,7 +249,7 @@ read_frame_record(std::uintptr_t address,
 						   record.data(),
 						   sizeof(record),
 						   static_cast<off_t>(address));
-	return n == static_cast<ssize_t>(sizeof(record));
+	return std::cmp_equal(n, sizeof(record));
 #elif REDIS_APPLE
 	mach_vm_size_t size = 0;
 	return ::mach_vm_read_overwrite(
@@ -295,17 +332,26 @@ REDIS_NO_SANITIZE_ADDRESS void out(std::string_view text) noexcept {
 	write_fd(log_fd.get(), text);
 }
 
+constexpr unsigned DECIMAL        = 10;
+constexpr unsigned HEXADECIMAL    = 16;
+constexpr std::string_view DIGITS = "0123456789abcdef";
+
 /// \p value in \p base, without allocating.
 REDIS_NO_SANITIZE_ADDRESS void out_number(std::uintmax_t value,
-										  unsigned base = 10) noexcept {
-	std::array<char, 32> buf{};
-	auto pos = buf.size();
+										  unsigned base = DECIMAL) noexcept {
+	// One digit per bit: enough for any value in any base from 2 up.
+	std::array<char, std::numeric_limits<std::uintmax_t>::digits> buf{};
+	const std::span<char> digits(buf);
+	auto pos = digits.size();
 	do {
-		buf[--pos] = "0123456789abcdef"[value % base];
+		--pos;
+		digits[pos] = DIGITS[value % base];
 		value /= base;
 	} while (value != 0 && pos > 0);
-	if (base == 16) out("0x");
-	out({buf.data() + pos, buf.size() - pos});
+	if (base == HEXADECIMAL) out("0x");
+	std::string_view text{buf.data(), buf.size()};
+	text.remove_prefix(pos);
+	out(text);
 }
 
 REDIS_NO_SANITIZE_ADDRESS std::string_view signal_name(int sig) noexcept {
@@ -341,12 +387,12 @@ REDIS_NO_SANITIZE_ADDRESS void out_frame(std::size_t index,
 	out("#");
 	out_number(index);
 	out(" ");
-	out_number(address, 16);
+	out_number(address, HEXADECIMAL);
 	out(" ");
 	if (const LoadedBinary *binary = binary_of(address)) {
 		out(binary->name != nullptr ? std::string_view{binary->name} : "?");
 		out("+");
-		out_number(address - binary->bias, 16);
+		out_number(address - binary->bias, HEXADECIMAL);
 	} else {
 		out("?");
 	}
@@ -372,11 +418,8 @@ report_walked_frames(const void *context) noexcept {
 	if (regs.pc == 0) return 0;
 	out_frame(0, regs.pc);
 	FramePrinter printer;
-	detail::unwind_frames(regs.fp,
-						  {},
-						  read_frame_record,
-						  printer,
-						  detail::MAX_FRAMES - 1);
+	detail::unwind_frames(
+		regs.fp, {}, read_frame_record, printer, detail::MAX_FRAMES - 1);
 	return printer.next_index;
 }
 
@@ -385,15 +428,17 @@ REDIS_NO_SANITIZE_ADDRESS void report_backtrace(const void *context) noexcept {
 	if (report_walked_frames(context) >= 2) return;
 	// Too short to be the stack: no frame pointers here. backtrace() can
 	// unwind without them, at the cost of being less safe (DX-85).
-#ifdef REDIS_HAVE_BACKTRACE
+#if REDIS_HAS_EXECINFO
 	out("(frame pointers missing; unwound by backtrace())\n");
 	std::array<void *, detail::MAX_FRAMES> frames{};
 	const int depth =
 		::backtrace(frames.data(), static_cast<int>(frames.size()));
-	for (int i = 0; i < depth; ++i) {
-		const auto at = static_cast<std::size_t>(i);
-		out_frame(at, reinterpret_cast<std::uintptr_t>(frames[at]));
-	}
+	std::size_t index = 0;
+	for (const void *frame :
+		 std::span(frames).first(static_cast<std::size_t>(std::max(depth, 0))))
+		// the address, to print
+		// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+		out_frame(index++, reinterpret_cast<std::uintptr_t>(frame));
 #else
 	out("(no stack trace on this platform; use the core dump)\n");
 #endif
@@ -408,10 +453,18 @@ is_stack_overflow(std::uintptr_t fault_address) noexcept {
 }
 
 #if REDIS_LINUX
+// siginfo_t, sigset_t and stack_t below are <signal.h>'s, and pthread_attr_t
+// <pthread.h>'s; glibc declares them in bits/ headers, which the include
+// cleaner asks for instead.
+
 /// The system call the sandbox refused, by number and, when known, name.
 REDIS_NO_SANITIZE_ADDRESS void
+// <signal.h>, see above
+// NOLINTNEXTLINE(misc-include-cleaner)
 report_refused_call(const siginfo_t &info) noexcept {
 	out("Refused system call: ");
+	// <signal.h>
+	// NOLINTNEXTLINE(misc-include-cleaner)
 	const std::string_view name = os::syscall_name(info.si_syscall);
 	out(name.empty() ? std::string_view{"unknown"} : name);
 	out(" (");
@@ -425,9 +478,14 @@ report_refused_call(const siginfo_t &info) noexcept {
 /// a libc call): give up on it and die with a core dump, which is what a
 /// crash with no report would have done.
 void on_report_timeout(int /*sig*/) {
-	::signal(SIGABRT, SIG_DFL);
-	::abort();
+	// Nothing to do if it fails: abort() still ends the process.
+	(void)::signal(SIGABRT, SIG_DFL);
+	std::abort();
 }
+
+/// The exit status a shell gives a process a signal ended: this plus the
+/// signal's number.
+constexpr int SIGNAL_EXIT_BASE = 128;
 
 /// End the process of \p sig, as if no handler had been installed: with its
 /// default action (a core dump where enabled), on this thread (DX-97).
@@ -436,12 +494,13 @@ void on_report_timeout(int /*sig*/) {
 	action.sa_handler = SIG_DFL;
 	sigemptyset(&action.sa_mask);
 	::sigaction(sig, &action, nullptr);
-	sigset_t unblock;
+	sigset_t unblock; // NOLINT(misc-include-cleaner): <signal.h>
 	sigemptyset(&unblock);
 	sigaddset(&unblock, sig);
 	::pthread_sigmask(SIG_UNBLOCK, &unblock, nullptr);
-	::raise(sig);
-	::_exit(128 + sig); // only if the signal did not end the process
+	(void)::raise(sig); // a failure falls through to the _exit()
+	::_exit(SIGNAL_EXIT_BASE +
+			sig);       // only if the signal did not end the process
 }
 
 REDIS_NO_SANITIZE_ADDRESS void write_report(int sig, const siginfo_t *info,
@@ -458,9 +517,11 @@ REDIS_NO_SANITIZE_ADDRESS void write_report(int sig, const siginfo_t *info,
 		out("\n");
 	}
 	if ((sig == SIGSEGV || sig == SIGBUS) && info != nullptr) {
+		// the address, to compare and print; si_addr is <signal.h>'s
+		// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,misc-include-cleaner)
 		const auto fault = reinterpret_cast<std::uintptr_t>(info->si_addr);
 		out("Fault address: ");
-		out_number(fault, 16);
+		out_number(fault, HEXADECIMAL);
 		out("\n");
 		// DX-84: a fault at the end of the stack is the stack running out,
 		// not a wild pointer.
@@ -520,11 +581,15 @@ void record_stack_bounds() noexcept {
 	if (const long page = ::sysconf(_SC_PAGESIZE); page > 0)
 		guard_page_size = static_cast<std::uintptr_t>(page);
 #if REDIS_LINUX
+	// <pthread.h>, see report_refused_call
+	// NOLINTNEXTLINE(misc-include-cleaner)
 	pthread_attr_t attr;
 	if (::pthread_getattr_np(::pthread_self(), &attr) != 0) return;
 	void *low        = nullptr;
 	std::size_t size = 0;
 	if (::pthread_attr_getstack(&attr, &low, &size) == 0)
+		// an address to compare
+		// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
 		stack_low = reinterpret_cast<std::uintptr_t>(low);
 	::pthread_attr_destroy(&attr);
 #elif REDIS_APPLE
@@ -540,12 +605,14 @@ void record_stack_bounds() noexcept {
 /// time in the handler, where the dynamic loader's lock may be held (the
 /// Release configuration is not linked with -z now).
 void warm_up_report() {
-#ifdef REDIS_HAVE_BACKTRACE
+#if REDIS_HAS_EXECINFO
 	// The first call also loads the unwinder, which allocates.
 	std::array<void *, 1> frames{};
 	(void)::backtrace(frames.data(), 1);
 #endif
 	detail::FrameRecord record{};
+	// any readable address will do
+	// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
 	(void)read_frame_record(reinterpret_cast<std::uintptr_t>(&record), record);
 	write_fd(log_fd.get(), {});
 	(void)::getpid();
@@ -565,10 +632,14 @@ void warm_up_report() {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Winfinite-recursion"
 
+/// Each frame's share of the overflow: several frames per guard page.
+constexpr std::size_t OVERFLOW_FRAME_SIZE = 1024;
+
+// the overflow is the point
+// NOLINTNEXTLINE(misc-no-recursion)
 [[gnu::noinline]] int recurse_forever(int depth) {
-	volatile char buffer[1024];
-	for (std::size_t i = 0; i < sizeof(buffer); ++i)
-		buffer[i] = static_cast<char>(depth);
+	volatile char buffer[OVERFLOW_FRAME_SIZE];
+	for (volatile char &byte : buffer) byte = static_cast<char>(depth);
 	const int result = recurse_forever(depth + 1);
 	buffer[1]        = static_cast<char>(result);
 	return buffer[0] + buffer[1];
@@ -589,40 +660,56 @@ void run_crash_seams() {
 	// A synchronous SIGSEGV, as a real crash is, unlike a kill() from outside,
 	// which ThreadSanitizer may hold back.
 	if (is_seam_set("REDIS_TEST_CRASH_FAULT"))
-		*reinterpret_cast<volatile int *>(seam_fault_address) =
-			0; // NOLINT(performance-no-int-to-ptr): the seam's fault
+		// the seam's fault, at an address no object has
+		// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
+		*reinterpret_cast<volatile int *>(seam_fault_address) = 0;
 	if (is_seam_set("REDIS_TEST_CRASH_VERIFY"))
 		REDIS_VERIFY(seam_fault_address == 0, "the crash test seam");
 	if (is_seam_set("REDIS_TEST_CRASH_TRAP")) __builtin_trap();
 }
 
-} // namespace
+/// The crash log's permissions: rw-r--r--, like the server's other logs.
+constexpr mode_t LOG_FILE_MODE = 0644;
 
-void install_crash_handler(const std::filesystem::path &log_file) {
-	is_stalling_report = is_seam_set("REDIS_TEST_CRASH_REPORT_HANG");
-
+/// Open the crash log, appending, unless \p log_file is empty.
+void open_crash_log(const std::filesystem::path &log_file) {
 	if (!log_file.empty())
+		// POSIX open()
+		// NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
 		log_fd = os::Fd::adopt(::open(log_file.c_str(),
 									  O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC,
-									  0644));
+									  LOG_FILE_MODE));
 	// A BGSAVE child closes what it inherited; it must keep this one, or its
 	// crash report would go nowhere, or into whatever file reused the number
 	// (the snapshot it is writing).
 	os::keep_open_in_children(log_fd);
+}
 
+/// Open what read_frame_record() reads the stack through.
+void open_memory_reader() {
 #if REDIS_LINUX
 	// Before the sandbox, which would refuse it later (ADR-0014).
+	// POSIX open()
+	// NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
 	memory_fd = os::Fd::adopt(::open("/proc/self/mem", O_RDONLY | O_CLOEXEC));
 	memory_fd_owner = ::getpid();
 #endif
-	collect_binaries();
-	warm_up_report();
+}
 
+/// Give the installing thread the alternate stack a stack overflow is
+/// reported from.
+void install_alt_stack() noexcept {
+	// <signal.h>, see report_refused_call
+	// NOLINTNEXTLINE(misc-include-cleaner)
 	stack_t stack{};
 	stack.ss_sp   = alt_stack.data();
 	stack.ss_size = alt_stack.size();
 	::sigaltstack(&stack, nullptr);
+}
 
+/// on_fatal_signal() for every fatal signal, and on_report_timeout() for the
+/// alarm that bounds the report.
+void install_signal_handlers() noexcept {
 	struct sigaction action{};
 	action.sa_sigaction = on_fatal_signal;
 	// SA_* are unsigned; sa_flags is an int and SA_RESETHAND sets its top bit.
@@ -636,7 +723,18 @@ void install_crash_handler(const std::filesystem::path &log_file) {
 	timeout.sa_flags   = static_cast<int>(SA_RESETHAND | SA_ONSTACK);
 	sigemptyset(&timeout.sa_mask);
 	::sigaction(SIGALRM, &timeout, nullptr);
+}
 
+} // namespace
+
+void install_crash_handler(const std::filesystem::path &log_file) {
+	is_stalling_report = is_seam_set("REDIS_TEST_CRASH_REPORT_HANG");
+	open_crash_log(log_file);
+	open_memory_reader();
+	collect_binaries();
+	warm_up_report();
+	install_alt_stack();
+	install_signal_handlers();
 	std::set_terminate(on_terminate);
 
 	record_stack_bounds();

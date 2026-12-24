@@ -1,7 +1,7 @@
 #include "lifecycle.hpp"
 
 #include "channels.hpp"
-#include "core/chrono/date_time.hpp"
+#include "core/chrono/wall_clock.hpp"
 #include "settings.hpp"
 
 #include <fmt/base.h>
@@ -19,6 +19,7 @@
 #include <spdlog/spdlog.h>
 
 #include <chrono>
+#include <cstddef>
 #include <exception>
 #include <memory>
 #include <string>
@@ -31,7 +32,7 @@ namespace {
 
 /**
  * @brief One JSON object per line: @c {"ts_ms":...,"level":"...",
- *        "logger":"...","msg":"..."}.
+ *        "logger":"...","thread":...,"msg":"..."}.
  *
  * @c msg.payload is the one field that can legitimately contain a quote, a
  * backslash or a newline - log lines quote client keys - so it is the one
@@ -45,12 +46,14 @@ public:
 	void format(const spdlog::details::log_msg &msg,
 				spdlog::memory_buf_t &dest) final {
 		const auto epoch_ms =
-			DateTime::from_std_time_point(msg.time).to_msecs_since_epoch();
-		fmt::format_to(fmt::appender(dest),
-					   R"({{"ts_ms":{},"level":"{}","logger":"{}","msg":")",
-					   epoch_ms,
-					   spdlog::level::to_string_view(msg.level),
-					   msg.logger_name);
+			WallClock::from_sys(msg.time).time_since_epoch().count();
+		fmt::format_to(
+			fmt::appender(dest),
+			R"({{"ts_ms":{},"level":"{}","logger":"{}","thread":{},"msg":")",
+			epoch_ms,
+			spdlog::level::to_string_view(msg.level),
+			msg.logger_name,
+			msg.thread_id);
 		escape_json(msg.payload, dest);
 		fmt::format_to(fmt::appender(dest), "\"}}\n");
 	}
@@ -64,6 +67,8 @@ private:
 	///        unescaped turned into their escape sequence.
 	static void escape_json(spdlog::string_view_t text,
 							spdlog::memory_buf_t &dest) {
+		// Below it lies the C0 control range.
+		constexpr unsigned char FIRST_PRINTABLE = 0x20;
 		for (const char c : text) {
 			switch (c) {
 			case '"': fmt::format_to(fmt::appender(dest), "\\\""); break;
@@ -74,7 +79,7 @@ private:
 			default:
 				// The rest of the C0 control range is not legal inside a JSON
 				// string unescaped.
-				if (static_cast<unsigned char>(c) < 0x20)
+				if (static_cast<unsigned char>(c) < FIRST_PRINTABLE)
 					fmt::format_to(fmt::appender(dest),
 								   "\\u{:04x}",
 								   static_cast<unsigned char>(c));
@@ -88,7 +93,7 @@ private:
 ///        from "was it what you asked for".
 struct level_choice {
 	spdlog::level::level_enum level = spdlog::level::info;
-	bool is_recognised                 = true;
+	bool is_recognised              = true;
 };
 
 /**
@@ -99,7 +104,7 @@ struct level_choice {
  * silencing the log - one wrong character in REDIS_LOGLEVEL and the server
  * runs with logging disabled and says nothing about it.
  */
-[[nodiscard]] level_choice read_level(const std::string &name) {
+level_choice read_level(const std::string &name) {
 	const auto parsed = spdlog::level::from_str(name);
 	if (parsed != spdlog::level::off || name == "off")
 		return {.level = parsed, .is_recognised = true};
@@ -117,8 +122,8 @@ struct level_choice {
  * spdlog's built-in logger, which writes to stdout. The caller emits it once
  * the real logger is in place.
  */
-[[nodiscard]] std::vector<spdlog::sink_ptr> make_sinks(const settings &config,
-													   std::string &degraded) {
+std::vector<spdlog::sink_ptr> make_sinks(const settings &config,
+										 std::string &degraded) {
 	std::vector<spdlog::sink_ptr> sinks;
 	sinks.push_back(std::make_shared<spdlog::sinks::stderr_color_sink_mt>());
 
@@ -147,13 +152,12 @@ struct level_choice {
  * @note @c async_logger overrides @c clone, so the channels derived from this
  *       logger are asynchronous too.
  */
-[[nodiscard]] std::shared_ptr<spdlog::logger>
+std::shared_ptr<spdlog::logger>
 make_logger_object(const settings &config,
 				   std::vector<spdlog::sink_ptr> sinks) {
 	if (!config.is_async)
-		return std::make_shared<spdlog::logger>(config.logger_name,
-												sinks.begin(),
-												sinks.end());
+		return std::make_shared<spdlog::logger>(
+			config.logger_name, sinks.begin(), sinks.end());
 
 	// Before the logger, which holds the pool by shared_ptr. A second `init`
 	// installs a fresh pool and leaves the previous one alive for as long as
@@ -169,16 +173,17 @@ make_logger_object(const settings &config,
 
 /// @brief Assemble a logger over @p sinks with @p config's presentation and
 ///        buffering policy. Does not install it.
-[[nodiscard]] std::shared_ptr<spdlog::logger>
-make_logger(const settings &config, std::vector<spdlog::sink_ptr> sinks,
-			spdlog::level::level_enum level) {
+std::shared_ptr<spdlog::logger> make_logger(const settings &config,
+											std::vector<spdlog::sink_ptr> sinks,
+											spdlog::level::level_enum level) {
 	auto logger = make_logger_object(config, std::move(sinks));
 	if (config.is_structured) {
 		logger->set_formatter(std::make_unique<json_line_formatter>());
 	} else {
 		// %^…%$ colours the console sink; the file sink ignores the markers.
-		// %n is the logger's name, so every line says which channel wrote it.
-		logger->set_pattern("%^[%T.%e] [%n] [%l]%$ %v");
+		// %n is the logger's name, so every line says which channel wrote it;
+		// %t the thread that wrote it, which is what a race is about (DX-112).
+		logger->set_pattern("%^[%T.%e] [%n] [%l]%$ [t:%t] %v");
 	}
 	logger->set_level(level);
 	logger->flush_on(spdlog::level::warn);

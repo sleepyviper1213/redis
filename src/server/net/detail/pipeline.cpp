@@ -2,19 +2,23 @@
 
 #include "common/resp/parser.hpp"
 #include "common/resp/request.hpp"
+#include "common/resp/value.hpp"
 #include "common/store/database.hpp" // IWYU pragma: keep (db.size(), db.prefetch())
 #include "common/store/database_fwd.hpp"
 #include "core/config.hpp"
 #include "core/utils/realtime.hpp"
+#include "server/commands/args.hpp"
 #include "server/commands/command.hpp"
 #include "server/commands/handler.hpp"
 #include "server/net/net_error.hpp"
 #include "server/persistence/append_only_file.hpp"
 
+#include <fmt/base.h>
 #include <fmt/format.h>
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <optional>
 #include <string>

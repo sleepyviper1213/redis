@@ -5,16 +5,18 @@
 #include "core/config.hpp"
 
 #include <fmt/format.h>
-#include <fmt/std.h>
+#include <fmt/std.h> // IWYU pragma: keep (formats std::filesystem::path)
+
+#include <string>
+#include <string_view>
 
 namespace redis::os {
 
 std::string display(const SandboxError &error) {
 	switch (error.kind) {
 	case SandboxKind::CannotOpenPath:
-		return fmt::format("sandbox: cannot open {}: {}",
-						   error.path,
-						   error.cause.message());
+		return fmt::format(
+			"sandbox: cannot open {}: {}", error.path, error.cause.message());
 	case SandboxKind::Landlock:
 		return fmt::format("sandbox: Landlock failed: {}",
 						   error.cause.message());

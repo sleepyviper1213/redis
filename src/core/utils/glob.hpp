@@ -18,7 +18,7 @@ namespace redis {
  * Runs in O(|pattern| * |text|) worst case: `*` backtracks only to the most
  * recent star, never recursively.
  */
-REDIS_ATTRIBUTE(nodiscard("the match is the result"), pure) bool
+[[nodiscard]] REDIS_PURE_FN bool
 is_glob_match(std::string_view pattern, std::string_view text) noexcept;
 
 } // namespace redis

@@ -7,23 +7,15 @@
  * fails the test instead of hanging the run.
  */
 
-#include "core/size_units.hpp"
-
-#include <boost/asio/buffer.hpp>
+#include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
-#include <boost/asio/ip/address.hpp>
 #include <boost/asio/ip/tcp.hpp>
-#include <boost/asio/post.hpp>
-#include <boost/asio/write.hpp>
-#include <fmt/format.h>
 #include <stdexec/execution.hpp>
 
-#include <array>
 #include <chrono>
 #include <cstddef>
-#include <cstdio>
-#include <cstdlib>
+#include <cstdint>
 #include <future>
 #include <string>
 #include <string_view>
@@ -45,17 +37,12 @@ inline constexpr std::string_view PONG = "+PONG\r\n";
  */
 class RunningContext {
 public:
-	explicit RunningContext(unsigned threads = 1)
-		: work_(boost::asio::make_work_guard(io_)) {
-		threads_.reserve(threads);
-		for (unsigned i = 0; i < threads; ++i)
-			threads_.emplace_back([this] { io_.run(); });
-	}
+	explicit RunningContext(unsigned threads = 1);
 
 	RunningContext(const RunningContext &)            = delete;
 	RunningContext &operator=(const RunningContext &) = delete;
 
-	~RunningContext() { work_.reset(); } // threads_ join as they go
+	~RunningContext(); // threads_ join as they go
 
 	/**
 	 * \brief Let the threads return once the context runs out of work, and
@@ -66,14 +53,15 @@ public:
 	 * while they are destroyed. Hangs if something never stops; afterwards
 	 * nothing runs the context.
 	 */
-	void join() {
-		work_.reset();
-		threads_.clear(); // a jthread joins when destroyed
+	void join();
+
+	[[nodiscard]]
+	boost::asio::io_context &io() noexcept {
+		return io_;
 	}
 
-	[[nodiscard]] boost::asio::io_context &io() noexcept { return io_; }
-
-	[[nodiscard]] boost::asio::any_io_executor executor() noexcept {
+	[[nodiscard]]
+	boost::asio::any_io_executor executor() noexcept {
 		return io_.get_executor();
 	}
 
@@ -85,7 +73,7 @@ private:
 };
 
 /// How a client's wait for the server ended.
-enum class Heard { Data, Closed, Silence };
+enum class Heard : std::uint8_t { Data, Closed, Silence };
 
 /**
  * \brief A client of the server under test, on 127.0.0.1.
@@ -96,92 +84,35 @@ enum class Heard { Data, Closed, Silence };
 class Client {
 public:
 	/// Connects to \p port; throws if the connection is refused.
-	Client(boost::asio::io_context &io, boost::asio::ip::port_type port)
-		: socket_(io) {
-		socket_.connect({boost::asio::ip::make_address("127.0.0.1"), port});
-	}
+	Client(boost::asio::io_context &io, boost::asio::ip::port_type port);
 
-	void send(std::string_view bytes) {
-		boost::asio::write(socket_,
-						   boost::asio::buffer(bytes.data(), bytes.size()));
-	}
+	void send(std::string_view bytes);
 
 	/// Waits up to \p limit for the server to send something (into \p data)
 	/// or hang up.
-	Heard listen(std::chrono::milliseconds limit, std::string &data) {
-		std::array<char, 64 * KiB> chunk{};
-		std::promise<std::pair<boost::system::error_code, size_t>> done;
-		auto result = done.get_future();
-		socket_.async_read_some(boost::asio::buffer(chunk),
-								[&](boost::system::error_code ec, size_t n) {
-									done.set_value({ec, n});
-								});
-		if (result.wait_for(limit) != std::future_status::ready) {
-			// Cancelling completes the read handler, which touches `done`.
-			boost::asio::post(socket_.get_executor(),
-							  [this] { socket_.cancel(); });
-			result.wait();
-			return Heard::Silence;
-		}
-		const auto [ec, n] = result.get();
-		if (ec) return Heard::Closed;
-		data.assign(chunk.data(), n);
-		return Heard::Data;
-	}
+	Heard listen(std::chrono::milliseconds limit, std::string &data);
 
 	/// Reads until \p total bytes have arrived or \p limit passes; returns
 	/// whatever arrived.
-	std::string read_exactly(size_t total, std::chrono::milliseconds limit) {
-		std::string received;
-		const auto deadline = std::chrono::steady_clock::now() + limit;
-		while (received.size() < total) {
-			const auto left = remaining(deadline);
-			if (left <= std::chrono::milliseconds::zero()) break;
-			std::string part;
-			if (listen(left, part) != Heard::Data) break;
-			received += part;
-		}
-		return received;
-	}
+	std::string read_exactly(size_t total, std::chrono::milliseconds limit);
 
 	/// Sends a PING; true if the PONG comes back within a generous deadline.
-	bool ping_answered() {
-		using namespace std::chrono_literals;
-		send(PING);
-		std::string data;
-		return listen(2s, data) == Heard::Data && data == PONG;
-	}
+	bool is_ping_answered();
 
 	/// True if the server hangs up within \p limit; whatever it still sends
 	/// before that is skipped.
-	bool hangs_up_within(std::chrono::milliseconds limit) {
-		const auto deadline = std::chrono::steady_clock::now() + limit;
-		for (;;) {
-			const auto left = remaining(deadline);
-			if (left <= std::chrono::milliseconds::zero()) return false;
-			std::string skipped;
-			switch (listen(left, skipped)) {
-			case Heard::Closed: return true;
-			case Heard::Silence: return false;
-			case Heard::Data: break;
-			}
-		}
-	}
+	bool hangs_up_within(std::chrono::milliseconds limit);
 
-	void close() {
-		boost::system::error_code ignored;
-		socket_.close(ignored);
-	}
+	void close();
 
 private:
-	static std::chrono::milliseconds
-	remaining(std::chrono::steady_clock::time_point deadline) {
-		return std::chrono::duration_cast<std::chrono::milliseconds>(
-			deadline - std::chrono::steady_clock::now());
-	}
-
 	boost::asio::ip::tcp::socket socket_;
 };
+
+/// Ends the run with a message naming \p what: it did not finish within
+/// \p limit. For require_finishes_within().
+[[noreturn]] void end_run_unfinished(std::string_view what,
+									 std::chrono::milliseconds limit);
 
 /**
  * \brief Waits up to \p limit for \p sender to complete; \p what names it in
@@ -199,18 +130,12 @@ void require_finishes_within(Sender sender, std::chrono::milliseconds limit,
 							 std::string_view what) {
 	std::promise<void> done;
 	auto finished = done.get_future();
-	std::jthread waiter([&done, sender = std::move(sender)]() mutable {
+	const std::jthread waiter([&done, sender = std::move(sender)]() mutable {
 		stdexec::sync_wait(std::move(sender));
 		done.set_value();
 	});
 	if (finished.wait_for(limit) == std::future_status::ready) return;
-	fmt::println(stderr,
-				 "{} did not finish within {} ms: ending the run rather than "
-				 "hang",
-				 what,
-				 limit.count());
-	std::fflush(stderr);
-	std::abort();
+	end_run_unfinished(what, limit);
 }
 
 } // namespace redis::test

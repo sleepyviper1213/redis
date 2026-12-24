@@ -77,6 +77,48 @@ For a top-level build, the CMake options default to:
 
 The development trees set `REDIS_SANITIZER=AUTO`; the plain trees list their own families (`Thread;Undefined`, plus `Realtime` on Clang and macOS); the fuzz tree says `Address`; the coverage, analysis and jemalloc presets say `OFF`.
 
+## Static analysis
+
+The `x86_64-linux-gnu-clang-analysis` preset runs clang-tidy (`.clang-tidy`,
+with `test/.clang-tidy` layered over it for tests) and cppcheck as compiler
+launchers, so building the tree is analysing it. The target is a clean log:
+every warning is either fixed or covered by one of the rules below.
+
+Checks turned off, and why:
+
+| Check | Where | Why |
+|-------|-------|-----|
+| `cppcoreguidelines-pro-bounds-avoid-unchecked-container-access` | everywhere | `REDIS_HARDENING` is on by default, so `_GLIBCXX_ASSERTIONS` or libc++ hardening bounds-checks every `operator[]` in every tested tree. The suggested replacements (`.at()`, `gsl::at`) throw, which the error policy keeps for crashes only |
+| `cppcoreguidelines-avoid-magic-numbers`, `readability-magic-numbers` | tests | A test's literals are its specification: `CHECK(len == 7)` reads better than a constant defined elsewhere. Source code names its constants |
+
+Options set for tests: `bugprone-unchecked-optional-access.IgnoreValueCalls`,
+so a test reads an optional with `.value()` after checking it with `REQUIRE`
+(Catch2's macros hide the check from the analyser; a wrong `.value()` throws
+and fails the test).
+
+`misc-include-cleaner` ignores Boost and CTRE headers (`IgnoreHeaders`): neither marks
+IWYU exports, so the check can only name their internal headers.
+
+Durations are spelled with their types (`std::chrono::milliseconds{50}`), not
+chrono literals (`50ms`): `misc-include-cleaner` knows no header that provides
+the literal operators, so a literal is always reported and `<chrono>` then
+counts as unused.
+
+A warning that the code is right to trigger (a union in the object
+representation, pointer arithmetic inside the dynamic string, a C API that
+takes varargs) is silenced at that spot with `// NOLINT(check): reason`, or
+`NOLINTBEGIN`/`NOLINTEND` around a block, never by turning the check off.
+
+To run clang-tidy on Windows against the MinGW tree:
+
+```powershell
+clang-tidy -p build/x86_64-w64-mingw32-gcc --extra-arg=--target=x86_64-w64-windows-gnu `
+    --extra-arg=-Wno-unknown-warning-option --extra-arg=-Wno-unused-command-line-argument `
+    --extra-arg=-fsized-deallocation --removed-arg=-fconcepts-diagnostics-depth=10 <file.cpp>
+```
+
+Linux-only files (`*_posix.cpp`, `*_linux.cpp`) are checked by CI only.
+
 ## Profiling
 
 RelWithDebInfo in the development tree carries ASan and UBSan, so it is the wrong

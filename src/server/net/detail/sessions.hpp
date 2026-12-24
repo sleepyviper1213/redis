@@ -1,10 +1,13 @@
 #pragma once
 
 #include "asio_context.hpp"
+#include "server/log_channels.hpp"
 #include "session.hpp"
 
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <fmt/format.h>
+#include <spdlog/logger.h>
 #include <stdexec/execution.hpp>
 
 #include <memory>
@@ -42,16 +45,38 @@ public:
 	/// Cancels every session, each of which also closes its socket, so that
 	/// no pending operation can keep drained() waiting (see CloseSocketOnStop).
 	/// May be called from any thread, more than once.
-	void stop() noexcept { scope_.request_stop(); }
+	void stop() noexcept {
+		trace("stopping every session, {} live", Session::live());
+		scope_.request_stop();
+	}
 
 	/// Completes once every session has finished. Only meaningful after
 	/// stop(), or once every client has left.
-	[[nodiscard]] stdexec::sender auto drained() noexcept {
+	[[nodiscard("nothing waits for the sessions until the sender is started")]]
+	stdexec::sender auto drained() noexcept {
 		return stdexec::starts_on(drain_context_.get_scheduler(),
-								  scope_.join());
+								  stdexec::just() | stdexec::then([] {
+									  trace("draining, {} live",
+											Session::live());
+								  }) | stdexec::let_value([this] {
+									  return scope_.join();
+								  })) |
+			   stdexec::then(
+				   [] { trace("drained, {} live", Session::live()); });
 	}
 
 private:
+	/// A trace line about all the sessions (DX-114). Never throws: stop() is
+	/// noexcept, and a line that cannot be logged is not worth ending for.
+	template <typename... Args>
+	static void trace(fmt::format_string<Args...> text,
+					  Args &&...args) noexcept {
+		try {
+			logging::logger_for(logging::channel::net)
+				.trace(text, std::forward<Args>(args)...);
+		} catch (...) {} // NOLINT(bugprone-empty-catch)
+	}
+
 	AsioContext drain_context_;
 	stdexec::counting_scope scope_;
 };

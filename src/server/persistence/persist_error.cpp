@@ -1,12 +1,18 @@
 #include "persist_error.hpp"
 
 #include "common/resp/parser.hpp"
+#include "core/os/save_error.hpp"
 
 #include <fmt/format.h>
-#include <fmt/std.h>
+#include <fmt/std.h> // IWYU pragma: keep (formats std::filesystem::path)
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
 
 namespace redis::persistence {
 namespace {
@@ -55,7 +61,17 @@ PersistError to_persist_error(const os::SaveError &error) {
 						.quoted = error.quoted};
 }
 
-std::string display(const PersistError &error) {
+PersistError io_failure(PersistKind kind, std::filesystem::path path,
+						std::error_code cause) {
+	return PersistError{.kind = kind, .cause = cause, .path = std::move(path)};
+}
+
+namespace {
+constexpr std::string_view UNKNOWN_ERROR = "persistence error";
+
+/// A file, directory or lock that could not be used, or a file that could not
+/// be replaced.
+std::string display_file(const PersistError &error) {
 	const auto &path = error.path;
 	switch (error.kind) {
 	case CannotCreate:
@@ -63,23 +79,19 @@ std::string display(const PersistError &error) {
 	case CannotOpen:
 		return fmt::format("cannot open {}{}", path, because(error));
 	case CannotOpenForAppend:
-		return fmt::format("cannot open {} for appending{}",
-						   path,
-						   because(error));
+		return fmt::format(
+			"cannot open {} for appending{}", path, because(error));
 	case CannotRead:
 		return fmt::format("cannot read {}{}", path, because(error));
 	case CannotSize:
 		return fmt::format("cannot get the size of {}{}", path, because(error));
 	case CannotTruncate:
 		return fmt::format("cannot truncate {}{}", path, because(error));
-
 	case InUse:
 		return fmt::format(
-			"{} is in use by another server; refusing to share it",
-			path);
+			"{} is in use by another server; refusing to share it", path);
 	case CannotLock:
 		return fmt::format("cannot lock {}{}", path, because(error));
-
 	case SaveCreate:
 	case SaveWrite:
 	case SaveSync:
@@ -89,7 +101,14 @@ std::string display(const PersistError &error) {
 						   path,
 						   save_step(error.kind),
 						   because(error));
+	default: return std::string(UNKNOWN_ERROR);
+	}
+}
 
+/// A snapshot that could not be written or read.
+std::string display_snapshot(const PersistError &error) {
+	const auto &path = error.path;
+	switch (error.kind) {
 	case SnapshotEncode:
 		return fmt::format("saving {} failed: {}",
 						   path,
@@ -102,23 +121,27 @@ std::string display(const PersistError &error) {
 						   error.at,
 						   error.code);
 	case SnapshotCorrupt:
-		return fmt::format("{} is corrupt or truncated: {}",
-						   path,
-						   error.quoted);
+		return fmt::format(
+			"{} is corrupt or truncated: {}", path, error.quoted);
+	default: return std::string(UNKNOWN_ERROR);
+	}
+}
 
+/// The AOF's manifest or log.
+std::string display_aof(const PersistError &error) {
+	const auto &path = error.path;
+	switch (error.kind) {
 	case ManifestBadBase:
 		return fmt::format("{}: bad base file name '{}'", path, error.quoted);
 	case ManifestBadIncr:
-		return fmt::format("{}: bad incremental file name '{}'",
-						   path,
-						   error.quoted);
+		return fmt::format(
+			"{}: bad incremental file name '{}'", path, error.quoted);
 	case ManifestBadSeq:
 		return fmt::format("{}: bad seq '{}'", path, error.quoted);
 	case ManifestUnknownEntry:
 		return fmt::format("{}: unknown entry '{}'", path, error.quoted);
 	case ManifestNoIncr:
 		return fmt::format("{} lists no incremental file", path);
-
 	case LogCorrupt:
 		return fmt::format("{} is corrupt at byte {}: {}",
 						   path,
@@ -127,13 +150,35 @@ std::string display(const PersistError &error) {
 	case LogTornInside:
 		return fmt::format("{} ends in the middle of a command", path);
 	case CannotWriteLog: return "cannot write the AOF";
+	default: return std::string(UNKNOWN_ERROR);
+	}
+}
+} // namespace
+
+std::string display(const PersistError &error) {
+	switch (error.kind) {
+	case SnapshotEncode:
+	case NotASnapshot:
+	case SnapshotVersion:
+	case SnapshotCorrupt: return display_snapshot(error);
+
+	case ManifestBadBase:
+	case ManifestBadIncr:
+	case ManifestBadSeq:
+	case ManifestUnknownEntry:
+	case ManifestNoIncr:
+	case LogCorrupt:
+	case LogTornInside:
+	case CannotWriteLog: return display_aof(error);
 
 	case SaveInProgress: return "Background save already in progress";
 	case RewriteInProgress:
 		return "Background append only file rewriting already in progress";
 	case CannotFork: return fmt::format("Can't fork{}", because(error));
+
+	// The files, the lock, and replacing a file.
+	default: return display_file(error);
 	}
-	return "persistence error";
 }
 
 } // namespace redis::persistence

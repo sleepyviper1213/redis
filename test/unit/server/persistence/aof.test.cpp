@@ -1,66 +1,51 @@
-#include "core/config.hpp"
-#include "../commands/commands.fixture.hpp"
 #include "common/resp/value.hpp"
 #include "common/store/database.hpp"
+#include "common/store/database_fwd.hpp"
 #include "core/chrono/deadline_timer.hpp"
 #include "core/chrono/elapsed_timer.hpp"
+#include "core/config.hpp"
+#include "server/commands/args.hpp"
 #include "server/commands/command.hpp"
 #include "server/commands/handler.hpp"
+#include "server/memory_limit.hpp"
+#include "server/memory_limit_settings.hpp"
+#include "server/persistence/aof_config.hpp"
 #include "server/persistence/append_only_file.hpp"
+#include "server/persistence/persist_error.hpp"
 #include "server/persistence/snapshot_manager.hpp"
+#include "support/command_server.hpp"
+#include "support/temp_file.hpp"
+#include "support/wait.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <fmt/base.h>
 #include <fmt/format.h>
 
 #include <array>
-#include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
+#include <ios>
 #include <iterator>
 #include <optional>
-#include <sstream>
+#include <set>
 #include <stdexcept>
 #include <string>
-#include <thread>
+#include <system_error>
 #include <vector>
 
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::StartsWith;
 
 using namespace redis;
-using namespace std::chrono_literals;
 namespace fs = std::filesystem;
 
 namespace {
-
-/// A unique directory in the system temp directory, removed on destruction.
-class TempDir {
-public:
-	TempDir() {
-		static std::atomic<int> counter{0};
-		path_ =
-			fs::temp_directory_path() /
-			fmt::format(
-				"redis_aof_test_{}_{}",
-				counter++,
-				std::chrono::steady_clock::now().time_since_epoch().count());
-	}
-
-	TempDir(const TempDir &)            = delete;
-	TempDir &operator=(const TempDir &) = delete;
-
-	~TempDir() {
-		std::error_code ignored;
-		fs::remove_all(path_, ignored);
-	}
-
-	[[nodiscard]] const fs::path &path() const { return path_; }
-
-private:
-	fs::path path_;
-};
 
 /// DISCARDTHENTHROW: calls discard(), then throws what the dispatcher does
 /// not catch, so the command never reaches command_ran().
@@ -70,7 +55,8 @@ resp::Value discard_then_throw(CommandContext &ctx, Args /*args*/) {
 }
 
 constexpr std::array TEST_COMMANDS{
-	CommandInfo{.name = "DISCARDTHENTHROW", .fn = discard_then_throw, .arity = 1},
+	CommandInfo{
+		.name = "DISCARDTHENTHROW", .fn = discard_then_throw, .arity = 1},
 };
 
 /// A keyspace logging to (and loaded from) the append-only files in \p dir.
@@ -83,7 +69,7 @@ struct AofServer {
 
 	/// Replay the files; separate from the constructor so a test can look at
 	/// the failure.
-	[[nodiscard]] std::expected<void, persistence::PersistError> start() {
+	std::expected<void, persistence::PersistError> start() {
 		return aof.load(ctx, handler);
 	}
 
@@ -95,28 +81,37 @@ struct AofServer {
 	}
 
 	/// What the newest incremental file holds.
-	[[nodiscard]] std::string log() const {
-		std::ifstream const in(aof.files().back(), std::ios::binary);
-		std::ostringstream content;
-		content << in.rdbuf();
-		return content.str();
-	}
+	std::string log() const { return test::contents_of(aof.files().back()); }
 
 	Database db;
 	SnapshotManager persistence;
 	CommandHandler handler{TEST_COMMANDS};
-	CommandContext ctx{.db=db, .persistence=persistence};
+	CommandContext ctx{.db = db, .persistence = persistence};
 	AppendOnlyFile aof;
 };
 
+/// Appends \p argv to \p out as it appears in the log.
+void append_logged(std::string &out, const std::vector<std::string> &argv) {
+	auto to = std::back_inserter(out);
+	fmt::format_to(to, "*{}\r\n", argv.size());
+	for (const auto &arg : argv)
+		fmt::format_to(to, "${}\r\n{}\r\n", arg.size(), arg);
+}
+
 /// A command as it appears in the log.
 std::string logged(const std::vector<std::string> &argv) {
-	std::string out = fmt::format("*{}\r\n", argv.size());
-	for (const auto &arg : argv)
-		fmt::format_to(std::back_inserter(out),
-					   "${}\r\n{}\r\n",
-					   arg.size(),
-					   arg);
+	std::string out;
+	append_logged(out, argv);
+	return out;
+}
+
+/// Several commands as they appear in the log, one after the other. Not an
+/// overload of logged(): a braced pair like {"DEL", "k"} also converts to a
+/// std::string (its iterator-pair constructor), so the call could go wrong.
+std::string
+logged_all(std::initializer_list<std::vector<std::string>> commands) {
+	std::string out;
+	for (const auto &argv : commands) append_logged(out, argv);
 	return out;
 }
 
@@ -132,8 +127,8 @@ struct Restarted : AofServer {
 
 SCENARIO("Write commands are logged", "[aof]") {
 	GIVEN("a server with an append-only file") {
-		TempDir const dir;
-		test::TempFile const snapshot;
+		const test::TempDir dir;
+		const test::TempFile snapshot;
 		AofServer server(dir.path(), snapshot.path());
 		REQUIRE(server.start().has_value());
 
@@ -146,19 +141,18 @@ SCENARIO("Write commands are logged", "[aof]") {
 			CHECK(server.run({"DEL", "a"}) == ":1\r\n");
 
 			THEN("only the writes that succeeded are in the log, in order") {
-				CHECK(server.log() == logged({"SET", "a", "1"}) +
-										  logged({"INCR", "a"}) +
-										  logged({"DEL", "a"}));
+				CHECK(server.log() ==
+					  logged_all(
+						  {{"SET", "a", "1"}, {"INCR", "a"}, {"DEL", "a"}}));
 			}
 		}
 	}
 }
 
-SCENARIO("Commands that cannot be replayed as received",
-		 "[aof]") {
+SCENARIO("Commands that cannot be replayed as received", "[aof]") {
 	GIVEN("a server with an append-only file") {
-		TempDir const dir;
-		test::TempFile const snapshot;
+		const test::TempDir dir;
+		const test::TempFile snapshot;
 		AofServer server(dir.path(), snapshot.path());
 		REQUIRE(server.start().has_value());
 
@@ -189,7 +183,7 @@ SCENARIO("Commands that cannot be replayed as received",
 
 			THEN("the log has DEL") {
 				CHECK(server.log() ==
-					  logged({"SET", "k", "v"}) + logged({"DEL", "k"}));
+					  logged_all({{"SET", "k", "v"}, {"DEL", "k"}}));
 			}
 		}
 
@@ -214,9 +208,9 @@ SCENARIO("Commands that cannot be replayed as received",
 
 SCENARIO("A restart gets back what was logged", "[aof]") {
 	GIVEN("a server that logged every kind of value") {
-		TempDir const dir;
-		test::TempFile const snapshot;
-		std::optional<DateTime> deadline;
+		const test::TempDir dir;
+		const test::TempFile snapshot;
+		std::optional<DeadlineTimer> deadline;
 		{
 			AofServer server(dir.path(), snapshot.path());
 			REQUIRE(server.start().has_value());
@@ -248,7 +242,8 @@ SCENARIO("A restart gets back what was logged", "[aof]") {
 			}
 
 			AND_THEN("the deadline is the original, not one from the restart") {
-				// To the millisecond: one renewed at the restart would be later.
+				// To the millisecond: one renewed at the restart would be
+				// later.
 				CHECK(server.db.expiry("ttl") == deadline);
 			}
 
@@ -263,26 +258,26 @@ SCENARIO("A restart gets back what was logged", "[aof]") {
 	}
 }
 
-// Waits on the real clock: excluded under the sanitizers (DX-93).
-SCENARIO("A replay does not depend on when it runs", "[aof][timing]") {
+SCENARIO("A replay does not depend on when it runs", "[aof]") {
 	GIVEN("a key that expired before the restart, and one that was persisted") {
-		TempDir const dir;
-		test::TempFile const snapshot;
+		const test::TempDir dir;
+		const test::TempFile snapshot;
 		{
 			AofServer server(dir.path(), snapshot.path());
 			REQUIRE(server.start().has_value());
-			// k is alive for the INCR and then made permanent; by the time of
-			// the restart its original deadline has passed.
-			server.run({"SET", "k", "5", "PX", "500"});
+			// The log of commands that ran before k's deadline, replayed after
+			// it: with expiry off, k is alive for the INCR and the PERSIST
+			// although its deadline is in 1970.
+			server.db.set_expiry_enabled(false);
+			server.run({"SET", "k", "5", "PXAT", "1"});
 			REQUIRE(server.run({"INCR", "k"}) == ":6\r\n");
-			server.run({"PERSIST", "k"});
+			REQUIRE(server.run({"PERSIST", "k"}) == ":1\r\n");
+			server.db.set_expiry_enabled(true);
 			// gone is found expired by a read, which logs a DEL; INCR then
 			// starts over from 1.
-			server.run({"SET", "gone", "5", "PX", "1"});
-			std::this_thread::sleep_for(20ms);
-			CHECK(server.run({"GET", "gone"}) == "$-1\r\n");
-			CHECK(server.run({"INCR", "gone"}) == ":1\r\n");
-			std::this_thread::sleep_for(600ms); // k's deadline is behind us now
+			server.run({"SET", "gone", "5", "PXAT", "1"});
+			REQUIRE(server.run({"GET", "gone"}) == "$-1\r\n");
+			REQUIRE(server.run({"INCR", "gone"}) == ":1\r\n");
 		}
 
 		WHEN("TC-116: the files are replayed after the deadlines") {
@@ -298,8 +293,8 @@ SCENARIO("A replay does not depend on when it runs", "[aof][timing]") {
 
 SCENARIO("A log that ends in the middle of a command", "[aof]") {
 	GIVEN("a log with a torn last command") {
-		TempDir const dir;
-		test::TempFile const snapshot;
+		const test::TempDir dir;
+		const test::TempFile snapshot;
 		fs::path incr;
 		std::string whole;
 		{
@@ -326,8 +321,8 @@ SCENARIO("A log that ends in the middle of a command", "[aof]") {
 	}
 
 	GIVEN("a log with a command that cannot be parsed") {
-		TempDir const dir;
-		test::TempFile const snapshot;
+		const test::TempDir dir;
+		const test::TempFile snapshot;
 		fs::path incr;
 		{
 			AofServer server(dir.path(), snapshot.path());
@@ -350,8 +345,8 @@ SCENARIO("A log that ends in the middle of a command", "[aof]") {
 
 SCENARIO("Turning the append-only file on keeps the snapshot", "[aof]") {
 	GIVEN("a snapshot written by a server without AOF") {
-		TempDir const dir;
-		test::TempFile const snapshot;
+		const test::TempDir dir;
+		const test::TempFile snapshot;
 		{
 			test::Server plain;
 			plain.run({"SET", "old", "1"});
@@ -383,26 +378,24 @@ SCENARIO("Rewriting the log", "[aof][rewrite][fork]") {
 	SKIP("BGREWRITEAOF forks, and Windows cannot");
 #else
 	constexpr int INCREMENTS = 100;
-	constexpr int MAX_POLLS  = 500; // of 10 ms each
 	GIVEN("a server with a long log") {
-		const TempDir dir;
+		const test::TempDir dir;
 		const test::TempFile snapshot;
 		WHEN("it is rewritten while commands keep coming") {
 			{
 				AofServer server(dir.path(), snapshot.path());
 				REQUIRE(server.start().has_value());
-				for (int i = 0; i < INCREMENTS; ++i) server.run({"INCR", "counter"});
+				for (int i = 0; i < INCREMENTS; ++i)
+					server.run({"INCR", "counter"});
 				server.run({"SET", "keep", "me"});
 
 				REQUIRE(server.aof.start_rewrite(server.db).has_value());
 				server.run(
 					{"INCR", "counter"}); // after the fork: not in the base
-				for (int i = 0; i < MAX_POLLS && server.aof.is_rewrite_in_progress();
-					 ++i) {
-					std::this_thread::sleep_for(10ms);
+				REQUIRE(test::wait_for([&server] {
 					server.aof.poll();
-				}
-				REQUIRE_FALSE(server.aof.is_rewrite_in_progress());
+					return !server.aof.is_rewrite_in_progress();
+				}));
 
 				THEN("the files are one base and one short incremental log") {
 					const auto files = server.aof.files();
@@ -429,7 +422,8 @@ SCENARIO("A keyspace that tracks its expiry", "[aof][database]") {
 		db.set("k", String("v"));
 		db.set_expiry_enabled(false);
 		db.track_expired(true);
-		(void)db.set_expiry("k", DeadlineTimer::after(-1s));
+		(void)db.set_expiry("k",
+							DeadlineTimer::after(-std::chrono::seconds{1}));
 
 		THEN("the key is kept") {
 			CHECK(db.contains("k"));
@@ -456,7 +450,7 @@ SCENARIO("A manifest cannot point outside the append-only directory",
 		 "[aof][security]") {
 	GIVEN(
 		"a directory with a manifest and a file beside it that must survive") {
-		TempDir dir;
+		test::TempDir dir;
 		test::TempFile snapshot;
 		{
 			AofServer server(dir.path(), snapshot.path());
@@ -492,10 +486,9 @@ SCENARIO("A manifest cannot point outside the append-only directory",
 									 "appendonly..base.snap",
 									 "appendonly.1x.base.snap",
 									 "other.snap"}) {
-				const auto started = start_with(std::string("base ") + name +
-												"\nincr appendonly.1.incr.aof\n"
-												"seq 1\n");
-				THEN(std::string("it is refused: ") + name) {
+				const auto started = start_with(fmt::format(
+					"base {}\nincr appendonly.1.incr.aof\nseq 1\n", name));
+				THEN(fmt::format("it is refused: {}", name)) {
 					REQUIRE_FALSE(started);
 					CHECK(started.error().kind ==
 						  persistence::PersistKind::ManifestBadBase);
@@ -518,8 +511,8 @@ SCENARIO("A manifest cannot point outside the append-only directory",
 
 SCENARIO("One server at a time uses the directory", "[aof][security]") {
 	GIVEN("a server that has started over a directory") {
-		TempDir const dir;
-		test::TempFile const snapshot;
+		const test::TempDir dir;
+		const test::TempFile snapshot;
 		AofServer first(dir.path(), snapshot.path());
 		REQUIRE(first.start().has_value());
 
@@ -549,23 +542,13 @@ SCENARIO("One server at a time uses the directory", "[aof][security]") {
 	}
 }
 
-#if !REDIS_WINDOWS
-namespace {
-std::string contents_of(const fs::path &file) {
-	std::ifstream in(file, std::ios::binary);
-	return {std::istreambuf_iterator<char>(in),
-			std::istreambuf_iterator<char>()};
-}
-} // namespace
-#endif
-
 SCENARIO("The server's files are private, and links are not followed",
 		 "[aof][security]") {
 #if REDIS_WINDOWS
 	SKIP("file modes and symbolic links are not what they are on POSIX");
 #else
 	GIVEN("a file elsewhere that must survive") {
-		const TempDir dir;
+		const test::TempDir dir;
 		const test::TempFile snapshot;
 		const test::TempFile precious;
 		std::ofstream(precious.path()) << "keep me";
@@ -579,7 +562,7 @@ SCENARIO("The server's files are private, and links are not followed",
 			THEN(
 				"the server starts and the file behind the link is untouched") {
 				REQUIRE(server.start().has_value());
-				CHECK(contents_of(precious.path()) == "keep me");
+				CHECK(test::contents_of(precious.path()) == "keep me");
 				CHECK_FALSE(fs::is_symlink(dir.path() / "appendonly.manifest"));
 			}
 		}
@@ -621,7 +604,7 @@ SCENARIO("The server's files are private, and links are not followed",
 				CHECK(started.error().cause);
 				CHECK(
 					fmt::format("{}", started.error()).contains("cannot open"));
-				CHECK(contents_of(precious.path()) == "keep me");
+				CHECK(test::contents_of(precious.path()) == "keep me");
 			}
 		}
 	}
@@ -629,7 +612,7 @@ SCENARIO("The server's files are private, and links are not followed",
 }
 
 namespace {
-size_t occurrences(const std::string &text, const std::string &part) {
+std::size_t occurrences(const std::string &text, const std::string &part) {
 	size_t count = 0;
 	for (auto at = text.find(part); at != std::string::npos;
 		 at      = text.find(part, at + part.size()))
@@ -638,16 +621,16 @@ size_t occurrences(const std::string &text, const std::string &part) {
 }
 } // namespace
 
-SCENARIO("A deadline already past is logged",
-		 "[aof][expiry]") {
+SCENARIO("A deadline already past is logged", "[aof][expiry]") {
 	GIVEN("a server with an append-only file and a key") {
-		TempDir const dir;
-		test::TempFile const snapshot;
+		const test::TempDir dir;
+		const test::TempFile snapshot;
 		AofServer server(dir.path(), snapshot.path());
 		REQUIRE(server.start().has_value());
 		server.run({"SET", "k", "old"});
 
-		WHEN("TC-113: EXPIRE gets a zero amount, then SET gets a PXAT in the past") {
+		WHEN("TC-113: EXPIRE gets a zero amount, then SET gets a PXAT in the "
+			 "past") {
 			CHECK(server.run({"EXPIRE", "k", "0"}) == ":1\r\n");
 			CHECK(server.run({"SET", "k", "v", "PXAT", "1"}) == "+OK\r\n");
 
@@ -657,19 +640,19 @@ SCENARIO("A deadline already past is logged",
 				server.aof.log_expired(server.db);
 				server.aof.after_batch();
 				CHECK(server.log() ==
-					  logged({"SET", "k", "old"}) + logged({"DEL", "k"}) +
-						  logged({"SET", "k", "v", "PXAT", "1"}) +
-						  logged({"DEL", "k"}));
+					  logged_all({{"SET", "k", "old"},
+								  {"DEL", "k"},
+								  {"SET", "k", "v", "PXAT", "1"},
+								  {"DEL", "k"}}));
 			}
 		}
 	}
 }
 
-SCENARIO("Only an EXPIRE that was applied is logged",
-		 "[aof][expiry]") {
+SCENARIO("Only an EXPIRE that was applied is logged", "[aof][expiry]") {
 	GIVEN("a server with an append-only file and a key with a deadline") {
-		TempDir const dir;
-		test::TempFile const snapshot;
+		const test::TempDir dir;
+		const test::TempFile snapshot;
 		AofServer server(dir.path(), snapshot.path());
 		REQUIRE(server.start().has_value());
 		server.run({"SET", "k", "v"});
@@ -684,19 +667,18 @@ SCENARIO("Only an EXPIRE that was applied is logged",
 			THEN("the log holds the SET and the two that were applied, "
 				 "nothing for the refused ones") {
 				CHECK(server.log() ==
-					  logged({"SET", "k", "v"}) +
-						  logged({"PEXPIREAT", "k", "4102444800000"}) +
-						  logged({"PEXPIREAT", "k", "4102444801000"}));
+					  logged_all({{"SET", "k", "v"},
+								  {"PEXPIREAT", "k", "4102444800000"},
+								  {"PEXPIREAT", "k", "4102444801000"}}));
 			}
 		}
 	}
 }
 
-SCENARIO("A discard does not outlive its command",
-		 "[aof][expiry]") {
+SCENARIO("A discard does not outlive its command", "[aof][expiry]") {
 	GIVEN("a server with an append-only file") {
-		TempDir const dir;
-		test::TempFile const snapshot;
+		const test::TempDir dir;
+		const test::TempFile snapshot;
 		AofServer server(dir.path(), snapshot.path());
 		REQUIRE(server.start().has_value());
 
@@ -715,11 +697,10 @@ SCENARIO("A discard does not outlive its command",
 	}
 }
 
-SCENARIO("A key that expires is logged as DEL, once",
-		 "[aof][expiry]") {
+SCENARIO("A key that expires is logged as DEL, once", "[aof][expiry]") {
 	GIVEN("two keys that expire and one that does not") {
-		TempDir const dir;
-		test::TempFile const snapshot;
+		const test::TempDir dir;
+		const test::TempFile snapshot;
 		AofServer server(dir.path(), snapshot.path());
 		REQUIRE(server.start().has_value());
 		// A past PXAT keeps the key until it is read or swept (TC-263), so
@@ -744,56 +725,56 @@ SCENARIO("A key that expires is logged as DEL, once",
 	}
 }
 
-// Waits on the real clock: excluded under the sanitizers (DX-93).
-SCENARIO("A replay does not extend a lifetime",
-		 "[aof][expiry][timing]") {
-	GIVEN("a key set to live two seconds, restarted after part of that") {
-		TempDir const dir;
-		test::TempFile const snapshot;
+SCENARIO("A replay does not extend a lifetime", "[aof][expiry]") {
+	GIVEN("a key set to live 100 seconds, and a restart a moment later") {
+		const test::TempDir dir;
+		const test::TempFile snapshot;
+		std::optional<DeadlineTimer> before;
 		{
 			AofServer server(dir.path(), snapshot.path());
 			REQUIRE(server.start().has_value());
-			server.run({"SET", "k", "v", "EX", "2"});
-			std::this_thread::sleep_for(700ms);
+			server.run({"SET", "k", "v", "EX", "100"});
+			before = server.db.expiry("k");
+			REQUIRE(before.has_value());
 		}
+		// A deadline counted again from the replay would now be a later one.
+		test::wait_until_expired(
+			DeadlineTimer::after(std::chrono::milliseconds{2}));
 
 		WHEN("TC-115: the files are replayed") {
-			Restarted server(dir.path(), snapshot.path());
+			const Restarted server(dir.path(), snapshot.path());
 
-			THEN("what is left is what was left, not the full two seconds") {
-				const auto reply = server.run({"PTTL", "k"});
-				REQUIRE(reply.starts_with(':'));
-				const auto left = redis::test::integer_reply(reply);
-				CHECK(left > 0);
-				CHECK(left <= 1300);
+			THEN("the deadline is the same instant") {
+				const auto after = server.db.expiry("k");
+				REQUIRE(after.has_value());
+				CHECK(after.value().since_unix_epoch() ==
+					  before.value().since_unix_epoch());
 			}
 		}
 	}
 }
 
-SCENARIO("The once-a-second sync thread stops with the log",
-		 "[aof][fsync]") {
+SCENARIO("The once-a-second sync thread stops with the log", "[aof][fsync]") {
 	// The thread waits one second between syncs. A close that waited the period
 	// out would not fit in this; a close that wakes it does, with room for a
 	// slow disk.
-	constexpr auto CLOSE_LIMIT = 700ms;
+	constexpr auto CLOSE_LIMIT = std::chrono::milliseconds{700};
 
 	GIVEN("a log with appendfsync everysec") {
-		TempDir const dir;
-		test::TempFile const snapshot;
+		const test::TempDir dir;
+		const test::TempFile snapshot;
 
 		WHEN("TC-297: it is closed after some writes") {
 			std::chrono::milliseconds took{};
 			{
-				AofServer server(dir.path(),
-								 snapshot.path(),
-								 FsyncPolicy::everysec);
+				AofServer server(
+					dir.path(), snapshot.path(), FsyncPolicy::everysec);
 				REQUIRE(server.start().has_value());
 				server.run({"SET", "a", "1"});
 				server.run({"INCR", "a"});
 				const ElapsedTimer timer;
 				server.aof.close();
-				took = timer.elapsed();
+				took = timer.elapsed<std::chrono::milliseconds>();
 			}
 
 			THEN("close() returns inside the sync period") {
@@ -808,9 +789,8 @@ SCENARIO("The once-a-second sync thread stops with the log",
 
 		WHEN("TC-297: it is destroyed without close()") {
 			{
-				AofServer server(dir.path(),
-								 snapshot.path(),
-								 FsyncPolicy::everysec);
+				AofServer server(
+					dir.path(), snapshot.path(), FsyncPolicy::everysec);
 				REQUIRE(server.start().has_value());
 				server.run({"SET", "a", "1"});
 			}
@@ -823,19 +803,22 @@ SCENARIO("The once-a-second sync thread stops with the log",
 	}
 }
 
-// Waits on the real clock: excluded under the sanitizers (DX-93).
+// A save writes only live keys, so the setup must finish before the deadline:
+// excluded under the sanitizers (DX-93).
 SCENARIO("A base keeps a deadline that passes before the restart",
 		 "[aof][expiry][timing]") {
 	constexpr auto DEADLINE_MS = "500";
 	GIVEN("a base with a short deadline and a logged command on that key") {
-		TempDir const dir;
-		test::TempFile const snapshot;
+		const test::TempDir dir;
+		const test::TempFile snapshot;
+		DeadlineTimer deadline = DeadlineTimer::never();
 		{
 			// The snapshot the server had before AOF was turned on: it becomes
 			// the base on the first start.
 			test::Server plain;
 			plain.run({"SET", "short", "v", "PX", DEADLINE_MS});
 			plain.run({"SET", "kept", "v"});
+			deadline = plain.db.expiry("short").value();
 			SnapshotManager manager(snapshot.path());
 			REQUIRE(manager.save(plain.db).has_value());
 		}
@@ -845,7 +828,7 @@ SCENARIO("A base keeps a deadline that passes before the restart",
 			// Still before the deadline: the key is there to be appended to.
 			REQUIRE(server.run({"APPEND", "short", "x"}) == ":2\r\n");
 		}
-		std::this_thread::sleep_for(700ms); // past the deadline
+		test::wait_until_expired(deadline);
 
 		WHEN("TC-119: the files are replayed after the deadline") {
 			Restarted server(dir.path(), snapshot.path());
@@ -863,6 +846,68 @@ SCENARIO("A base keeps a deadline that passes before the restart",
 				server.aof.after_batch();
 				CHECK(occurrences(server.log(), logged({"DEL", "short"})) == 1);
 				CHECK(server.run({"GET", "kept"}) == "$1\r\nv\r\n");
+			}
+		}
+	}
+}
+
+namespace {
+/// A MemoryLimit for \p db that counts 100 bytes per key.
+MemoryLimit per_key_limit(Database &db, std::size_t keys) {
+	MemoryLimit limit({}, [&db] noexcept { return db.size() * 100; });
+	limit.configure(
+		{.max_bytes = keys * 100, .policy = MaxMemoryPolicy::AllKeysLru}, db);
+	return limit;
+}
+
+std::set<std::string> keys_of(const Database &db) {
+	std::set<std::string> keys;
+	db.for_each([&](std::string_view key,
+					const Object & /*value*/,
+					const auto & /*deadline*/) { keys.emplace(key); });
+	return keys;
+}
+} // namespace
+
+SCENARIO("TC-370: evictions are logged as DEL, and a replay evicts nothing",
+		 "[aof][maxmemory]") {
+	GIVEN("a server with an append-only file and a limit of two keys") {
+		const test::TempDir dir;
+		const test::TempFile snapshot;
+		std::set<std::string> before;
+		{
+			AofServer server(dir.path(), snapshot.path());
+			MemoryLimit limit = per_key_limit(server.db, 2);
+			server.ctx.memory = &limit;
+			REQUIRE(server.start().has_value());
+			for (const char *key : {"a", "b", "c", "d"})
+				REQUIRE(server.run({"SET", key, "v"}) == "+OK\r\n");
+			REQUIRE(server.db.evicted_keys() == 1);
+			before = keys_of(server.db);
+
+			THEN("the evicted key is logged as a DEL before the write") {
+				const std::set<std::string> all{"a", "b", "c", "d"};
+				std::string evicted;
+				for (const auto &key : all)
+					if (!before.contains(key)) evicted = key;
+				CHECK(server.log() == logged_all({{"SET", "a", "v"},
+												  {"SET", "b", "v"},
+												  {"SET", "c", "v"},
+												  {"DEL", evicted},
+												  {"SET", "d", "v"}}));
+			}
+		}
+
+		WHEN("it restarts under a limit of one key") {
+			AofServer server(dir.path(), snapshot.path());
+			MemoryLimit limit = per_key_limit(server.db, 1);
+			server.ctx.memory = &limit;
+			REQUIRE(server.start().has_value());
+
+			THEN(
+				"the replay reaches the keyspace it logged, evicting nothing") {
+				CHECK(keys_of(server.db) == before);
+				CHECK(server.db.evicted_keys() == 0);
 			}
 		}
 	}

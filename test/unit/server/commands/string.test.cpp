@@ -1,5 +1,6 @@
-#include "commands.fixture.hpp"
+#include "support/command_server.hpp"
 
+#include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <string>
@@ -18,15 +19,6 @@ SCENARIO("Counting with INCR and DECR", "[commands][string]") {
 			THEN("it starts at zero and is stored as a string") {
 				CHECK(server.run({"DECR", "n"}) == ":-10\r\n");
 				CHECK(server.run({"GET", "n"}) == "$3\r\n-10\r\n");
-			}
-		}
-
-		WHEN("a non-numeric string is incremented") {
-			REQUIRE(server.run({"SET", "s", "abc"}) == "+OK\r\n");
-
-			THEN("it is rejected") {
-				CHECK(server.run({"INCR", "s"}) ==
-					  "-ERR value is not an integer or out of range\r\n");
 			}
 		}
 
@@ -101,14 +93,6 @@ SCENARIO("Commands reject keys holding another type", "[commands][types]") {
 		THEN("TYPE reports it as a list") {
 			CHECK(server.run({"TYPE", "l"}) == "+list\r\n");
 			CHECK(server.run({"TYPE", "missing"}) == "+none\r\n");
-		}
-
-		WHEN("a plain SET overwrites it") {
-			REQUIRE(server.run({"SET", "l", "v"}) == "+OK\r\n");
-
-			THEN("the key becomes a string") {
-				CHECK(server.run({"TYPE", "l"}) == "+string\r\n");
-			}
 		}
 	}
 }

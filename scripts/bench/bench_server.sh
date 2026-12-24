@@ -295,8 +295,7 @@ for i in "${!SERVER_PORTS[@]}"; do
     awk -v r0="$rss_before" -v r1="$(rss_kib "${SERVER_PIDS[i]}")" \
         -v u0="${used_before:-0}" -v u1="$(used_bytes "${SERVER_PORTS[i]}")" \
         'BEGIN { if (r0 + r1 > 0) printf "%.1f,", (r1 - r0) / 1024; else printf "n/a,"
-                 printf "%.1f
-", (u1 - u0) / 1048576 }'
+                 printf "%.1f\n", (u1 - u0) / 1048576 }'
 done
 if want sinter; then bench sinter -n "$SINTER_REQUESTS" -c 1 SINTER sinter:a sinter:b; fi
 

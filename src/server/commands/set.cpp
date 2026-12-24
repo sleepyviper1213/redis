@@ -1,8 +1,9 @@
 // Set commands: SADD, SREM, SCARD, SMEMBERS, SISMEMBER, SINTER, SPOP.
 #include "command.hpp"
+#include "common/resp/value.hpp"
 #include "common/store/database.hpp" // IWYU pragma: keep
 #include "common/store/object.hpp"
-#include "core/utils/parse_number.hpp"
+#include "server/commands/args.hpp"
 #include "server/persistence/append_only_file.hpp"
 
 #include <algorithm>
@@ -103,17 +104,48 @@ Value sinter(CommandContext &ctx, Args args) {
 	return reply::array(std::move(members));
 }
 
+/// SPOP's work on a set that exists: takes members at random and keeps them
+/// for the append-only file, if there is one.
+class RandomPop {
+public:
+	RandomPop(Set &set, bool is_logged) : set_(&set), is_logged_(is_logged) {}
+
+	/// Replies with one member at random, and removes it.
+	Value one() {
+		const auto member = set_->take_random();
+		if (is_logged_) popped_.emplace_back(std::string_view(member));
+		return reply::bulk(member);
+	}
+
+	/// Replies with up to \p count members at random, as an array, and removes
+	/// them.
+	Value up_to(int64_t count) {
+		const auto n =
+			std::min<size_t>(static_cast<size_t>(count), set_->size());
+		Value::Array members;
+		members.reserve(n);
+		for (size_t i = 0; i < n; ++i) members.push_back(one());
+		return reply::array(std::move(members));
+	}
+
+	/// The members removed, if they were kept.
+	[[nodiscard]]
+	const std::vector<std::string> &popped() const noexcept {
+		return popped_;
+	}
+
+private:
+	Set *set_;
+	bool is_logged_;
+	std::vector<std::string> popped_;
+};
+
 // SPOP key [count]
 Value spop(CommandContext &ctx, Args args) {
-	if (args.size() > 3)
-		return reply::error("ERR wrong number of arguments for 'spop' command");
-	std::optional<int64_t> count;
-	if (args.size() == 3) {
-		const auto parsed = parse_integer(args[2]);
-		if (!parsed || *parsed < 0)
-			return reply::error("ERR value is out of range, must be positive");
-		count = *parsed;
-	}
+	if (args.size() > 3) return reply::wrong_arity("spop");
+	const auto parsed = optional_count(args, 2);
+	if (!parsed) return parsed.error();
+	const std::optional<int64_t> count = *parsed;
 
 	const std::string_view key = args[1];
 	const auto set             = ctx.db.find_as<Set>(key);
@@ -122,36 +154,24 @@ Value spop(CommandContext &ctx, Args args) {
 
 	// The choice is random, so a replay of SPOP would pop other members: the
 	// append-only file gets the members that were popped, as SREM.
-	std::vector<std::string> popped;
-	auto pop_one = [&] {
-		const auto member = (*set)->take_random();
-		if (ctx.aof != nullptr) popped.emplace_back(std::string_view(member));
-		return reply::bulk(member);
-	};
-
-	Value result = reply::nil();
-	if (!count) {
-		result = pop_one();
-	} else {
-		const auto n =
-			std::min<size_t>(static_cast<size_t>(*count), (*set)->size());
-		Value::Array members;
-		members.reserve(n);
-		for (size_t i = 0; i < n; ++i) members.push_back(pop_one());
-		result = reply::array(std::move(members));
-	}
+	RandomPop pop(**set, ctx.aof != nullptr);
+	Value result = count ? pop.up_to(*count) : pop.one();
 	ctx.db.erase_if_empty(key);
 
-	if (!popped.empty() && ctx.aof != nullptr) {
+	if (!pop.popped().empty() && ctx.aof != nullptr) {
 		std::vector<std::string_view> srem{"SREM", key};
-		srem.insert(srem.end(), popped.begin(), popped.end());
+		srem.insert(srem.end(), pop.popped().begin(), pop.popped().end());
 		ctx.aof->replace(srem);
 	}
 	return result;
 }
 
 constexpr std::array COMMANDS{
-	CommandInfo{.name = "SADD", .fn = sadd, .arity = -3, .is_write = true},
+	CommandInfo{.name        = "SADD",
+				.fn          = sadd,
+				.arity       = -3,
+				.is_write    = true,
+				.uses_memory = true},
 	CommandInfo{.name = "SREM", .fn = srem, .arity = -3, .is_write = true},
 	CommandInfo{.name = "SCARD", .fn = scard, .arity = 2},
 	CommandInfo{.name = "SMEMBERS", .fn = smembers, .arity = 2},

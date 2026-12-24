@@ -1,26 +1,32 @@
 // TC-262: a FailFast end still saves the final snapshot (FR-017, UC-017 A2).
 //
 // Starts its own server binary, so it runs only where the suite is given one
-// (scripts/test/test_server.sh sets REDIS_TEST_SERVER_BIN) and only on POSIX, which
-// has fork(). It needs no server of its own otherwise: it skips.
+// (scripts/test/test_server.sh sets REDIS_TEST_SERVER_BIN) and only on POSIX,
+// which has fork(). It needs no server of its own otherwise: it skips.
 
 #include "core/config.hpp"
-#include "test_client.hpp"
+#include "support/test_client.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <fmt/format.h>
 
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <iterator>
 #include <string>
 #include <thread>
 
 #if !REDIS_WINDOWS
-#include <csignal>
+#include <sys/types.h>
 #include <sys/wait.h>
+
+#include <signal.h> // NOLINT(modernize-deprecated-headers): POSIX kill, SIGKILL
+#include <stdlib.h> // NOLINT(modernize-deprecated-headers): POSIX setenv, W* macros
 #include <unistd.h>
 
 using Catch::Matchers::ContainsSubstring;
@@ -37,14 +43,21 @@ constexpr unsigned FAULT_AFTER_TICKS = 20;
 
 /// Starts \p binary on \p port with \p dump as its snapshot file.
 pid_t spawn_server(const std::string &binary, int port, const fs::path &dump) {
-	const std::string port_text = std::to_string(port);
-	const std::string dump_text = dump.string();
+	const std::string port_text  = std::to_string(port);
+	const std::string dump_text  = dump.string();
 	const std::string fault_text = std::to_string(FAULT_AFTER_TICKS);
-	const pid_t pid = fork();
+	const pid_t pid              = fork();
 	if (pid == 0) {
+		// NOLINTNEXTLINE(concurrency-mt-unsafe): the forked child has one thread
 		setenv("REDIS_TEST_FAIL_HOUSEKEEPING_AFTER", fault_text.c_str(), 1);
-		execl(binary.c_str(), binary.c_str(), "--port", port_text.c_str(),
-			  "--dump", dump_text.c_str(), static_cast<char *>(nullptr));
+		// NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): execl is a variadic POSIX API
+		execl(binary.c_str(),
+			  binary.c_str(),
+			  "--port",
+			  port_text.c_str(),
+			  "--dump",
+			  dump_text.c_str(),
+			  static_cast<char *>(nullptr));
 		_exit(127);
 	}
 	return pid;
@@ -79,13 +92,15 @@ bool wait_until_listening(int port) {
 TEST_CASE("TC-262: A FailFast end still saves the final snapshot and exits "
 		  "non-zero",
 		  "[failfast][integration]") {
+	// NOLINTNEXTLINE(concurrency-mt-unsafe): read before the test starts any thread
 	const char *binary = std::getenv("REDIS_TEST_SERVER_BIN");
 	if (binary == nullptr)
-		SKIP("REDIS_TEST_SERVER_BIN is not set; run through scripts/test/test_server.sh");
+		SKIP("REDIS_TEST_SERVER_BIN is not set; run through "
+			 "scripts/test/test_server.sh");
 
 	const int port = test_port() + 1;
 	const fs::path dir =
-		fs::temp_directory_path() / ("tc262-" + std::to_string(getpid()));
+		fs::temp_directory_path() / fmt::format("tc262-{}", getpid());
 	fs::remove_all(dir);
 	fs::create_directories(dir);
 	const fs::path dump = dir / "dump.snap";

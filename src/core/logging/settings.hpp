@@ -15,6 +15,9 @@ namespace redis::logging {
 
 /// @brief How the process should log.
 struct settings {
+	/// The default for async_queue.
+	static constexpr std::size_t DEFAULT_ASYNC_QUEUE = 8192;
+
 	/// spdlog level name: trace | debug | info | warn | error | critical | off.
 	/// An unrecognised name falls back to info with a warning rather than
 	/// silently disabling logging.
@@ -24,6 +27,7 @@ struct settings {
 	/// Empty disables the file sink.
 	std::filesystem::path log_file = "redis_server.log";
 
+	/// The name of the default logger.
 	std::string logger_name = "redis";
 
 	/// Named sub-loggers, one clone of the default logger each, reached by
@@ -81,7 +85,7 @@ struct settings {
 	 * the event loop: the queue fills when the server is busiest, and blocking
 	 * there would stall every client on a diagnostic.
 	 */
-	std::size_t async_queue = 8192;
+	std::size_t async_queue = DEFAULT_ASYNC_QUEUE;
 };
 
 } // namespace redis::logging

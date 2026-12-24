@@ -1,8 +1,9 @@
 #include "server/net/detail/pipeline.hpp"
 
-#include "../commands/commands.fixture.hpp"
+#include "support/command_server.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <string>
@@ -45,13 +46,13 @@ SCENARIO("Splitting the hot path into stages", "[net][pipeline]") {
 				}
 				THEN("only the partial request is left") {
 					CHECK(pending == "*2\r\n$3\r\nGET\r\n$1");
-					CHECK(batch.size() == 0);
+					CHECK(batch.is_empty());
 				}
 			}
 		}
 
 		WHEN("a malformed request follows a valid one") {
-			std::string const pending = "PING\r\n*1\r\n$3\r\nabcXY";
+			const std::string pending = "PING\r\n*1\r\n$3\r\nabcXY";
 			detail::parse_pending(pending, batch);
 
 			THEN("the valid request is kept and the error is recorded") {
@@ -82,12 +83,11 @@ SCENARIO("Executing buffered requests", "[net][pipeline]") {
 		detail::ParsedBatch batch;
 
 		WHEN("the buffer holds several pipelined requests") {
-			std::string pending =
-				"*3\r\n$3\r\nSET\r\n$1\r\nk\r\n$1\r\nv\r\n"
-				"*2\r\n$3\r\nGET\r\n$1\r\nk\r\n"
-				"PING\r\n";
-			const auto after =
-				detail::execute_pending(pending, batch, replies, handler, server.ctx);
+			std::string pending = "*3\r\n$3\r\nSET\r\n$1\r\nk\r\n$1\r\nv\r\n"
+								  "*2\r\n$3\r\nGET\r\n$1\r\nk\r\n"
+								  "PING\r\n";
+			const auto after    = detail::execute_pending(
+				pending, batch, replies, handler, server.ctx);
 
 			THEN("every reply is appended in order and the buffer is drained") {
 				CHECK(after == detail::AfterReplies::KeepOpen);
@@ -98,8 +98,8 @@ SCENARIO("Executing buffered requests", "[net][pipeline]") {
 
 		WHEN("the buffer ends with half a request") {
 			std::string pending = "PING\r\n*2\r\n$3\r\nGET\r\n$1";
-			const auto after =
-				detail::execute_pending(pending, batch, replies, handler, server.ctx);
+			const auto after    = detail::execute_pending(
+				pending, batch, replies, handler, server.ctx);
 
 			THEN("complete requests run and the partial one is kept") {
 				CHECK(after == detail::AfterReplies::KeepOpen);
@@ -110,8 +110,8 @@ SCENARIO("Executing buffered requests", "[net][pipeline]") {
 			AND_WHEN("the rest of the request arrives") {
 				pending += "\r\nk\r\n";
 				replies.clear();
-				const auto rest =
-					detail::execute_pending(pending, batch, replies, handler, server.ctx);
+				const auto rest = detail::execute_pending(
+					pending, batch, replies, handler, server.ctx);
 
 				THEN("it runs as one request") {
 					CHECK(rest == detail::AfterReplies::KeepOpen);
@@ -124,8 +124,8 @@ SCENARIO("Executing buffered requests", "[net][pipeline]") {
 		WHEN("a malformed request follows a valid one") {
 			// Declares 3 bytes but "abc" is followed by "XY", not CRLF.
 			std::string pending = "PING\r\n*1\r\n$3\r\nabcXY";
-			const auto after =
-				detail::execute_pending(pending, batch, replies, handler, server.ctx);
+			const auto after    = detail::execute_pending(
+				pending, batch, replies, handler, server.ctx);
 
 			THEN("the valid one is answered, then the error, then close") {
 				CHECK(after == detail::AfterReplies::Close);
@@ -136,8 +136,8 @@ SCENARIO("Executing buffered requests", "[net][pipeline]") {
 
 		WHEN("a well-formed RESP value that is not a command comes first") {
 			std::string pending = "*0\r\nPING\r\n";
-			const auto after    = detail::execute_pending(pending, batch, replies,
-												  handler, server.ctx);
+			const auto after    = detail::execute_pending(
+				pending, batch, replies, handler, server.ctx);
 
 			THEN("it gets an error reply and the connection stays open") {
 				CHECK(after == detail::AfterReplies::KeepOpen);
@@ -149,13 +149,50 @@ SCENARIO("Executing buffered requests", "[net][pipeline]") {
 
 		WHEN("the buffer holds only blank inline lines") {
 			std::string pending = "\r\n\r\n";
-			const auto after =
-				detail::execute_pending(pending, batch, replies, handler, server.ctx);
+			const auto after    = detail::execute_pending(
+				pending, batch, replies, handler, server.ctx);
 
 			THEN("they are consumed without a reply") {
 				CHECK(after == detail::AfterReplies::KeepOpen);
 				CHECK(replies.empty());
 				CHECK(pending.empty());
+			}
+		}
+	}
+}
+
+SCENARIO("A batch stops once its replies pass the output limit",
+		 "[net][pipeline]") {
+	GIVEN("a server holding a 100-byte value and a pipelined GET x 10") {
+		test::Server server;
+		const CommandHandler handler;
+		server.run({"SET", "k", std::string(100, 'x')});
+
+		std::string pending;
+		for (int i = 0; i < 10; ++i) pending += "GET k\r\n";
+		std::string replies;
+		detail::ParsedBatch batch;
+		detail::parse_pending(pending, batch);
+		REQUIRE(batch.size() == 10);
+
+		WHEN("the limit is 200 bytes") {
+			// A reply is "$100\r\n" + 100 bytes + "\r\n" = 108 bytes.
+			const auto after =
+				detail::execute_batch(batch, replies, handler, server.ctx, 200);
+
+			THEN("execution stops after the reply that crossed it") {
+				CHECK(after == detail::AfterReplies::Close);
+				// 108 bytes is under 200, 216 is over: the second reply
+				// crosses the limit and the other eight never run.
+				CHECK(replies.size() == 2 * 108);
+			}
+		}
+		WHEN("the limit is not reached") {
+			const auto after = detail::execute_batch(
+				batch, replies, handler, server.ctx, 1'000'000);
+			THEN("every request runs") {
+				CHECK(after == detail::AfterReplies::KeepOpen);
+				CHECK(replies.size() == 10 * 108);
 			}
 		}
 	}

@@ -41,8 +41,8 @@ You need to be comfortable with a command line. You do not need to know C++ to u
 
 It is compatible with Redis clients such as `redis-cli`, `redis-benchmark` and hiredis, for the commands in section
 5.3. It is **not** a complete Redis. Not available: sorted sets, streams, Pub/Sub, transactions (`MULTI`/`EXEC`), Lua
-scripting, replication, clustering, multiple databases (`SELECT`), authentication (`AUTH`) and a memory limit with
-eviction. Its snapshot file is its own format; Redis tools cannot read it.
+scripting, replication, clustering, multiple databases (`SELECT`) and authentication (`AUTH`). The memory limit counts
+the keyspace only, not client buffers (section 4.9). Its snapshot file is its own format; Redis tools cannot read it.
 
 ### 1.4 Conventions
 
@@ -257,7 +257,31 @@ Closures are counted in `INFO`. A client that is closed by a limit or a lost con
 command ran. Retry only commands that are safe to repeat (`SET`, `DEL`); retrying `INCR` or `LPUSH` blindly may apply
 it twice.
 
-### 4.9 Measure performance
+### 4.9 Limit memory
+
+```sh
+$ redis_server --maxmemory 1073741824 --maxmemory-policy allkeys-lru
+```
+
+Past `--maxmemory` bytes, before a command that can grow the keyspace (`SET`, `MSET`, `APPEND`, `INCR`, `LPUSH`,
+`RPUSH`, `SADD`, `HSET` and the like), the server:
+
+| Policy         | Does                                                                                         |
+|----------------|----------------------------------------------------------------------------------------------|
+| `noeviction`   | Refuses the command with `OOM command not allowed when used memory > 'maxmemory'.` (default) |
+| `allkeys-lru`  | Evicts the least recently used keys until under the limit                                    |
+| `volatile-lru` | The same, but only keys with a deadline; with none left, refuses as `noeviction`             |
+
+Reads, `DEL`, `EXPIRE` and the pops always run, so a client can free memory. "Least recently used" is approximate:
+each eviction looks at `--maxmemory-samples` keys (default 5) and a pool of earlier candidates, as Redis does. The
+limit is checked before a command, so one write may take the keyspace a little past it.
+
+`used_memory` in `INFO memory` is what the limit is compared with, and it counts the keyspace only: client buffers and
+the append-only file's buffer come on top, so leave headroom. `INFO memory` also shows `maxmemory` and
+`maxmemory_policy`, and `INFO stats` counts `evicted_keys`. Evicted keys are logged to the append-only file as `DEL`.
+With `--enable-config-set`, `CONFIG SET maxmemory`, `maxmemory-policy` and `maxmemory-samples` change them while running.
+
+### 4.10 Measure performance
 
 ```sh
 $ redis-benchmark -p 6379 -q -P 16 -t set,get,incr,lpush,rpush,lpop,rpop,sadd,hset,spop,mset
@@ -285,7 +309,10 @@ For a controlled comparison with Redis, use `scripts/bench/bench_server.sh`; see
 | `--client-output-buffer-limit <bytes>` | `268435456` | `REDIS_CLIENT_OUTPUT_BUFFER_LIMIT`  | Unsent reply bytes per client                              |
 | `--idle-timeout <s>`            | `0` (never)        | `REDIS_IDLE_TIMEOUT`                | Close idle clients                                         |
 | `--request-timeout <s>`         | `0` (never)        | `REDIS_REQUEST_TIMEOUT`             | Close a client whose request is not answered in time       |
-| `--enable-config-set`           | off                | `REDIS_ENABLE_CONFIG_SET`           | Allow `CONFIG SET loglevel` from any client                |
+| `--maxmemory <bytes>`           | `0` (no limit)     | `REDIS_MAXMEMORY`                   | Bytes the keyspace may use (section 4.9)                   |
+| `--maxmemory-policy <policy>`   | `noeviction`       | `REDIS_MAXMEMORY_POLICY`            | `noeviction`, `allkeys-lru` or `volatile-lru`              |
+| `--maxmemory-samples <n>`       | `5`                | `REDIS_MAXMEMORY_SAMPLES`           | Keys sampled per eviction; at least 1                      |
+| `--enable-config-set`           | off                | `REDIS_ENABLE_CONFIG_SET`           | Allow `CONFIG SET` from any client                         |
 | `--sandbox yes\|no`              | `yes`              | `REDIS_SANDBOX`                     | Linux: confine files and system calls once started (ADR-0014) |
 | `--watchdog-ms <ms>`            | `1000`             | `REDIS_WATCHDOG_MS`                 | Warn about a command running this long; 0 never            |
 | `--log-file <file>`             | `redis_server.log` | `REDIS_LOGFILE`                     | Log file, in addition to stderr                            |
@@ -379,8 +406,8 @@ Patterns: `*`, `?`, `[abc]`, `[^a]`, `[a-z]`, and `\` to escape.
 | `LASTSAVE` | `LASTSAVE` | Unix time of the last snapshot |
 | `BGREWRITEAOF` | `BGREWRITEAOF` | `Background append only file rewriting started`; needs `--appendonly`; Linux and macOS only |
 | `INFO` | `INFO [section ...]` | Text. Sections: `server`, `clients`, `memory`, `stats`, `persistence`, `keyspace`; `commandstats` with `all` |
-| `CONFIG GET` | `CONFIG GET pattern` | Name and value pairs: `appendonly`, `appendfsync`, `dbfilename`, `dir`, `loglevel`, `save` |
-| `CONFIG SET` | `CONFIG SET loglevel level` | `OK`; needs `--enable-config-set` |
+| `CONFIG GET` | `CONFIG GET pattern` | Name and value pairs: `appendonly`, `appendfsync`, `dbfilename`, `dir`, `loglevel`, `maxmemory`, `maxmemory-policy`, `maxmemory-samples`, `save` |
+| `CONFIG SET` | `CONFIG SET name value` | `OK`; `loglevel`, `maxmemory`, `maxmemory-policy` or `maxmemory-samples`; needs `--enable-config-set` |
 
 `QUIT`, `SELECT`, `AUTH`, `SCAN` and other commands not listed are unknown to this server and get
 `ERR unknown command`. `redis-cli` closes the connection itself when you type `quit`.
@@ -401,6 +428,7 @@ Values may contain any bytes when sent as bulk strings; in an inline line, quote
 | `ERR syntax error`                                               | A bad option or combination                          |
 | `ERR Protocol error: ...`                                        | Malformed request; the connection is then closed     |
 | `ERR max number of clients reached`                              | `--maxclients` is reached                            |
+| `OOM command not allowed when used memory > 'maxmemory'.`        | Over `--maxmemory` and nothing may be evicted (section 4.9) |
 | `ERR Background save already in progress`                        | A `BGSAVE` child is running                          |
 | `ERR Append only file is not enabled`                            | `BGREWRITEAOF` without `--appendonly`                |
 | `ERR CONFIG SET is disabled; start the server with --enable-config-set to allow it` | Section 4.6                 |

@@ -1,9 +1,10 @@
 #pragma once
 
 #include "core/chrono/tick_clock.hpp"
+#include "core/config.hpp"
 #include "core/stdexec_ext/watchdog/heartbeat.hpp"
 #include "core/stdexec_ext/watchdog/policy.hpp"
-#include "core/config.hpp"
+#include "core/utils/move_only_function.hpp"
 #include "current_command.hpp"
 
 #include <exec/timed_thread_scheduler.hpp>
@@ -11,7 +12,6 @@
 #include <stdexec/execution.hpp>
 
 #include <chrono>
-#include <functional>
 #include <optional>
 
 namespace redis::diagnostics {
@@ -55,12 +55,13 @@ using StallDetector = stdexec_ext::StallDetector<CurrentCommand, TickClock>;
  */
 class CommandWatchdog {
 public:
-	using Report = std::function<void(const Stall &)>;
+	/// The callback that receives each stall.
+	using Report = move_only_function<void(const Stall &) noexcept>;
 
+	/// \param settings How long a command may run, and how often to look.
 	/// \param policy How often one stuck command is reported.
-	/// \param report Called on the watchdog's thread with each stall. Must
-	///        not throw: the process ends if it does. Logs a warning by
-	///        default.
+	/// \param report Called on the watchdog's thread with each stall; noexcept,
+	///        so the process ends if it throws. Logs a warning by default.
 	CommandWatchdog(ReportPolicy policy, CommandWatchdogSettings settings,
 					Report report = log_stall);
 
@@ -71,7 +72,8 @@ public:
 	~CommandWatchdog()                                  = default;
 
 	/// Whether run() watches anything: a threshold is set.
-	[[nodiscard]] bool is_enabled() const noexcept;
+	[[nodiscard]]
+	bool is_enabled() const noexcept;
 
 	/**
 	 * \brief Look every period until stopped. Without a threshold, it
@@ -83,7 +85,8 @@ public:
 	 *         stopped, and on the watchdog's own thread (see monitor()), so
 	 *         whoever must carry on elsewhere hops back with continues_on().
 	 */
-	[[nodiscard]] stdexec::sender auto run() REDIS_LIFETIMEBOUND {
+	[[nodiscard("the watchdog does not run until the sender is started")]]
+	stdexec::sender auto run() REDIS_LIFETIMEBOUND {
 		// Named once, so the type below and the sender returned agree: every
 		// lambda expression is a type of its own.
 		const auto report = [this](const Stall &stall) noexcept {
@@ -110,7 +113,7 @@ public:
 	}
 
 	/// The default Report: a warning on the server channel.
-	static void log_stall(const Stall &stall);
+	static void log_stall(const Stall &stall) noexcept;
 
 private:
 	CommandWatchdogSettings settings_;

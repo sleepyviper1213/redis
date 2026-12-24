@@ -18,6 +18,7 @@
 #include <exception>
 #include <memory>
 #include <optional>
+#include <string>
 
 namespace redis {
 struct Services;
@@ -35,6 +36,39 @@ using SessionSender = exec::any_sender<
 													  stdexec::set_stopped_t()>,
 					   exec::queries<stdexec::inplace_stop_token(
 						   stdexec::get_stop_token_t) noexcept>>>;
+
+/**
+ * \brief Traces the life of the Session it is the first member of (DX-114):
+ * created, each move, destroyed. First, so its address is the session's own,
+ * the `this` its lambdas capture.
+ *
+ * Also counts the live sessions: a moved-from one is not live, and its
+ * destruction is not traced.
+ */
+class SessionTrace {
+public:
+	/// \param label "s<N> address:port", N never reused (DX-113).
+	explicit SessionTrace(std::string label);
+	SessionTrace(SessionTrace &&other) noexcept;
+	SessionTrace(const SessionTrace &)            = delete;
+	SessionTrace &operator=(const SessionTrace &) = delete;
+	SessionTrace &operator=(SessionTrace &&)      = delete;
+	~SessionTrace();
+
+	[[nodiscard]]
+	const std::string &label() const noexcept {
+		return label_;
+	}
+
+	/// Sessions created and not yet destroyed, in the whole process.
+	[[nodiscard]]
+	static std::size_t live() noexcept;
+
+private:
+	std::string label_;
+	/// False once moved from: the session lives on at the new address.
+	bool is_live_ = true;
+};
 
 /**
  * \brief One client connection, written as a sender chain.
@@ -55,9 +89,15 @@ public:
 	 * the session; it completes when the client disconnects or on a protocol
 	 * or I/O error (logged), and is stopped when its stop token fires.
 	 */
-	[[nodiscard]] static SessionSender
-	serve(boost::asio::ip::tcp::socket socket,
-		  std::shared_ptr<Services> services);
+	[[nodiscard("the session does not run until the sender is started")]]
+	static SessionSender serve(boost::asio::ip::tcp::socket socket,
+							   std::shared_ptr<Services> services);
+
+	/// Sessions alive now, in the whole process, for trace lines.
+	[[nodiscard]]
+	static std::size_t live() noexcept {
+		return SessionTrace::live();
+	}
 
 private:
 	Session(boost::asio::ip::tcp::socket socket,
@@ -81,6 +121,9 @@ private:
 	stdexec::sender auto execute();
 	/// Sends the conversation's replies to the client.
 	stdexec::sender auto write();
+	/// write()'s first step: sends what the socket takes without waiting, and
+	/// sets sent_ to how much that was (0 if the socket was full).
+	void send_at_once();
 	/**
 	 * Answers what was ingested: execute(), then write(), within the request
 	 * limit when the guard has one. Past it the replies are dropped and the
@@ -93,25 +136,30 @@ private:
 	/// Every round, until the session is over; a stop request closes the
 	/// socket (see CloseSocketOnStop).
 	stdexec_ext::InlineTask<void> run();
+	/// The trace line that ends run(): "over" when its loop finished,
+	/// "stopped" when a stop unwound it (DX-114).
+	void trace_ended(bool is_finished) const noexcept;
 
 	/// The stage \p kind failed with \p error: log it under that kind (see
 	/// report_for(): a client leaving is not a failure, nor is an operation cut
 	/// short by the server closing the socket itself) and end the session.
 	void fail_io(ConnectionKind kind, const std::exception_ptr &error);
 	/// What the conversation owes the client, as a buffer to send.
-	[[nodiscard]] boost::asio::const_buffer replies_buffer() const noexcept;
+	[[nodiscard]]
+	boost::asio::const_buffer replies_buffer() const noexcept;
 
 	/// How the wait for a request ends. Plain data: it is built by the stages
 	/// of the race, which therefore do nothing but report.
 	struct Outcome {
 		std::optional<size_t> bytes; ///< Nothing once the session is over.
-		bool is_idle = false;           ///< The idle timer won.
+		bool is_idle = false;        ///< The idle timer won.
 	};
 #ifndef BOOST_ASIO_HAS_EPOLL
 	/// Reads what the socket has. Readiness can be spurious: that is a round
 	/// that read nothing, which ingests nothing and goes back to waiting.
 	/// Throws the socket's error.
-	[[nodiscard]] Outcome read_available();
+	[[nodiscard("ignoring it loses how many bytes were read")]]
+	Outcome read_available();
 #endif
 	/**
 	 * The request limit ran out: count it and close the socket.
@@ -135,6 +183,8 @@ private:
 	 */
 	void give_up_waiting_for_response(std::chrono::seconds limit);
 
+	/// First: its address is this session's (see SessionTrace).
+	SessionTrace trace_;
 	boost::asio::ip::tcp::socket socket_;
 	/// After socket_, so that it lets go of the socket first.
 	CloseSocketOnStop close_on_stop_;
@@ -156,6 +206,8 @@ private:
 	/// How much of the conversation's replies the socket took at once; see
 	/// write().
 	size_t sent_ = 0;
+	/// Rounds started, for the trace line that ends the session.
+	size_t rounds_ = 0;
 };
 
 } // namespace detail

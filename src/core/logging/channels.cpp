@@ -8,6 +8,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace redis::logging {
@@ -20,15 +21,14 @@ namespace {
  * @c shared_ptr so the sinks a channel writes to cannot be destroyed while a
  * channel still points at them.
  */
-[[nodiscard]] std::vector<std::shared_ptr<spdlog::logger>> &slots() noexcept {
+std::vector<std::shared_ptr<spdlog::logger>> &slots() noexcept {
 	static std::vector<std::shared_ptr<spdlog::logger>> installed;
 	return installed;
 }
 
 /// @brief A clone of the current default logger under @p name - same sinks,
 ///        same level, same pattern - registered so `spdlog::get` finds it too.
-[[nodiscard]] std::shared_ptr<spdlog::logger>
-clone_default(const std::string &name) {
+std::shared_ptr<spdlog::logger> clone_default(const std::string &name) {
 	auto cloned = spdlog::default_logger()->clone(name);
 	// Dropped first so re-installing over an earlier default (a second `init`,
 	// or a test replacing the logger) is not an already-registered error.

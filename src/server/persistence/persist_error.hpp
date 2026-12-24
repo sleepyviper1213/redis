@@ -4,7 +4,9 @@
 #include "core/os/save_error.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
+#include <system_error>
 
 namespace redis::persistence {
 
@@ -61,10 +63,17 @@ using PersistError = Failure<PersistKind>;
 
 /// The sentence for \p error, without any protocol prefix: the log line, the
 /// startup message, and (behind "ERR ") the reply to a client all use it.
-[[nodiscard]] std::string display(const PersistError &error);
+[[nodiscard]]
+std::string display(const PersistError &error);
 
 /// A failed SaveFile step as a PersistError (kind SaveCreate ..
 /// SaveSyncDirectory), with the same path and cause.
-[[nodiscard]] PersistError to_persist_error(const os::SaveError &error);
+PersistError to_persist_error(const os::SaveError &error);
+
+/// The error of kind \p kind for a file or directory that a system call
+/// failed on: [path, cause]. For the "cannot open / create / read..." kinds.
+[[nodiscard]]
+PersistError io_failure(PersistKind kind, std::filesystem::path path,
+						std::error_code cause);
 
 } // namespace redis::persistence

@@ -6,7 +6,7 @@
 //     millis *= MS_PER_S;
 //     millis += now_ms;
 //     if (millis.has_overflow()) return std::nullopt;
-//     return DeadlineTimer::at_ms(millis.value());
+//     return DeadlineTimer::at(UnixTime{milliseconds{millis.value()}});
 //
 // The overflow is checked once, after the computation, not after each step.
 // Use it where an overflow is an error to report (INCRBY, EXPIRE); where
@@ -20,7 +20,8 @@
 namespace redis {
 
 template <SaturatingInteger T>
-class Checked {
+class [[nodiscard("a dropped result loses its overflow check")]]
+Checked {
 public:
 	constexpr Checked() noexcept = default;
 
@@ -30,19 +31,22 @@ public:
 	constexpr Checked(T value) noexcept : value_(value) {}
 
 	/// Whether any step overflowed. Once true it stays true.
-	[[nodiscard]] constexpr bool has_overflow() const noexcept {
+	[[nodiscard]]
+	constexpr bool has_overflow() const noexcept {
 		return is_overflow_;
 	}
 
 	/// The result. Only when no step overflowed: otherwise the number has
 	/// wrapped and means nothing, so asking for it is a bug.
-	[[nodiscard]] constexpr T value() const noexcept {
+	[[nodiscard]]
+	constexpr T value() const noexcept {
 		REDIS_VERIFY(!is_overflow_, "value() of an overflowed Checked");
 		return value_;
 	}
 
 	/// The result, or std::nullopt if a step overflowed.
-	[[nodiscard]] constexpr std::optional<T> to_optional() const noexcept {
+	[[nodiscard("nullopt is the only sign a step overflowed")]]
+	constexpr std::optional<T> to_optional() const noexcept {
 		if (is_overflow_) return std::nullopt;
 		return value_;
 	}
@@ -67,24 +71,21 @@ public:
 
 	/// 0 - x: overflows for the minimum of a signed T, and for any non-zero
 	/// unsigned x.
-	[[nodiscard]] constexpr Checked operator-() const noexcept {
+	constexpr Checked operator-() const noexcept {
 		Checked negated;
 		negated -= *this;
 		return negated;
 	}
 
-	[[nodiscard]] friend constexpr Checked operator+(Checked a,
-													 Checked b) noexcept {
+	friend constexpr Checked operator+(Checked a, Checked b) noexcept {
 		return a += b;
 	}
 
-	[[nodiscard]] friend constexpr Checked operator-(Checked a,
-													 Checked b) noexcept {
+	friend constexpr Checked operator-(Checked a, Checked b) noexcept {
 		return a -= b;
 	}
 
-	[[nodiscard]] friend constexpr Checked operator*(Checked a,
-													 Checked b) noexcept {
+	friend constexpr Checked operator*(Checked a, Checked b) noexcept {
 		return a *= b;
 	}
 

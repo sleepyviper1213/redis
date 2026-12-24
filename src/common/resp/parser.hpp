@@ -14,6 +14,7 @@ namespace resp {
  */
 class Parser {
 public:
+	/// Why input could not be parsed.
 	enum class RespError : uint8_t {
 		UNEXPECTED_EOF,
 		MISSING_CRLF,
@@ -43,8 +44,15 @@ public:
 	 *  \param s The string view to test.
 	 *  \return true if \p s begins with "\\r\\n"; false otherwise.
 	 */
-	[[nodiscard]] static bool is_crlf(std::string_view s);
+	[[nodiscard]]
+	static bool is_crlf(std::string_view s);
 
+	/**
+	 * \brief Parses one value from \p data starting at \p pos.
+	 *
+	 * On success \p pos is moved past the value. \p depth is how deeply nested
+	 * the value is; deeper than MAX_DEPTH fails with NESTING_TOO_DEEP.
+	 */
 	static std::expected<Value, RespError>
 	parse_recursive(std::string_view data, size_t &pos, int depth = 0);
 
@@ -55,7 +63,8 @@ public:
 	 * across reads. Callers should buffer more bytes and retry on these
 	 * errors, and treat every other error as a protocol violation.
 	 */
-	[[nodiscard]] static bool is_incomplete(RespError err) noexcept;
+	[[nodiscard]]
+	static bool is_incomplete(RespError err) noexcept;
 
 	/**
 	 * \brief Largest bulk string accepted (same default as Redis'
@@ -69,12 +78,6 @@ public:
 	 * so a client cannot make the server allocate by just declaring a length.
 	 */
 	static constexpr int64_t MAX_ARRAY_RESERVE = 1024;
-
-private:
-	/**
-	 * \brief Carriage-return and line-feed delimiter used by RESP.
-	 */
-	static constexpr std::string_view CRLF = "\r\n";
 };
 
 } // namespace resp

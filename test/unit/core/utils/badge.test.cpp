@@ -17,7 +17,13 @@ public:
 
 class Door {
 public:
-	bool open(Badge<Owner> /*unused*/) noexcept { return true; }
+	bool open(Badge<Owner> /*unused*/) noexcept {
+		is_open_ = true;
+		return is_open_;
+	}
+
+private:
+	bool is_open_ = false;
 };
 
 bool Owner::open(Door &door) { return door.open({}); }

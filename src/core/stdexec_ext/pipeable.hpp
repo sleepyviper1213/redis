@@ -17,6 +17,7 @@ namespace redis::stdexec_ext {
  */
 template <class Apply>
 struct Pipeable {
+	/// Builds the sender from the upstream sender.
 	Apply apply;
 
 	/// `sender | closure`: \p closure applied to \p sender.

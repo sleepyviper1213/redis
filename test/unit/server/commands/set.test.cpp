@@ -1,16 +1,22 @@
-#include "commands.fixture.hpp"
-
+#include "common/resp/crlf.hpp"
 #include "core/utils/parse_number.hpp"
+#include "support/command_server.hpp"
 
+#include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
+#include <catch2/matchers/catch_matchers_quantifiers.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <fmt/format.h>
 
+#include <array>
 #include <cstddef>
 #include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
+using Catch::Matchers::AnyTrue;
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::StartsWith;
 
@@ -23,7 +29,7 @@ std::vector<std::string> bulk_payloads(std::string_view reply) {
 	std::vector<std::string> out;
 	size_t at = reply.find('$');
 	while (at != std::string_view::npos) {
-		const size_t line_end = reply.find("\r\n", at);
+		const size_t line_end = reply.find(resp::CRLF, at);
 		const auto parsed =
 			parse_integer(reply.substr(at + 1, line_end - at - 1));
 		REQUIRE(parsed.has_value());
@@ -34,7 +40,7 @@ std::vector<std::string> bulk_payloads(std::string_view reply) {
 	return out;
 }
 
-std::string member(int n) { return "m" + std::to_string(n); }
+std::string member(int n) { return fmt::format("m{}", n); }
 } // namespace
 
 SCENARIO("Adding and removing set members", "[commands][set]") {
@@ -88,9 +94,10 @@ SCENARIO("Intersecting sets", "[commands][set]") {
 				REQUIRE(server.run({"SET", "str", "v"}) == "+OK\r\n");
 
 				THEN("every key is still type-checked, as in Redis") {
-					CHECK(server.run({"SINTER", "missing", "str"}) ==
-						  "-WRONGTYPE Operation against a key holding the wrong "
-						  "kind of value\r\n");
+					CHECK(
+						server.run({"SINTER", "missing", "str"}) ==
+						"-WRONGTYPE Operation against a key holding the wrong "
+						"kind of value\r\n");
 				}
 			}
 		}
@@ -106,8 +113,11 @@ SCENARIO("Popping random members", "[commands][set]") {
 			const auto popped = server.run({"SPOP", "s"});
 
 			THEN("it is one of the members and is removed") {
-				CHECK((popped == "$1\r\na\r\n" || popped == "$1\r\nb\r\n" ||
-					   popped == "$1\r\nc\r\n"));
+				const std::array is_member{popped == "$1\r\na\r\n",
+										   popped == "$1\r\nb\r\n",
+										   popped == "$1\r\nc\r\n"};
+				INFO(popped);
+				CHECK_THAT(is_member, AnyTrue());
 				CHECK(server.run({"SCARD", "s"}) == ":2\r\n");
 			}
 		}
@@ -149,11 +159,12 @@ SCENARIO("A large set keeps its behaviour", "[commands][set]") {
 		}
 
 		WHEN("a count of members is popped") {
-			const auto popped = bulk_payloads(server.run({"SPOP", "big", "300"}));
+			const auto popped =
+				bulk_payloads(server.run({"SPOP", "big", "300"}));
 
 			THEN("exactly that many distinct members are removed") {
-				CHECK(std::set<std::string>(popped.begin(), popped.end()).size() ==
-					  300);
+				CHECK(std::set<std::string>(popped.begin(), popped.end())
+						  .size() == 300);
 				CHECK(server.run({"SCARD", "big"}) == ":700\r\n");
 				for (const auto &gone : popped)
 					CHECK(server.run({"SISMEMBER", "big", gone}) == ":0\r\n");
@@ -163,12 +174,14 @@ SCENARIO("A large set keeps its behaviour", "[commands][set]") {
 		WHEN("it is intersected with a set that shares every fifth member") {
 			for (int i = 0; i < 2 * members; i += 5)
 				REQUIRE(server.run({"SADD", "fifth", member(i)}) == ":1\r\n");
-			const auto both = bulk_payloads(server.run({"SINTER", "big", "fifth"}));
+			const auto both =
+				bulk_payloads(server.run({"SINTER", "big", "fifth"}));
 
 			THEN("exactly the shared members are returned") {
 				std::set<std::string> expected;
 				for (int i = 0; i < members; i += 5) expected.insert(member(i));
-				CHECK(std::set<std::string>(both.begin(), both.end()) == expected);
+				CHECK(std::set<std::string>(both.begin(), both.end()) ==
+					  expected);
 				CHECK(both.size() == expected.size());
 			}
 		}
@@ -211,16 +224,36 @@ SCENARIO("A set popped once keeps its members and intersections",
 				std::set<std::string> expected;
 				for (int i = 0; i < members; i += 5) expected.insert(member(i));
 				expected.erase(taken.front());
-				CHECK(std::set<std::string>(both.begin(), both.end()) == expected);
+				CHECK(std::set<std::string>(both.begin(), both.end()) ==
+					  expected);
 				CHECK(both.size() == expected.size());
 			}
 		}
 
 		WHEN("the popped member is added again") {
 			THEN("it counts once and the set is whole again") {
-				CHECK(server.run({"SADD", "popped", taken.front()}) == ":1\r\n");
+				CHECK(server.run({"SADD", "popped", taken.front()}) ==
+					  ":1\r\n");
 				CHECK(server.run({"SCARD", "popped"}) == ":1000\r\n");
 			}
+		}
+	}
+}
+
+SCENARIO("SPOP with a bad argument count or count value", "[commands][set]") {
+	GIVEN("a set") {
+		test::Server server;
+		REQUIRE(server.run({"SADD", "s", "a"}) == ":1\r\n");
+
+		THEN("too many arguments are refused") {
+			CHECK(server.run({"SPOP", "s", "1", "2"}) ==
+				  "-ERR wrong number of arguments for 'spop' command\r\n");
+		}
+		THEN("a negative or non-numeric count is out of range") {
+			CHECK(server.run({"SPOP", "s", "-1"}) ==
+				  "-ERR value is out of range, must be positive\r\n");
+			CHECK(server.run({"SPOP", "s", "x"}) ==
+				  "-ERR value is out of range, must be positive\r\n");
 		}
 	}
 }

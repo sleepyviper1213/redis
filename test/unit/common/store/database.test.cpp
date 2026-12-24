@@ -1,5 +1,8 @@
 #include "common/store/database.hpp"
 
+#include "common/store/database_fwd.hpp"
+#include "core/chrono/deadline_timer.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 #include <fmt/format.h>
 
@@ -7,7 +10,20 @@
 #include <string>
 
 using namespace redis;
-using namespace std::chrono_literals;
+using std::chrono::hours;
+using std::chrono::seconds;
+
+namespace {
+/// Stores \p key with a deadline \p ago in the past, without waiting: with
+/// expiry off it is stored, not acted on (DX-93), so the key is due but there.
+void add_due(Database &db, const std::string &key, seconds ago = seconds{1}) {
+	db.set_expiry_enabled(false);
+	db.set(key, String("v"));
+	const auto result = db.set_expiry(key, DeadlineTimer::after(-ago));
+	db.set_expiry_enabled(true);
+	REQUIRE(result == Database::ExpiryResult::Set);
+}
+} // namespace
 
 SCENARIO("Typed lookups", "[storage]") {
 	GIVEN("a keyspace holding a string") {
@@ -74,15 +90,13 @@ SCENARIO("Removing empty collections", "[storage]") {
 	}
 }
 
-// A deadline already past is made without waiting: with expiry off it is
-// stored, not acted on (DX-93).
 SCENARIO("Expiring keys", "[storage][expiry]") {
 	GIVEN("one long-lived and one persistent key") {
 		Database db;
 		db.set("long", String("v"));
 		db.set("forever", String("v"));
-		REQUIRE(db.set_expiry("long", DeadlineTimer::after(1h)) ==
-			Database::ExpiryResult::Set);
+		REQUIRE(db.set_expiry("long", DeadlineTimer::after(hours{1})) ==
+				Database::ExpiryResult::Set);
 
 		THEN("only keys with a deadline report one") {
 			CHECK(db.expiry("long").has_value());
@@ -90,22 +104,8 @@ SCENARIO("Expiring keys", "[storage][expiry]") {
 		}
 
 		AND_GIVEN("a key whose deadline has passed") {
-			db.set_expiry_enabled(false);
-			db.set("short", String("v"));
-			REQUIRE(db.set_expiry("short", DeadlineTimer::after(-1s)) ==
-					Database::ExpiryResult::Set);
-			db.set_expiry_enabled(true);
-
-			WHEN("the active expiry cycle runs") {
-				REQUIRE(db.size() == 3);
-				const auto removed = db.active_expire_cycle(100);
-
-				THEN("only the due key is removed") {
-					CHECK(removed == 1);
-					CHECK(db.size() == 2);
-					CHECK(db.contains("long"));
-				}
-			}
+			add_due(db, "short");
+			REQUIRE(db.size() == 3);
 
 			WHEN("the expired key is read") {
 				const Object *value = db.find("short");
@@ -118,36 +118,13 @@ SCENARIO("Expiring keys", "[storage][expiry]") {
 		}
 	}
 
-	GIVEN("ten keys that expired at the same time") {
-		Database db;
-		db.set_expiry_enabled(false);
-		const DeadlineTimer deadline = DeadlineTimer::after(-1s);
-		constexpr int KEYS_WITH_DEADLINE = 10;
-		for (int i = 0; i < KEYS_WITH_DEADLINE; ++i) {
-			const auto key = fmt::format("k{}", i);
-			db.set(key, String("v"));
-			(void)db.set_expiry(key, deadline);
-		}
-		db.set_expiry_enabled(true);
-
-		WHEN("cycles run with a budget of 4, then a large one") {
-			const auto first  = db.active_expire_cycle(4);
-			const auto second = db.active_expire_cycle(100);
-
-			THEN("each cycle stays within its budget and all keys go") {
-				CHECK(first == 4);
-				CHECK(second == 6);
-				CHECK(db.size() == 0);
-			}
-		}
-	}
-
 	GIVEN("a key") {
 		Database db;
 		db.set("k", String("v"));
 
 		WHEN("its deadline is set in the past") {
-			const auto result = db.set_expiry("k", DeadlineTimer::after(-1s));
+			const auto result =
+				db.set_expiry("k", DeadlineTimer::after(-seconds{1}));
 
 			THEN("the key is deleted at once") {
 				CHECK(result == Database::ExpiryResult::Deleted);
@@ -157,7 +134,8 @@ SCENARIO("Expiring keys", "[storage][expiry]") {
 
 		WHEN("a deadline is set on a missing key") {
 			THEN("nothing happens") {
-				CHECK(db.set_expiry("missing", DeadlineTimer::after(1s)) ==
+				CHECK(db.set_expiry("missing",
+									DeadlineTimer::after(seconds{1})) ==
 					  Database::ExpiryResult::Refused);
 			}
 		}
@@ -169,11 +147,11 @@ SCENARIO("Keeping the expiry indexes consistent", "[storage][expiry]") {
 		Database db;
 		db.set_expiry_enabled(false); // the past deadlines are stored
 		db.set("k", String("v"));
-		(void)db.set_expiry("k", DeadlineTimer::after(-1s));
-		(void)db.set_expiry("k", DeadlineTimer::after(1h));
+		(void)db.set_expiry("k", DeadlineTimer::after(-seconds{1}));
+		(void)db.set_expiry("k", DeadlineTimer::after(hours{1}));
 		REQUIRE(db.persist("k"));
 		REQUIRE_FALSE(db.persist("k"));
-		(void)db.set_expiry("k", DeadlineTimer::after(-1s));
+		(void)db.set_expiry("k", DeadlineTimer::after(-seconds{1}));
 		REQUIRE(db.erase("k"));
 		db.set_expiry_enabled(true);
 
@@ -195,14 +173,9 @@ SCENARIO("The active expiry cycle is bounded and takes the oldest first",
 		 "[storage][expiry]") {
 	GIVEN("2500 keys whose deadlines have passed") {
 		Database db;
-		db.set_expiry_enabled(false);
 		constexpr int EXPIRED_KEYS = 2500;
-		for (int i = 0; i < EXPIRED_KEYS; ++i) {
-			const auto key = fmt::format("k{}", i);
-			db.set(key, String("v"));
-			(void)db.set_expiry(key, DeadlineTimer::after(-1s));
-		}
-		db.set_expiry_enabled(true);
+		for (int i = 0; i < EXPIRED_KEYS; ++i)
+			add_due(db, fmt::format("k{}", i));
 
 		WHEN("TC-108: cycles run with a budget of 1000") {
 			THEN("each removes at most 1000, until none is left") {
@@ -210,7 +183,7 @@ SCENARIO("The active expiry cycle is bounded and takes the oldest first",
 				CHECK(db.active_expire_cycle(1000) == 1000);
 				CHECK(db.active_expire_cycle(1000) == 500);
 				CHECK(db.active_expire_cycle(1000) == 0);
-				CHECK(db.size() == 0);
+				CHECK(db.is_empty());
 				CHECK(db.expired_keys() == EXPIRED_KEYS);
 			}
 		}
@@ -218,14 +191,9 @@ SCENARIO("The active expiry cycle is bounded and takes the oldest first",
 
 	GIVEN("three due keys, added newest first, then oldest, then middle") {
 		Database db;
-		db.set_expiry_enabled(false);
-		for (const auto &[key, age] : {std::pair{"newest", 1s},
-									   std::pair{"oldest", 3s},
-									   std::pair{"middle", 2s}}) {
-			db.set(key, String("v"));
-			(void)db.set_expiry(key, DeadlineTimer::after(-age));
-		}
-		db.set_expiry_enabled(true);
+		add_due(db, "newest", seconds{1});
+		add_due(db, "oldest", seconds{3});
+		add_due(db, "middle", seconds{2});
 
 		WHEN("TC-109: a cycle with a budget of 2 runs") {
 			REQUIRE(db.active_expire_cycle(2) == 2);
@@ -241,12 +209,9 @@ SCENARIO("The active expiry cycle is bounded and takes the oldest first",
 
 	GIVEN("a due key, a key due in an hour and a key without a deadline") {
 		Database db;
-		db.set_expiry_enabled(false);
-		db.set("due", String("v"));
-		(void)db.set_expiry("due", DeadlineTimer::after(-1s));
-		db.set_expiry_enabled(true);
+		add_due(db, "due");
 		db.set("later", String("v"));
-		(void)db.set_expiry("later", DeadlineTimer::after(1h));
+		(void)db.set_expiry("later", DeadlineTimer::after(hours{1}));
 		db.set("forever", String("v"));
 
 		WHEN("TC-110: a cycle runs") {

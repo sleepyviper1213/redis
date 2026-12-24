@@ -6,6 +6,8 @@
 #include "core/utils/enum_name.hpp"
 
 #ifndef ENUM_DEBUG_FORMATTER
+// Writes a fmt::formatter specialisation, which a function cannot declare.
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define ENUM_DEBUG_FORMATTER(type)                                             \
 	static_assert(std::is_scoped_enum_v<type>);                                \
 	template <>                                                                \

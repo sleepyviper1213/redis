@@ -1,6 +1,6 @@
 # ADR-0013: Elapsed and deadline timers share one interface over std::chrono clocks
 
-- **Status:** Accepted; amended by DX-93 (the simulated clocks are removed)
+- **Status:** Superseded by [ADR-0018](0018-typed-time-no-integers.md); earlier amended by DX-93 (the simulated clocks are removed)
 - **Date:** 2026-11-26
 - **Requirements:** NFR-006, NFR-010.1, NFR-003
 - **Issue / PR:** #54 (builds on #53, DX-90)

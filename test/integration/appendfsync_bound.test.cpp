@@ -2,13 +2,14 @@
 //
 // Starts its own server binary with --appendonly, kills it with SIGKILL, and
 // restarts it on the same directory. Runs only where the suite is given a
-// server binary (scripts/test/test_server.sh sets REDIS_TEST_SERVER_BIN), and only
-// on POSIX, which has fork() and SIGKILL. Elsewhere it skips.
+// server binary (scripts/test/test_server.sh sets REDIS_TEST_SERVER_BIN), and
+// only on POSIX, which has fork() and SIGKILL. Elsewhere it skips.
 
 #include "core/config.hpp"
-#include "test_client.hpp"
+#include "support/test_client.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <fmt/format.h>
 
 #include <chrono>
 #include <cstdlib>
@@ -17,8 +18,10 @@
 #include <thread>
 
 #if !REDIS_WINDOWS
-#include <csignal>
+#include <sys/types.h>
 #include <sys/wait.h>
+
+#include <signal.h> // NOLINT(modernize-deprecated-headers): POSIX kill, SIGKILL
 #include <unistd.h>
 #endif
 
@@ -36,9 +39,18 @@ pid_t spawn_server(const std::string &binary, int port, const fs::path &dir,
 	const std::string aof_text  = (dir / "aof").string();
 	const pid_t pid             = fork();
 	if (pid == 0) {
-		execl(binary.c_str(), binary.c_str(), "--port", port_text.c_str(),
-			  "--dump", dump_text.c_str(), "--appendonly", "--appenddir",
-			  aof_text.c_str(), "--appendfsync", policy.c_str(),
+		// NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): execl is a variadic POSIX API
+		execl(binary.c_str(),
+			  binary.c_str(),
+			  "--port",
+			  port_text.c_str(),
+			  "--dump",
+			  dump_text.c_str(),
+			  "--appendonly",
+			  "--appenddir",
+			  aof_text.c_str(),
+			  "--appendfsync",
+			  policy.c_str(),
 			  static_cast<char *>(nullptr));
 		_exit(127);
 	}
@@ -80,13 +92,15 @@ void set_key(int port, const std::string &key) {
 TEST_CASE("TC-261: everysec keeps every write older than a second, always "
 		  "keeps every acknowledged write",
 		  "[appendfsync][integration]") {
+	// NOLINTNEXTLINE(concurrency-mt-unsafe): read before the test starts any thread
 	const char *binary = std::getenv("REDIS_TEST_SERVER_BIN");
 	if (binary == nullptr)
-		SKIP("REDIS_TEST_SERVER_BIN is not set; run through scripts/test/test_server.sh");
+		SKIP("REDIS_TEST_SERVER_BIN is not set; run through "
+			 "scripts/test/test_server.sh");
 
 	const int port = test_port() + 2;
 	const fs::path dir =
-		fs::temp_directory_path() / ("tc261-" + std::to_string(getpid()));
+		fs::temp_directory_path() / fmt::format("tc261-{}", getpid());
 
 	SECTION("everysec: writes older than a second survive a SIGKILL") {
 		fs::remove_all(dir);

@@ -42,7 +42,7 @@ namespace redis {
  * caller that has to ask is a caller that moved.
  */
 template <typename T, typename Allocator = std::allocator<T>>
-class indirect {
+class [[nodiscard("a dropped indirect frees its object at once")]] indirect {
 	using traits = std::allocator_traits<Allocator>;
 
 	/// @brief Is @p U this type, or the tag that selects an in-place
@@ -54,10 +54,14 @@ class indirect {
 		std::is_same_v<std::remove_cvref_t<U>, std::in_place_t>;
 
 public:
-	using value_type     = T;
+	/// The owned type.
+	using value_type = T;
+	/// The allocator type.
 	using allocator_type = Allocator;
-	using pointer        = traits::pointer;
-	using const_pointer  = traits::const_pointer;
+	/// Pointer to the owned value.
+	using pointer = traits::pointer;
+	/// Pointer to the owned value, read-only.
+	using const_pointer = traits::const_pointer;
 
 	// --- construction ------------------------------------------------------
 	//
@@ -133,6 +137,8 @@ public:
 	 */
 	constexpr indirect(
 		std::allocator_arg_t /*tag*/, const Allocator &alloc,
+		// The pointer or the value is moved out, never other as a whole.
+		// NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved)
 		indirect &&other) noexcept(traits::is_always_equal::value)
 		: alloc_(alloc) {
 		if (other.valueless_after_move()) return;
@@ -149,7 +155,9 @@ public:
 
 		// A pointer from another allocator cannot be handed to ours, so the
 		// value moves rather than the ownership - and other still ends up
-		// valueless, which is the postcondition.
+		// valueless, which is the postcondition. Unreachable when the
+		// constructor is noexcept (is_always_equal), so nothing escapes it.
+		// cppcheck-suppress throwInNoexceptFunction
 		p_ = create(alloc_, std::move(*other.p_));
 		other.reset();
 	}
@@ -177,7 +185,7 @@ public:
 	constexpr explicit indirect(std::in_place_t /*tag*/, Us &&...us)
 		: p_(create(alloc_, std::forward<Us>(us)...)) {}
 
-	/// @copydoc indirect(std::in_place_t, Us &&...)
+	/// @brief As the in-place constructor, with an explicit allocator.
 	template <typename... Us>
 		requires (std::is_constructible_v<T, Us...>)
 	constexpr explicit indirect(std::allocator_arg_t /*tag*/,
@@ -201,7 +209,7 @@ public:
 								std::initializer_list<I> ilist, Us &&...us)
 		: p_(create(alloc_, ilist, std::forward<Us>(us)...)) {}
 
-	/// @copydoc indirect(std::in_place_t, std::initializer_list<I>, Us &&...)
+	/// @brief As the initializer-list constructor, with an explicit allocator.
 	template <typename I, typename... Us>
 		requires (std::is_constructible_v<T, std::initializer_list<I> &, Us...>)
 	constexpr explicit indirect(std::allocator_arg_t /*tag*/,
@@ -213,6 +221,8 @@ public:
 
 	// --- assignment --------------------------------------------------------
 
+	/// @brief Copy-assigns, assigning into the existing value when there is
+	/// one. The allocator follows propagate_on_container_copy_assignment.
 	constexpr indirect &operator=(const indirect &other) {
 		static_assert(std::is_copy_constructible_v<T>,
 					  "indirect<T> can only be copied if T can be");
@@ -239,6 +249,8 @@ public:
 		return *this;
 	}
 
+	/// @brief Move-assigns by taking the pointer; @p other is left valueless.
+	/// The allocator follows propagate_on_container_move_assignment.
 	constexpr indirect &operator=(indirect &&other) noexcept(
 		traits::propagate_on_container_move_assignment::value ||
 		traits::is_always_equal::value) {
@@ -260,34 +272,53 @@ public:
 	/// `T *const` on a const object, which yields `T &` and handed out mutable
 	/// access to a const indirect's value.
 	/// @pre Not valueless.
-	[[nodiscard]] constexpr T &operator*() & noexcept { return *p_; }
-
-	[[nodiscard]] constexpr const T &operator*() const & noexcept {
+	[[nodiscard]]
+	constexpr T &operator*() & noexcept {
 		return *p_;
 	}
 
-	[[nodiscard]] constexpr T &&operator*() && noexcept {
+	/// @copydoc operator*() &
+	/// @pre Not valueless.
+	[[nodiscard]]
+	constexpr const T &operator*() const & noexcept {
+		return *p_;
+	}
+
+	/// @copydoc operator*() &
+	/// @pre Not valueless.
+	[[nodiscard]]
+	constexpr T &&operator*() && noexcept {
 		return std::move(*p_);
 	}
 
-	[[nodiscard]] constexpr const T &&operator*() const && noexcept {
+	/// @copydoc operator*() &
+	/// @pre Not valueless.
+	[[nodiscard]]
+	constexpr const T &&operator*() const && noexcept {
 		return std::move(*p_);
 	}
 
 	/// @pre Not valueless.
-	[[nodiscard]] constexpr const_pointer operator->() const noexcept {
+	[[nodiscard]]
+	constexpr const_pointer operator->() const noexcept {
 		return p_;
 	}
 
 	/// @pre Not valueless.
-	[[nodiscard]] constexpr pointer operator->() noexcept { return p_; }
+	[[nodiscard]]
+	constexpr pointer operator->() noexcept {
+		return p_;
+	}
 
 	/// @brief Whether this owns nothing because it was moved from.
-	[[nodiscard]] constexpr bool valueless_after_move() const noexcept {
+	[[nodiscard]]
+	constexpr bool valueless_after_move() const noexcept {
 		return p_ == nullptr;
 	}
 
-	[[nodiscard]] constexpr allocator_type get_allocator() const noexcept {
+	/// @brief A copy of the allocator.
+	[[nodiscard]]
+	constexpr allocator_type get_allocator() const noexcept {
 		return alloc_;
 	}
 
@@ -304,6 +335,7 @@ public:
 		swap(p_, other.p_);
 	}
 
+	/// @brief Swaps two values; see swap(indirect&).
 	friend constexpr void
 	swap(indirect &lhs, indirect &rhs) noexcept(noexcept(lhs.swap(rhs))) {
 		lhs.swap(rhs);
@@ -311,6 +343,7 @@ public:
 
 	// --- comparison --------------------------------------------------------
 
+	/// @brief Equal when both are valueless or both hold equal values.
 	template <typename U, typename Alloc2>
 	friend constexpr bool operator==(
 		const indirect &lhs,
@@ -354,8 +387,8 @@ private:
 	}
 
 	template <typename... Args>
-	[[nodiscard]] static constexpr pointer create(Allocator &alloc,
-												  Args &&...args) {
+	[[nodiscard("dropping the pointer leaks the allocation and its object")]]
+	static constexpr pointer create(Allocator &alloc, Args &&...args) {
 		pointer memory = traits::allocate(alloc, 1);
 		try {
 			traits::construct(alloc, memory, std::forward<Args>(args)...);
@@ -374,17 +407,15 @@ template <typename T>
 indirect(T) -> indirect<T>;
 
 template <typename T, typename... Args>
-[[nodiscard]] constexpr indirect<T> make_indirect(Args &&...args) {
+constexpr indirect<T> make_indirect(Args &&...args) {
 	return indirect<T>(std::in_place, std::forward<Args>(args)...);
 }
 
 template <typename T, typename Alloc, typename... Args>
-[[nodiscard]] constexpr indirect<T, Alloc> allocate_indirect(const Alloc &alloc,
-															 Args &&...args) {
-	return indirect<T, Alloc>(std::allocator_arg,
-							  alloc,
-							  std::in_place,
-							  std::forward<Args>(args)...);
+constexpr indirect<T, Alloc> allocate_indirect(const Alloc &alloc,
+											   Args &&...args) {
+	return indirect<T, Alloc>(
+		std::allocator_arg, alloc, std::in_place, std::forward<Args>(args)...);
 }
 
 } // namespace redis
@@ -395,14 +426,16 @@ namespace std {
 ///
 /// A partial specialisation, so it is opened inside @c std rather than declared
 /// with a qualified name - only *explicit* specialisations may be written from
-/// outside the namespace.
+/// outside the namespace. [namespace.std] allows it: the specialisation
+/// depends on a program-defined type.
 template <typename T, typename Alloc>
 	requires is_default_constructible_v<hash<T>>
+// NOLINTNEXTLINE(bugprone-std-namespace-modification,cert-dcl58-cpp)
 struct hash<redis::indirect<T, Alloc>> {
 	/// @pre The argument is not valueless - the standard leaves hashing one
 	///      undefined rather than giving it a value, and so does this.
-	[[nodiscard]] size_t
-	operator()(const redis::indirect<T, Alloc> &value) const
+	[[nodiscard]]
+	size_t operator()(const redis::indirect<T, Alloc> &value) const
 		noexcept(noexcept(hash<T>{}(*value))) {
 		return hash<T>{}(*value);
 	}

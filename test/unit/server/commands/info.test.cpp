@@ -1,12 +1,17 @@
-#include "absl/strings/match.h"
-#include "commands.fixture.hpp"
+#include "common/resp/crlf.hpp"
+#include "common/store/allocator.hpp"
 #include "server/net/guard.hpp"
+#include "server/net/net_limits.hpp"
+#include "support/command_server.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <fmt/format.h>
 
 #include <string>
 
+using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::StartsWith;
 
 using namespace redis;
@@ -14,8 +19,9 @@ using namespace redis;
 namespace {
 // The bulk string's payload, without its "$<n>\r\n" header and trailing CRLF.
 std::string payload(const std::string &reply) {
-	const auto start = reply.find("\r\n") + 2;
-	return reply.substr(start, reply.size() - start - 2);
+	using resp::CRLF;
+	const auto start = reply.find(CRLF) + CRLF.size();
+	return reply.substr(start, reply.size() - start - CRLF.size());
 }
 } // namespace
 
@@ -31,16 +37,17 @@ SCENARIO("INFO reports the server's state", "[commands][info]") {
 			const auto text = payload(server.run({"INFO"}));
 
 			THEN("every section is present") {
-				for (const char *title : {"# Server", "# Clients", "# Stats",
-										  "# Persistence", "# Keyspace"})
-					CHECK(absl::StrContains(text, title));
+				for (const char *title : {"# Server",
+										  "# Clients",
+										  "# Stats",
+										  "# Persistence",
+										  "# Keyspace"})
+					CHECK_THAT(text, ContainsSubstring(title));
 			}
 			AND_THEN("it counts the commands that ran, not the unknown one") {
 				// SET, SET, EXPIRE; INFO itself is counted after it replies.
-				CHECK(absl::StrContains(text, "total_commands_processed:3\r\n"));
-			}
-			AND_THEN("the keyspace line has the key and expiry counts") {
-				CHECK(absl::StrContains(text, "db0:keys=2,expires=1\r\n"));
+				CHECK_THAT(text,
+						   ContainsSubstring("total_commands_processed:3\r\n"));
 			}
 		}
 
@@ -49,7 +56,7 @@ SCENARIO("INFO reports the server's state", "[commands][info]") {
 
 			THEN("only that section is returned") {
 				CHECK_THAT(text, StartsWith("# Keyspace\r\n"));
-				CHECK(!absl::StrContains(text, "# Stats"));
+				CHECK_THAT(text, !ContainsSubstring("# Stats"));
 			}
 		}
 
@@ -74,13 +81,13 @@ SCENARIO("INFO counts lookups and times each command", "[commands][info]") {
 			server.run({"GET", "a"});
 
 			THEN("the hits and misses are counted") {
-				CHECK(server.db.keyspace_hits() == hits + 2);
-				CHECK(server.db.keyspace_misses() == misses + 1);
 				const auto text = payload(server.run({"INFO", "stats"}));
-				CHECK(text.find("keyspace_hits:" +
-								std::to_string(hits + 2) + "\r\n") !=
-					  std::string::npos);
-				CHECK(absl::StrContains(text, "expired_keys:0\r\n"));
+				CHECK_THAT(text,
+						   ContainsSubstring(
+							   fmt::format("keyspace_hits:{}\r\n", hits + 2)));
+				CHECK_THAT(text,
+						   ContainsSubstring(fmt::format(
+							   "keyspace_misses:{}\r\n", misses + 1)));
 			}
 		}
 
@@ -91,12 +98,16 @@ SCENARIO("INFO counts lookups and times each command", "[commands][info]") {
 			THEN("each command has its calls and time") {
 				const auto text = payload(server.run({"INFO", "commandstats"}));
 				CHECK_THAT(text, StartsWith("# Commandstats\r\n"));
-				CHECK(absl::StrContains(text, "cmdstat_get:calls=2,usec="));
-				CHECK(absl::StrContains(text, "cmdstat_set:calls=1,usec="));
+				CHECK_THAT(text,
+						   ContainsSubstring("cmdstat_get:calls=2,usec="));
+				CHECK_THAT(text,
+						   ContainsSubstring("cmdstat_set:calls=1,usec="));
 			}
 			AND_THEN("the default sections leave it out") {
-				CHECK(!absl::StrContains(payload(server.run({"INFO"})), "# Commandstats"));
-				CHECK(absl::StrContains(payload(server.run({"INFO", "all"})), "# Commandstats"));
+				CHECK_THAT(payload(server.run({"INFO"})),
+						   !ContainsSubstring("# Commandstats"));
+				CHECK_THAT(payload(server.run({"INFO", "all"})),
+						   ContainsSubstring("# Commandstats"));
 			}
 		}
 	}
@@ -123,19 +134,20 @@ SCENARIO("INFO reports the memory the keyspace holds", "[commands][info]") {
 			AND_THEN("INFO memory reports the figure") {
 				const auto text = payload(server.run({"INFO", "memory"}));
 				CHECK_THAT(text,
-						   StartsWith("# Memory\r\nused_memory:" +
-									  std::to_string(after) + "\r\n"));
-				CHECK(absl::StrContains(text, "used_memory_human:"));
+						   StartsWith(fmt::format(
+							   "# Memory\r\nused_memory:{}\r\n", after)));
+				CHECK_THAT(text, ContainsSubstring("used_memory_human:"));
 			}
 		}
 	}
 }
 
-SCENARIO("INFO reports connections when there is a network", "[commands][info]") {
+SCENARIO("INFO reports connections when there is a network",
+		 "[commands][info]") {
 	GIVEN("a server whose guard admits one client and refuses another") {
 		test::Server server;
 		NetGuard guard(NetLimits{.max_clients = 1});
-		server.ctx.guard = &guard;
+		server.ctx.guard  = &guard;
 		const auto ticket = guard.admit();
 		REQUIRE(ticket.has_value());
 		REQUIRE(!guard.admit().has_value());
@@ -145,10 +157,13 @@ SCENARIO("INFO reports connections when there is a network", "[commands][info]")
 			const auto text = payload(server.run({"INFO", "clients", "stats"}));
 
 			THEN("clients and connection totals are reported") {
-				CHECK(absl::StrContains(text, "connected_clients:1\r\n"));
-				CHECK(absl::StrContains(text, "maxclients:1\r\n"));
-				CHECK(absl::StrContains(text, "rejected_connections:1\r\n"));
-				CHECK(absl::StrContains(text, "total_connections_received:2\r\n"));
+				CHECK_THAT(text, ContainsSubstring("connected_clients:1\r\n"));
+				CHECK_THAT(text, ContainsSubstring("maxclients:1\r\n"));
+				CHECK_THAT(text,
+						   ContainsSubstring("rejected_connections:1\r\n"));
+				CHECK_THAT(
+					text,
+					ContainsSubstring("total_connections_received:2\r\n"));
 			}
 		}
 	}

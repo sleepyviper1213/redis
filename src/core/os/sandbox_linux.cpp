@@ -10,21 +10,27 @@
 #include "core/os/fd.hpp"
 #include "sandbox.hpp"
 
+// x86-64's system call numbers: the sandbox exists on Linux x86-64 only.
+#include <asm/unistd.h>
+#include <asm/unistd_64.h>
 #include <linux/audit.h>
+#include <linux/bpf_common.h>
 #include <linux/filter.h>
 #include <linux/landlock.h>
+#include <linux/prctl.h>
 #include <linux/seccomp.h>
 
 #include <sys/prctl.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
 
-#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <fcntl.h>
+#include <filesystem>
+#include <limits>
 #include <span>
 #include <string_view>
 #include <system_error>
@@ -224,11 +230,15 @@ constexpr std::array REFUSED_NAMED{
 #undef REDIS_SYSCALL
 
 // A BPF jump offset is 8 bits: each test jumps over the rest to the ALLOW.
-static_assert(ALLOWED.size() < 255);
+static_assert(ALLOWED.size() < std::numeric_limits<uint8_t>::max());
+
+// The statements around the allow-list's tests: the architecture and x32
+// checks with their kills, the TRAP and the ALLOW.
+constexpr size_t FIXED_STATEMENTS = 8;
 
 std::vector<sock_filter> build_filter() {
 	std::vector<sock_filter> filter;
-	filter.reserve(ALLOWED.size() + 8);
+	filter.reserve(ALLOWED.size() + FIXED_STATEMENTS);
 	// Another architecture's system call numbers mean other calls: kill.
 	filter.push_back(
 		BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, arch)));
@@ -241,13 +251,15 @@ std::vector<sock_filter> build_filter() {
 	filter.push_back(
 		BPF_JUMP(BPF_JMP | BPF_JGE | BPF_K, __X32_SYSCALL_BIT, 0, 1));
 	filter.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS));
-	// Test i jumps over the n - 1 - i tests after it and the TRAP.
-	const size_t n = ALLOWED.size();
-	for (size_t i = 0; i < n; ++i)
+	// Each test jumps over the tests after it and the TRAP.
+	size_t remaining = ALLOWED.size();
+	for (const Syscall &call : ALLOWED) {
 		filter.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K,
-								  static_cast<uint32_t>(ALLOWED[i].number),
-								  static_cast<uint8_t>(n - i),
+								  static_cast<uint32_t>(call.number),
+								  static_cast<uint8_t>(remaining),
 								  0));
+		--remaining;
+	}
 	filter.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRAP));
 	filter.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
 	return filter;
@@ -302,17 +314,25 @@ constexpr uint64_t READ_WRITE_RIGHTS =
 constexpr uint64_t READ_RIGHTS =
 	LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR;
 
+// From here to the end of confine_syscalls(): open(), prctl() and syscall()
+// are variadic C APIs, and only syscall() can make the Landlock and seccomp
+// calls, which glibc does not wrap.
+// NOLINTBEGIN(cppcoreguidelines-pro-type-vararg)
+
 /// Allow \p rights (within \p handled) beneath \p path in \p ruleset.
 std::expected<void, SandboxError> allow(const Fd &ruleset,
 										const std::filesystem::path &path,
 										uint64_t rights, uint64_t handled) {
-	const Fd target = Fd::adopt(::open(path.c_str(), O_PATH | O_CLOEXEC));
-	if (!target.is_open()) {
+	// The raw result, not the Fd, is tested: errno is only meaningful (to the
+	// analyser too) on the path where open() failed.
+	const int opened = ::open(path.c_str(), O_PATH | O_CLOEXEC);
+	if (opened == -1) {
 		if (errno == ENOENT) return {}; // nothing there to allow
 		REDIS_FAILED(SandboxError{.kind  = SandboxKind::CannotOpenPath,
 								  .cause = last_error(),
 								  .path  = path});
 	}
+	const Fd target = Fd::adopt(opened);
 	struct stat info{};
 	if (::fstat(target.native(), &info) != 0)
 		REDIS_FAILED(SandboxError{.kind  = SandboxKind::CannotOpenPath,
@@ -356,6 +376,7 @@ confine_paths(const SandboxPaths &paths) {
 	const uint64_t handled = handled_rights(abi);
 	landlock_ruleset_attr attributes{};
 	attributes.handled_access_fs = handled;
+
 	const Fd ruleset = Fd::adopt(static_cast<int>(::syscall(
 		__NR_landlock_create_ruleset, &attributes, sizeof attributes, 0)));
 	if (!ruleset.is_open())
@@ -398,6 +419,8 @@ std::expected<Confinement, SandboxError> confine_syscalls() {
 								   : last_error()});
 	return Confinement::Applied;
 }
+
+// NOLINTEND(cppcoreguidelines-pro-type-vararg)
 
 std::string_view syscall_name(long number) noexcept {
 	for (const auto &table : {std::span<const Syscall>(ALLOWED),

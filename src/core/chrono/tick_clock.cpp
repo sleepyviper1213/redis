@@ -3,6 +3,10 @@
 // builds one or the other.
 #include "tick_clock.hpp"
 
+#include "core/config.hpp"
+
+#include <chrono>
+
 namespace redis {
 
 // steady_clock::now() reads a counter and takes no lock, but the library
@@ -12,6 +16,7 @@ TickClock::time_point TickClock::now() noexcept REDIS_NONBLOCKING {
 	return time_point(std::chrono::duration_cast<duration>(
 		std::chrono::steady_clock::now().time_since_epoch()));
 }
+
 REDIS_TRUSTED_NONBLOCKING_END
 
 } // namespace redis

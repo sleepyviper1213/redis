@@ -9,7 +9,8 @@ class NetGuard;
 namespace detail {
 
 /// "address:port" of the client on \p socket, or "unknown" if it has gone.
-[[nodiscard]] std::string peer_name(const boost::asio::ip::tcp::socket &socket);
+[[nodiscard]]
+std::string peer_name(const boost::asio::ip::tcp::socket &socket);
 
 /**
  * \brief Turn away a client the server has no room for: record the violation

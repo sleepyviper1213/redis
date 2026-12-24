@@ -1,13 +1,27 @@
 #include "guard.hpp"
-#include "core/error/failed.hpp"
 
+#include "core/error/failed.hpp"
 #include "server/log_channels.hpp"
+#include "server/net/net_limits.hpp"
 
 #include <spdlog/logger.h>
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <iterator>
+#include <string_view>
 
 namespace redis {
 namespace {
 spdlog::logger &log() { return logging::logger_for(logging::channel::net); }
+
+/// The counter of \p violation among \p counts, one per Violation.
+template <typename Counts>
+auto &counter_of(Counts &counts, Violation violation) noexcept {
+	return *std::next(counts.begin(), static_cast<std::ptrdiff_t>(violation));
+}
 
 size_t limit_of(const NetLimits &limits, Violation violation) noexcept {
 	switch (violation) {
@@ -50,29 +64,25 @@ std::expected<NetGuard::Ticket, Violation> NetGuard::admit() noexcept {
 	return Ticket{this};
 }
 
-[[nodiscard]] std::expected<void, Violation>
+std::expected<void, Violation>
 NetGuard::check_input(size_t pending) const noexcept {
 	if (pending > limits_.max_query_buffer)
 		REDIS_FAILED(Violation::QueryBufferFull);
 	return {};
 }
 
-[[nodiscard]] std::expected<void, Violation>
+std::expected<void, Violation>
 NetGuard::check_output(size_t replies) const noexcept {
 	if (replies > limits_.max_output_buffer)
 		REDIS_FAILED(Violation::OutputBufferFull);
 	return {};
 }
 
-[[nodiscard]] const NetLimits &NetGuard::limits() const noexcept {
-	return limits_;
-}
+const NetLimits &NetGuard::limits() const noexcept { return limits_; }
 
 void NetGuard::record(Violation violation, std::string_view peer,
 					  size_t observed) noexcept {
-	counts_[static_cast<size_t>(violation)].fetch_add(
-		1,
-		std::memory_order_relaxed);
+	counter_of(counts_, violation).fetch_add(1, std::memory_order_relaxed);
 	log().warn("Closing {}: {} ({} against a limit of {})",
 			   peer,
 			   violation,
@@ -80,16 +90,15 @@ void NetGuard::record(Violation violation, std::string_view peer,
 			   limit_of(limits_, violation));
 }
 
-[[nodiscard]] uint64_t NetGuard::count(Violation violation) const noexcept {
-	return counts_[static_cast<size_t>(violation)].load(
-		std::memory_order_relaxed);
+uint64_t NetGuard::count(Violation violation) const noexcept {
+	return counter_of(counts_, violation).load(std::memory_order_relaxed);
 }
 
-[[nodiscard]] uint64_t NetGuard::admitted() const noexcept {
+uint64_t NetGuard::admitted() const noexcept {
 	return admitted_.load(std::memory_order_relaxed);
 }
 
-[[nodiscard]] size_t NetGuard::clients() const noexcept {
+size_t NetGuard::clients() const noexcept {
 	return clients_.load(std::memory_order_relaxed);
 }
 

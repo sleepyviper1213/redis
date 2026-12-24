@@ -1,9 +1,11 @@
 #include "server_error.hpp"
 
+#include "core/error/display_debug.hpp"
 #include "core/utils/enum_name.hpp"
 
 #include <fmt/format.h>
 
+#include <string>
 #include <type_traits>
 #include <variant>
 #include <vector>
@@ -45,7 +47,7 @@ std::string debug_repr(const ServerError &error, bool is_pretty) {
 			if constexpr (!std::is_same_v<std::decay_t<T>, std::monostate>)
 				fields.emplace_back("source",
 									is_pretty ? fmt::format("{:#?}", source)
-										   : fmt::format("{:?}", source));
+											  : fmt::format("{:?}", source));
 		},
 		error.source);
 	if (!error.detail.empty())

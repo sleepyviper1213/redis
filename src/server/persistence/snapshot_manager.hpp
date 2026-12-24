@@ -1,7 +1,7 @@
 #pragma once
 #include "common/store/database_fwd.hpp"
-#include "core/chrono/date_time.hpp"
 #include "core/chrono/elapsed_timer.hpp"
+#include "core/chrono/wall_clock.hpp"
 #include "core/os/child_process.hpp"
 #include "persist_error.hpp"
 
@@ -21,21 +21,25 @@ namespace redis {
  */
 class SnapshotManager {
 public:
+	/// A manager that saves to and loads from \p file.
 	explicit SnapshotManager(std::filesystem::path file);
 
 	SnapshotManager(const SnapshotManager &)            = delete;
 	SnapshotManager &operator=(const SnapshotManager &) = delete;
+	SnapshotManager(SnapshotManager &&)                 = delete;
+	SnapshotManager &operator=(SnapshotManager &&)      = delete;
 
 	/// Waits for a running background save, so no child outlives the server.
 	/// Shutdown that saves anyway calls cancel_background_save() first.
 	~SnapshotManager();
 
 	/// Synchronous save (SAVE). Blocks the caller until the file is durable.
-	[[nodiscard]] std::expected<void, persistence::PersistError>
-	save(const Database &db);
+	[[nodiscard("the error is the only sign the save failed")]]
+	std::expected<void, persistence::PersistError> save(const Database &db);
 
 	/// Start a background save (BGSAVE). Fails if one is already running.
-	[[nodiscard]] std::expected<void, persistence::PersistError>
+	[[nodiscard("the error is the only sign the save did not start")]]
+	std::expected<void, persistence::PersistError>
 	background_save(const Database &db);
 
 	/// Collect a finished background save, if any. Never blocks.
@@ -49,22 +53,27 @@ public:
 	void cancel_background_save();
 
 	/// Load the snapshot file into \p db. A missing file is not an error.
-	[[nodiscard]] std::expected<void, persistence::PersistError>
-	load(Database &db);
+	[[nodiscard("the error is the only sign the snapshot was not loaded")]]
+	std::expected<void, persistence::PersistError> load(Database &db);
 
-	[[nodiscard]] bool is_background_save_in_progress() const noexcept;
+	/// Whether a BGSAVE child is running.
+	[[nodiscard]]
+	bool is_background_save_in_progress() const noexcept;
 
 	/// Time of the last successful snapshot; server start if there was none.
-	[[nodiscard]] DateTime last_snapshot() const noexcept;
+	[[nodiscard]]
+	WallClock::time_point last_snapshot() const noexcept;
 
-	[[nodiscard]] const std::filesystem::path &file() const noexcept;
+	/// The snapshot file.
+	[[nodiscard]]
+	const std::filesystem::path &file() const noexcept;
 
 private:
 	void finish_background_save(const os::ChildResult &result);
 
 	std::filesystem::path file_;
-	DateTime last_save_ = DateTime::current();
-	DateTime child_forked_at_;
+	WallClock::time_point last_save_ = WallClock::now();
+	WallClock::time_point child_forked_at_;
 	std::optional<os::Child> child_;
 	ElapsedTimer child_timer_;
 };

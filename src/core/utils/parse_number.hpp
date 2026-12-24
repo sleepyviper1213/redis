@@ -16,13 +16,14 @@ namespace redis {
  * \return The value; invalid_argument for malformed input (empty included),
  * result_out_of_range for a value outside int64.
  */
-[[nodiscard]] std::expected<int64_t, std::errc>
-parse_integer(std::string_view s);
+[[nodiscard("the error is the only sign parsing the integer failed")]]
+std::expected<int64_t, std::errc> parse_integer(std::string_view s);
 
 /**
  * \brief Parse a double from ASCII; the whole of \p s must be the number.
  * \return The value; an error code for malformed or out-of-range input.
  */
-[[nodiscard]] std::expected<double, std::errc> parse_double(std::string_view s);
+[[nodiscard("the error is the only sign parsing the double failed")]]
+std::expected<double, std::errc> parse_double(std::string_view s);
 
 } // namespace redis

@@ -4,8 +4,11 @@
 #include "server/net/guard.hpp"
 
 #include <boost/asio/buffer.hpp>
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/system/error_code.hpp>
 #include <fmt/format.h>
 
+#include <string>
 #include <string_view>
 
 namespace redis::detail {
@@ -18,9 +21,8 @@ std::string peer_name(const boost::asio::ip::tcp::socket &socket) {
 
 void reject_over_capacity(boost::asio::ip::tcp::socket &socket,
 						  NetGuard &guard) {
-	guard.record(Violation::TooManyClients,
-				 peer_name(socket),
-				 guard.clients() + 1);
+	guard.record(
+		Violation::TooManyClients, peer_name(socket), guard.clients() + 1);
 	constexpr std::string_view MESSAGE =
 		"-ERR max number of clients reached\r\n";
 	boost::system::error_code ignored;

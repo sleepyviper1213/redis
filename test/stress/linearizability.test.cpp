@@ -5,6 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdint>
 #include <vector>
 
 namespace {
@@ -16,11 +17,13 @@ using lin::ValueId;
 using Values = std::vector<ValueId>;
 
 Op set(ValueId v, std::int64_t sent, std::int64_t completed) {
-	return {.kind = OpKind::Set, .value = v, .sent = sent, .completed = completed};
+	return {
+		.kind = OpKind::Set, .value = v, .sent = sent, .completed = completed};
 }
 
 Op get(ValueId v, std::int64_t sent, std::int64_t completed) {
-	return {.kind = OpKind::Get, .value = v, .sent = sent, .completed = completed};
+	return {
+		.kind = OpKind::Get, .value = v, .sent = sent, .completed = completed};
 }
 
 Op del(bool removed, std::int64_t sent, std::int64_t completed) {
@@ -33,8 +36,11 @@ Op del(bool removed, std::int64_t sent, std::int64_t completed) {
 
 TEST_CASE("one client's sequential history ends in its last write",
 		  "[stress][linearizability]") {
-	const Segment s{{{set(1, 0, 1), get(1, 2, 3), del(true, 4, 5),
-					  get(ABSENT, 6, 7), set(2, 8, 9)}}};
+	const Segment s{{{set(1, 0, 1),
+					  get(1, 2, 3),
+					  del(true, 4, 5),
+					  get(ABSENT, 6, 7),
+					  set(2, 8, 9)}}};
 	CHECK(lin::check({ABSENT}, s) == Values{2});
 }
 
@@ -81,8 +87,8 @@ TEST_CASE("a pipeline executes in the order it was sent",
 
 TEST_CASE("reads must not go back in time", "[stress][linearizability]") {
 	// The writer's two SETs are ordered; a reader that saw 2 cannot see 1 next.
-	const Segment s{{{set(1, 0, 1), set(2, 2, 3)},
-					 {get(2, 0, 10), get(1, 11, 12)}}};
+	const Segment s{
+		{{set(1, 0, 1), set(2, 2, 3)}, {get(2, 0, 10), get(1, 11, 12)}}};
 	CHECK(lin::check({ABSENT}, s).empty());
 }
 

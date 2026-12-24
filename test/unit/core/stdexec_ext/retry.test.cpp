@@ -5,11 +5,13 @@
 #include "core/stdexec_ext/watchdog/time_limited.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <exec/timed_scheduler.hpp>
 #include <exec/timed_thread_scheduler.hpp>
 #include <exec/variant_sender.hpp>
 #include <stdexec/execution.hpp>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <random>
@@ -20,7 +22,9 @@
 #include <vector>
 
 using namespace redis::stdexec_ext;
-using namespace std::chrono_literals;
+using std::chrono::hours;
+using std::chrono::milliseconds;
+using std::chrono::seconds;
 namespace ex = stdexec;
 
 namespace {
@@ -61,7 +65,7 @@ struct Answer {
  * lambda's body is.
  */
 auto hang(const exec::timed_thread_scheduler &scheduler) {
-	return exec::schedule_after(scheduler, 1h) | ex::then(Answer{});
+	return exec::schedule_after(scheduler, hours{1}) | ex::then(Answer{});
 }
 
 /**
@@ -101,7 +105,7 @@ SCENARIO("A failed sender is tried again", "[retry]") {
 
 			THEN("it completes with the successful attempt's value") {
 				REQUIRE(result.has_value());
-				CHECK(std::get<0>(*result) == 42);
+				CHECK(std::get<0>(result.value()) == 42);
 				CHECK(calls == 3);
 			}
 		}
@@ -124,7 +128,7 @@ SCENARIO("A failed sender is tried again", "[retry]") {
 
 		THEN("it is tried once and the policy is never asked") {
 			REQUIRE(result.has_value());
-			CHECK(std::get<0>(*result) == 42);
+			CHECK(std::get<0>(result.value()) == 42);
 			CHECK(calls == 1);
 		}
 	}
@@ -243,29 +247,39 @@ SCENARIO("The backoff delay grows to its cap", "[retry]") {
 
 	GIVEN("an initial delay of 100 ms and a cap of 1 s") {
 		THEN("it doubles after each failure until it reaches the cap") {
-			STATIC_CHECK(backoff_delay(100ms, 1s, 1) == 100ms);
-			STATIC_CHECK(backoff_delay(100ms, 1s, 2) == 200ms);
-			STATIC_CHECK(backoff_delay(100ms, 1s, 3) == 400ms);
-			STATIC_CHECK(backoff_delay(100ms, 1s, 4) == 800ms);
-			STATIC_CHECK(backoff_delay(100ms, 1s, 5) == 1s);
+			STATIC_CHECK(backoff_delay(milliseconds{100}, seconds{1}, 1) ==
+						 milliseconds{100});
+			STATIC_CHECK(backoff_delay(milliseconds{100}, seconds{1}, 2) ==
+						 milliseconds{200});
+			STATIC_CHECK(backoff_delay(milliseconds{100}, seconds{1}, 3) ==
+						 milliseconds{400});
+			STATIC_CHECK(backoff_delay(milliseconds{100}, seconds{1}, 4) ==
+						 milliseconds{800});
+			STATIC_CHECK(backoff_delay(milliseconds{100}, seconds{1}, 5) ==
+						 seconds{1});
 		}
 
 		THEN("it stays at the cap however many failures there were") {
-			CHECK(backoff_delay(100ms, 1s, 1000) == 1s);
-			CHECK(backoff_delay(100ms, 1s, SIZE_MAX) == 1s);
+			CHECK(backoff_delay(milliseconds{100}, seconds{1}, 1000) ==
+				  seconds{1});
+			CHECK(backoff_delay(milliseconds{100}, seconds{1}, SIZE_MAX) ==
+				  seconds{1});
 		}
 	}
 
 	GIVEN("an initial delay above the cap") {
 		THEN("the first wait is the cap") {
-			STATIC_CHECK(backoff_delay(5s, 1s, 1) == 1s);
+			STATIC_CHECK(backoff_delay(seconds{5}, seconds{1}, 1) ==
+						 seconds{1});
 		}
 	}
 
 	GIVEN("no initial delay") {
 		THEN("there is never a wait") {
-			STATIC_CHECK(backoff_delay(0ms, 1s, 1) == 0ms);
-			CHECK(backoff_delay(0ms, 1s, 1000) == 0ms);
+			STATIC_CHECK(backoff_delay(milliseconds{0}, seconds{1}, 1) ==
+						 milliseconds{0});
+			CHECK(backoff_delay(milliseconds{0}, seconds{1}, 1000) ==
+				  milliseconds{0});
 		}
 	}
 }
@@ -279,16 +293,17 @@ SCENARIO("A retry with backoff waits longer after each failure", "[retry]") {
 
 		WHEN("it is retried with backoff") {
 			const redis::ElapsedTimer timer;
-			auto result        = ex::sync_wait(retry(
-				flaky(calls, 3),
-				retry_policy::exponential_backoff(scheduler, 5, 20ms, 1s)));
-			const auto elapsed = timer.elapsed();
+			auto result = ex::sync_wait(
+				retry(flaky(calls, 3),
+					  retry_policy::exponential_backoff(
+						  scheduler, 5, milliseconds{20}, seconds{1})));
+			const auto elapsed = timer.elapsed<std::chrono::milliseconds>();
 
 			THEN("it completes with the value, after waiting 20 then 40 ms") {
 				REQUIRE(result.has_value());
-				CHECK(std::get<0>(*result) == 42);
+				CHECK(std::get<0>(result.value()) == 42);
 				CHECK(calls == 3);
-				CHECK(elapsed >= 60ms);
+				CHECK(elapsed >= milliseconds{60});
 			}
 		}
 	}
@@ -298,16 +313,16 @@ SCENARIO("A retry with backoff waits longer after each failure", "[retry]") {
 
 		WHEN("only one attempt is allowed") {
 			const redis::ElapsedTimer timer;
-			CHECK_THROWS_AS(
-				ex::sync_wait(retry(
-					flaky(calls, 1000),
-					retry_policy::exponential_backoff(scheduler, 1, 10s, 10s))),
-				std::runtime_error);
-			const auto elapsed = timer.elapsed();
+			CHECK_THROWS_AS(ex::sync_wait(retry(
+								flaky(calls, 1000),
+								retry_policy::exponential_backoff(
+									scheduler, 1, seconds{10}, seconds{10}))),
+							std::runtime_error);
+			const auto elapsed = timer.elapsed<std::chrono::milliseconds>();
 
 			THEN("it gives up after that attempt, without waiting") {
 				CHECK(calls == 1);
-				CHECK(elapsed < 5s);
+				CHECK(elapsed < seconds{5});
 			}
 		}
 	}
@@ -317,20 +332,20 @@ SCENARIO("A retry with backoff waits longer after each failure", "[retry]") {
 
 		WHEN("a time limit stops the retry during its first wait") {
 			const redis::ElapsedTimer timer;
-			auto result        = ex::sync_wait(time_limited(
-				retry(
-					flaky(calls, 1000),
-					retry_policy::exponential_backoff(scheduler, 5, 10s, 10s)),
-				scheduler,
-				100ms,
-				[] { return -1; }));
-			const auto elapsed = timer.elapsed();
+			auto result = ex::sync_wait(
+				time_limited(retry(flaky(calls, 1000),
+								   retry_policy::exponential_backoff(
+									   scheduler, 5, seconds{10}, seconds{10})),
+							 scheduler,
+							 milliseconds{100},
+							 [] { return -1; }));
+			const auto elapsed = timer.elapsed<std::chrono::milliseconds>();
 
 			THEN("the wait ends at once, with no further attempt") {
 				REQUIRE(result.has_value());
-				CHECK(std::get<0>(*result) == -1);
+				CHECK(std::get<0>(result.value()) == -1);
 				CHECK(calls == 1);
-				CHECK(elapsed < 5s);
+				CHECK(elapsed < seconds{5});
 			}
 		}
 	}
@@ -358,18 +373,17 @@ SCENARIO("A stop during an attempt that ignores it ends the retry", "[retry]") {
 
 			const redis::ElapsedTimer timer;
 			auto result = ex::sync_wait(
-				retry(fails_while_stopping(calls, stop),
-					  retry_policy::exponential_backoff(context.get_scheduler(),
-														3,
-														10s,
-														10s)) |
+				retry(
+					fails_while_stopping(calls, stop),
+					retry_policy::exponential_backoff(
+						context.get_scheduler(), 3, seconds{10}, seconds{10})) |
 				ex::write_env(env));
-			const auto elapsed = timer.elapsed();
+			const auto elapsed = timer.elapsed<std::chrono::milliseconds>();
 
 			THEN("the wait ends at once, with no further attempt") {
 				CHECK_FALSE(result.has_value());
 				CHECK(calls == 1);
-				CHECK(elapsed < 5s);
+				CHECK(elapsed < seconds{5});
 			}
 		}
 	}
@@ -380,35 +394,36 @@ SCENARIO("A retry with jittered backoff waits what the jitter source chooses",
 	exec::timed_thread_context context;
 
 	GIVEN("an attempt that fails twice, and a jitter source that keeps a "
-		  "hundredth") {
+		  "ten-thousandth") {
 		int calls = 0;
 		std::vector<std::chrono::milliseconds> asked;
-		const auto hundredth = [&asked](std::chrono::milliseconds upper) {
+		const auto ten_thousandth = [&asked](std::chrono::milliseconds upper) {
 			asked.push_back(upper);
-			return upper / 100;
+			return upper / 10000;
 		};
 
-		WHEN("it is retried with a backoff of 400 ms, doubling") {
+		WHEN("it is retried with a backoff of 40 s, doubling") {
 			const redis::ElapsedTimer timer;
 			auto result = ex::sync_wait(
 				retry(flaky(calls, 3),
 					  retry_policy::exponential_backoff(context.get_scheduler(),
 														5,
-														400ms,
-														10s,
-														hundredth)));
-			const auto elapsed = timer.elapsed();
+														milliseconds{40000},
+														milliseconds{100'000},
+														ten_thousandth)));
+			const auto elapsed = timer.elapsed<std::chrono::milliseconds>();
 
 			THEN("the jitter is asked about every wait, the first included") {
 				REQUIRE(result.has_value());
 				CHECK(calls == 3);
-				CHECK(asked ==
-					  std::vector<std::chrono::milliseconds>{400ms, 800ms});
+				CHECK(asked == std::vector<std::chrono::milliseconds>{
+								   seconds{40}, seconds{80}});
 			}
 
 			THEN("the retry waits what it chose, not the whole delays") {
-				CHECK(elapsed >= 12ms);
-				CHECK(elapsed < 600ms);
+				// 4 + 8 ms, where the whole delays are two minutes.
+				CHECK(elapsed >= milliseconds{12});
+				CHECK(elapsed < seconds{30});
 			}
 		}
 	}
@@ -416,6 +431,8 @@ SCENARIO("A retry with jittered backoff waits what the jitter source chooses",
 
 SCENARIO("Full jitter draws from zero to the backoff delay", "[retry]") {
 	GIVEN("full jitter over a seeded engine") {
+		// A fixed seed keeps the draws, and so the test, reproducible.
+		// NOLINTNEXTLINE(bugprone-random-generator-seed,cert-msc32-c,cert-msc51-cpp)
 		const auto jitter = retry_policy::full_jitter(std::mt19937_64{42});
 
 		WHEN("it draws many waits for a delay of 100 ms") {
@@ -424,10 +441,12 @@ SCENARIO("Full jitter draws from zero to the backoff delay", "[retry]") {
 			int lowest_tenth    = 0;
 			int highest_tenth   = 0;
 			for (int i = 0; i < DRAWS; ++i) {
-				const std::chrono::milliseconds wait = jitter(100ms);
-				if (wait < 0ms || wait > 100ms) ++outside;
-				if (wait < 10ms) ++lowest_tenth;
-				if (wait > 90ms) ++highest_tenth;
+				const std::chrono::milliseconds wait =
+					jitter(milliseconds{100});
+				if (wait < milliseconds{0} || wait > milliseconds{100})
+					++outside;
+				if (wait < milliseconds{10}) ++lowest_tenth;
+				if (wait > milliseconds{90}) ++highest_tenth;
 			}
 
 			THEN("every wait is within the delay, spread across all of it") {
@@ -437,7 +456,9 @@ SCENARIO("Full jitter draws from zero to the backoff delay", "[retry]") {
 			}
 		}
 
-		THEN("no delay draws no wait") { CHECK(jitter(0ms) == 0ms); }
+		THEN("no delay draws no wait") {
+			CHECK(jitter(milliseconds{0}) == milliseconds{0});
+		}
 	}
 }
 
@@ -449,8 +470,8 @@ SCENARIO("A hung attempt fails after its limit and is retried", "[retry]") {
 		"an attempt that hangs on its first try, each try limited to 100 ms") {
 		int calls = 0;
 		std::vector<std::error_code> seen;
-		const RetryFunc auto backoff =
-			retry_policy::exponential_backoff(scheduler, 3, 10ms, 1s);
+		const RetryFunc auto backoff = retry_policy::exponential_backoff(
+			scheduler, 3, milliseconds{10}, seconds{1});
 		const RetryFunc auto policy =
 			[&seen, backoff](size_t failures, const std::exception_ptr &error) {
 				seen.push_back(code_of(error));
@@ -460,15 +481,15 @@ SCENARIO("A hung attempt fails after its limit and is retried", "[retry]") {
 		WHEN("it is retried under backoff") {
 			const redis::ElapsedTimer timer;
 			auto result = ex::sync_wait(
-				retry(hangs_once(calls, scheduler, 100ms), policy));
+				retry(hangs_once(calls, scheduler, milliseconds{100}), policy));
 
 			THEN("the second try answers, after the first timed out") {
 				REQUIRE(result.has_value());
-				CHECK(std::get<0>(*result) == 42);
+				CHECK(std::get<0>(result.value()) == 42);
 				CHECK(calls == 2);
 				REQUIRE(seen.size() == 1);
 				CHECK(seen[0] == std::errc::timed_out);
-				CHECK(timer.elapsed() < 5s);
+				CHECK(timer.elapsed() < seconds{5});
 			}
 		}
 	}

@@ -1,12 +1,12 @@
 // Commands that act on keys regardless of their type: DEL, EXISTS, KEYS,
 // TYPE, expiry (EXPIRE family, PERSIST, TTL, PTTL), FLUSHDB, DBSIZE.
-#include "core/config.hpp"
 #include "args.hpp"
 #include "command.hpp"
 #include "common/resp/value.hpp"
 #include "common/store/database.hpp" // IWYU pragma: keep (db.set_expiry, db.expiry, db.size, db.clear)
 #include "common/store/object.hpp"
 #include "core/chrono/deadline_timer.hpp"
+#include "core/config.hpp"
 #include "core/error/failed.hpp"
 #include "core/error/failure.hpp"
 #include "core/error/failure_format.hpp" // IWYU pragma: keep (the formatter of ExpireOptionError)
@@ -19,7 +19,6 @@
 #include <fmt/format.h>
 
 #include <array>
-#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <span>
@@ -138,12 +137,11 @@ void log_expiry(CommandContext &ctx, std::string_view key, DeadlineTimer timer,
 		// command as received could change something on a replay.
 		ctx.aof->discard();
 		break;
-	case Database::ExpiryResult::Deleted:
-		ctx.aof->replace({"DEL", key});
-		break;
+	case Database::ExpiryResult::Deleted: ctx.aof->replace({"DEL", key}); break;
 	case Database::ExpiryResult::Set:
-		ctx.aof->replace(
-			{"PEXPIREAT", key, fmt::to_string(timer.millis_since_epoch())});
+		ctx.aof->replace({"PEXPIREAT",
+						  key,
+						  fmt::to_string(timer.since_unix_epoch().count())});
 		break;
 	}
 }
@@ -162,10 +160,8 @@ Value expire_generic(CommandContext &ctx, Args args) {
 							expire_name(Unit, Base));
 	}
 	const DeadlineTimer timer = *deadline;
-	const auto result = ctx.db.set_expiry(args[1],
-										  timer,
-										  Database::PastDeadline::Delete,
-										  *options);
+	const auto result         = ctx.db.set_expiry(
+		args[1], timer, Database::PastDeadline::Delete, *options);
 
 	log_expiry(ctx, args[1], timer, result);
 	const bool is_applied = result != Database::ExpiryResult::Refused;
@@ -186,12 +182,11 @@ Value ttl_generic(CommandContext &ctx, Args args) {
 	const auto deadline = ctx.db.expiry(key);
 	if (!deadline) return reply::integer(-1);
 
-	const auto left = DeadlineTimer::at(*deadline).remaining_time().count();
+	const auto left = deadline->remaining().count();
 	// Round to the nearest second like Redis; truncating would report 99
 	// immediately after SET ... EX 100.
-	return reply::integer(InMillis ? left
-								   : (left + MILLIS_PER_SECOND / 2) /
-										 MILLIS_PER_SECOND);
+	return reply::integer(
+		InMillis ? left : (left + MILLIS_PER_SECOND / 2) / MILLIS_PER_SECOND);
 }
 
 Value flushdb(CommandContext &ctx, Args /*unused*/) {
@@ -208,30 +203,31 @@ constexpr std::array COMMANDS{
 	CommandInfo{.name = "EXISTS", .fn = exists, .arity = -2},
 	CommandInfo{.name = "KEYS", .fn = keys, .arity = 2},
 	CommandInfo{.name = "TYPE", .fn = type, .arity = 2},
-	CommandInfo{.name  = "EXPIRE",
-				.fn    = expire_generic<detail::ExpireUnit::Seconds,
-										detail::ExpireBase::Relative>,
-				.arity = -3,
+	CommandInfo{.name     = "EXPIRE",
+				.fn       = expire_generic<detail::ExpireUnit::Seconds,
+										   detail::ExpireBase::Relative>,
+				.arity    = -3,
 				.is_write = true},
-	CommandInfo{.name  = "PEXPIRE",
-				.fn    = expire_generic<detail::ExpireUnit::Milliseconds,
-										detail::ExpireBase::Relative>,
-				.arity = -3,
+	CommandInfo{.name     = "PEXPIRE",
+				.fn       = expire_generic<detail::ExpireUnit::Milliseconds,
+										   detail::ExpireBase::Relative>,
+				.arity    = -3,
 				.is_write = true},
-	CommandInfo{.name  = "EXPIREAT",
-				.fn    = expire_generic<detail::ExpireUnit::Seconds,
-										detail::ExpireBase::Absolute>,
-				.arity = -3,
+	CommandInfo{.name     = "EXPIREAT",
+				.fn       = expire_generic<detail::ExpireUnit::Seconds,
+										   detail::ExpireBase::Absolute>,
+				.arity    = -3,
 				.is_write = true},
-	CommandInfo{.name  = "PEXPIREAT",
-				.fn    = expire_generic<detail::ExpireUnit::Milliseconds,
-										detail::ExpireBase::Absolute>,
-				.arity = -3,
+	CommandInfo{.name     = "PEXPIREAT",
+				.fn       = expire_generic<detail::ExpireUnit::Milliseconds,
+										   detail::ExpireBase::Absolute>,
+				.arity    = -3,
 				.is_write = true},
 	CommandInfo{.name = "PERSIST", .fn = persist, .arity = 2, .is_write = true},
 	CommandInfo{.name = "TTL", .fn = ttl_generic<false>, .arity = 2},
 	CommandInfo{.name = "PTTL", .fn = ttl_generic<true>, .arity = 2},
-	CommandInfo{.name = "FLUSHDB", .fn = flushdb, .arity = -1, .is_write = true},
+	CommandInfo{
+		.name = "FLUSHDB", .fn = flushdb, .arity = -1, .is_write = true},
 	CommandInfo{.name = "DBSIZE", .fn = dbsize, .arity = 1},
 };
 } // namespace

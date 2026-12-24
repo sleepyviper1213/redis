@@ -1,5 +1,4 @@
 #include "common/store/detail/basic_simple_dynamic_string.hpp"
-#include "common/store/simple_dynamic_string.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -47,11 +46,13 @@ struct SizingAllocator {
 	}
 };
 
-using Sds = redis::detail::BasicSimpleDynamicString<char, SizingAllocator<char>>;
+using Sds =
+	redis::detail::BasicSimpleDynamicString<char, SizingAllocator<char>>;
 } // namespace
 
 SCENARIO("An sds is one pointer to header, bytes and NUL", "[sds]") {
-	static_assert(sizeof(redis::detail::BasicSimpleDynamicString<char>) == sizeof(char *));
+	static_assert(sizeof(redis::detail::BasicSimpleDynamicString<char>) ==
+				  sizeof(char *));
 	static_assert(std::is_nothrow_move_constructible_v<
 				  redis::detail::BasicSimpleDynamicString<char>>);
 
@@ -102,7 +103,7 @@ SCENARIO("An sds is one pointer to header, bytes and NUL", "[sds]") {
 			THEN("the copy is independent and the move takes the bytes") {
 				CHECK(moved == key);
 				CHECK(moved.c_str() != key.c_str());
-				CHECK(copy.empty()); // NOLINT(bugprone-use-after-move)
+				CHECK(copy.is_empty()); // NOLINT(bugprone-use-after-move)
 			}
 		}
 	}

@@ -27,8 +27,8 @@ public:
 	 * RESP-encoded reply. Malformed requests yield an error reply, never a
 	 * throw.
 	 */
-	[[nodiscard]] std::string execute(CommandContext &ctx,
-									  const resp::Value &request) const;
+	[[nodiscard("dropping the reply leaves the client without one")]]
+	std::string execute(CommandContext &ctx, const resp::Value &request) const;
 
 	/**
 	 * \brief Like the above, but appends the reply to \p out.
@@ -50,9 +50,23 @@ private:
 		/// The command that ran; null if the request was refused (empty,
 		/// unknown, wrong arity) before any command did.
 		const CommandInfo *ran;
+		/// The command table's spelling of the name, also when the command was
+		/// refused; empty when the name is not in the table, and then it is
+		/// whatever the client sent, which the audit log must not repeat.
+		std::string_view name;
 	};
 
 	Dispatched dispatch(CommandContext &ctx, Args args) const;
+
+	/// Runs a command that passed every check, telling the crash report, the
+	/// watchdog, the trace and the stats about it.
+	static resp::Value run_command(CommandContext &ctx, const CommandInfo &info,
+								   Args args);
+
+	/// Tells the append-only file, if any, that a command ran: \p ran (null
+	/// if refused), and whether it failed.
+	static void log_to_aof(CommandContext &ctx, const CommandInfo *ran,
+						   bool has_failed, Args args);
 
 	// Plain std::string keys: the command table is not keyspace, so it stays
 	// out of used_memory (StringMap would take DefaultAllocator).

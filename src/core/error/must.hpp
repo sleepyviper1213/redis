@@ -17,7 +17,8 @@
 // REDIS_TRY (try.hpp) and pass it on.
 //
 //   const auto port = REDIS_MUST(parse_port("6379"));
-//   const auto fd   = REDIS_EXPECT(open_log(path), "opened before the handler");
+//   const auto fd   = REDIS_EXPECT(open_log(path), "opened before the
+//   handler");
 //
 // Unlike std::expected::value(), which throws bad_expected_access (an
 // exception, which this code only throws to crash) or operator*, which is
@@ -42,12 +43,16 @@ template <typename E>
 
 } // namespace redis::detail
 
+// A macro so that the failure is reported at the caller's source location and
+// the value comes out of an expression; no function can do both.
 #ifndef REDIS_EXPECT
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define REDIS_EXPECT(expression, message)                                      \
 	__extension__({                                                            \
 		auto &&redis_must_result_ = (expression);                              \
 		if (!redis_must_result_.has_value()) [[unlikely]]                      \
-			::redis::detail::must_failed(redis_must_result_.error(), (message),\
+			::redis::detail::must_failed(redis_must_result_.error(),           \
+										 (message),                            \
 										 std::source_location::current());     \
 		std::forward<decltype(redis_must_result_)>(redis_must_result_)         \
 			.value();                                                          \
@@ -55,5 +60,6 @@ template <typename E>
 #endif
 
 #ifndef REDIS_MUST
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage): spells REDIS_EXPECT
 #define REDIS_MUST(expression) REDIS_EXPECT(expression, std::string_view{})
 #endif

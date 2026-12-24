@@ -1,36 +1,47 @@
 #pragma once
-#include <fmt/format.h>
-
-#include <atomic>
-#include <chrono>
 #include <filesystem>
-#include <system_error>
+#include <string>
 
 namespace redis::test {
 
 /// A unique path in the system temp directory, removed on destruction.
 class TempFile {
 public:
-	TempFile() {
-		static std::atomic<int> counter{0};
-		path_ = std::filesystem::temp_directory_path() /
-				fmt::format("redis_test_{}_{}.snap",
-							counter++,
-							std::chrono::steady_clock::now()
-								.time_since_epoch()
-								.count());
-	}
+	TempFile();
 	TempFile(const TempFile &)            = delete;
 	TempFile &operator=(const TempFile &) = delete;
-	~TempFile() {
-		std::error_code ignored;
-		std::filesystem::remove(path_, ignored);
-	}
+	~TempFile();
 
-	[[nodiscard]] const std::filesystem::path &path() const { return path_; }
+	[[nodiscard]]
+	const std::filesystem::path &path() const {
+		return path_;
+	}
 
 private:
 	std::filesystem::path path_;
 };
+
+/// A unique path for a directory in the system temp directory, removed with
+/// what is in it on destruction. Not created: who makes it, and with which
+/// permissions, can be what a test checks.
+class TempDir {
+public:
+	TempDir();
+	TempDir(const TempDir &)            = delete;
+	TempDir &operator=(const TempDir &) = delete;
+	~TempDir();
+
+	[[nodiscard]]
+	const std::filesystem::path &path() const {
+		return path_;
+	}
+
+private:
+	std::filesystem::path path_;
+};
+
+/// Every byte of \p file; empty if it cannot be read.
+[[nodiscard]]
+std::string contents_of(const std::filesystem::path &file);
 
 } // namespace redis::test

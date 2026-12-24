@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -67,7 +68,9 @@ public:
 		  buf_(std::exchange(other.buf_, nullptr)) {}
 
 	/// Takes the allocation over when \p alloc can free it; otherwise copies
-	/// the bytes into storage from \p alloc.
+	/// the bytes into storage from \p alloc. Either way the buffer pointer is
+	/// taken, never the object as a whole.
+	// NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved)
 	BasicSimpleDynamicString(BasicSimpleDynamicString &&other,
 							 const Allocator &alloc)
 		: alloc_(alloc) {
@@ -84,7 +87,8 @@ public:
 		if (this == &other) return *this;
 		constexpr bool is_propagating =
 			allocator_traits::propagate_on_container_copy_assignment::value;
-		BasicSimpleDynamicString copy(other, is_propagating ? other.alloc_ : alloc_);
+		BasicSimpleDynamicString copy(other,
+									  is_propagating ? other.alloc_ : alloc_);
 		release();
 		if constexpr (is_propagating) alloc_ = copy.alloc_;
 		buf_ = std::exchange(copy.buf_, nullptr);
@@ -122,7 +126,7 @@ public:
 			swap(alloc_, other.alloc_);
 		} else {
 			REDIS_VERIFY(allocator_traits::is_always_equal::value ||
-				   alloc_ == other.alloc_);
+						 alloc_ == other.alloc_);
 		}
 		std::swap(buf_, other.buf_);
 	}
@@ -132,25 +136,32 @@ public:
 		a.swap(b);
 	}
 
-	[[nodiscard]] allocator_type get_allocator() const noexcept {
+	[[nodiscard]]
+	allocator_type get_allocator() const noexcept {
 		return alloc_;
 	}
 
-	[[nodiscard]] std::size_t size() const noexcept {
+	[[nodiscard]]
+	std::size_t size() const noexcept {
 		if (buf_ == nullptr) return 0;
 		const Type type = type_of(buf_);
-		if (type == TYPE_5) return flags_of(buf_) >> TYPE_BITS;
-		return read_field(buf_ - header_size(type), field_width(type));
+		if (type == Type::TYPE_5) return flags_of(buf_) >> TYPE_BITS;
+		return read_field(header_of(buf_, type), type);
 	}
 
-	[[nodiscard]] bool empty() const noexcept { return size() == 0; }
+	[[nodiscard]]
+	bool is_empty() const noexcept {
+		return size() == 0;
+	}
 
 	/// The bytes, followed by a NUL.
-	[[nodiscard]] const char *c_str() const noexcept {
+	[[nodiscard]]
+	const char *c_str() const noexcept {
 		return buf_ != nullptr ? buf_ : "";
 	}
 
-	[[nodiscard]] std::string_view view() const noexcept {
+	[[nodiscard]]
+	std::string_view view() const noexcept {
 		return {c_str(), size()};
 	}
 
@@ -182,14 +193,14 @@ public:
 	}
 
 	/// The bytes of header before a string of \p length.
-	[[nodiscard]] static constexpr std::size_t
-	header_size(std::size_t length) noexcept {
+	[[nodiscard]]
+	static constexpr std::size_t header_size(std::size_t length) noexcept {
 		return header_size(type_for(length));
 	}
 
 private:
 	// Redis's SDS_TYPE_* values.
-	enum Type : uint8_t {
+	enum class Type : uint8_t {
 		TYPE_5  = 0,
 		TYPE_8  = 1,
 		TYPE_16 = 2,
@@ -200,49 +211,81 @@ private:
 	static constexpr uint8_t TYPE_MASK = 7;
 	static constexpr uint8_t TYPE_BITS = 3;
 
+	/// Type 5 keeps the length in the flags byte's bits above the type.
+	static constexpr std::size_t TYPE_5_LIMIT =
+		std::size_t{1} << (std::numeric_limits<uint8_t>::digits - TYPE_BITS);
+
 	/// The smallest header for \p length, as Redis's sdsReqType picks it.
-	[[nodiscard]] static constexpr Type type_for(std::size_t length) noexcept {
-		if (length < (1z << 5)) return TYPE_5;
-		if (length < (1z << 8)) return TYPE_8;
-		if (length < (1z << 16)) return TYPE_16;
-		if (length < (1uz << 32)) return TYPE_32;
-		return TYPE_64;
+	[[nodiscard]]
+	static constexpr Type type_for(std::size_t length) noexcept {
+		if (length < TYPE_5_LIMIT) return Type::TYPE_5;
+		if (std::in_range<uint8_t>(length)) return Type::TYPE_8;
+		if (std::in_range<uint16_t>(length)) return Type::TYPE_16;
+		if (std::in_range<uint32_t>(length)) return Type::TYPE_32;
+		return Type::TYPE_64;
 	}
 
 	/// Bytes in each of the len and alloc fields.
-	[[nodiscard]] static constexpr std::size_t field_width(Type type) noexcept {
-		constexpr std::size_t widths[] = {0, 1, 2, 4, 8};
-		return widths[type];
+	[[nodiscard]]
+	static constexpr std::size_t field_width(Type type) noexcept {
+		switch (type) {
+		case Type::TYPE_5: return 0;
+		case Type::TYPE_8: return sizeof(uint8_t);
+		case Type::TYPE_16: return sizeof(uint16_t);
+		case Type::TYPE_32: return sizeof(uint32_t);
+		case Type::TYPE_64: return sizeof(uint64_t);
+		}
+		REDIS_UNREACHABLE();
 	}
 
-	[[nodiscard]] static constexpr std::size_t header_size(Type type) noexcept {
+	[[nodiscard]]
+	static constexpr std::size_t header_size(Type type) noexcept {
 		return 2 * field_width(type) + 1;
 	}
 
-	[[nodiscard]] static uint8_t flags_of(const char *buf) noexcept {
+	// NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic): the sds
+	// layout puts the header (and the flags byte) just before the bytes the
+	// pointer refers to, inside the one allocation.
+
+	[[nodiscard]]
+	static uint8_t flags_of(const char *buf) noexcept {
 		return static_cast<uint8_t>(buf[-1]);
 	}
 
-	[[nodiscard]] static Type type_of(const char *buf) noexcept {
+	/// The start of the allocation holding \p buf, whose header is \p type's.
+	[[nodiscard]]
+	static const char *header_of(const char *buf, Type type) noexcept {
+		return buf - header_size(type);
+	}
+
+	[[nodiscard]]
+	static char *header_of(char *buf, Type type) noexcept {
+		return buf - header_size(type);
+	}
+
+	// NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+
+	[[nodiscard]]
+	static Type type_of(const char *buf) noexcept {
 		return static_cast<Type>(flags_of(buf) & TYPE_MASK);
 	}
 
-	static void write_field(char *at, std::size_t width,
-							std::size_t value) noexcept {
-		switch (width) {
-		case 1: store(at, static_cast<uint8_t>(value)); break;
-		case 2: store(at, static_cast<uint16_t>(value)); break;
-		case 4: store(at, static_cast<uint32_t>(value)); break;
+	/// Write \p value into the field of \p type's width at \p at.
+	static void write_field(char *at, Type type, std::size_t value) noexcept {
+		switch (type) {
+		case Type::TYPE_8: store(at, static_cast<uint8_t>(value)); break;
+		case Type::TYPE_16: store(at, static_cast<uint16_t>(value)); break;
+		case Type::TYPE_32: store(at, static_cast<uint32_t>(value)); break;
 		default: store(at, static_cast<uint64_t>(value)); break;
 		}
 	}
 
-	[[nodiscard]] static std::size_t read_field(const char *at,
-												std::size_t width) noexcept {
-		switch (width) {
-		case 1: return load<uint8_t>(at);
-		case 2: return load<uint16_t>(at);
-		case 4: return load<uint32_t>(at);
+	[[nodiscard]]
+	static std::size_t read_field(const char *at, Type type) noexcept {
+		switch (type) {
+		case Type::TYPE_8: return load<uint8_t>(at);
+		case Type::TYPE_16: return load<uint16_t>(at);
+		case Type::TYPE_32: return load<uint32_t>(at);
 		default: return static_cast<std::size_t>(load<uint64_t>(at));
 		}
 	}
@@ -253,26 +296,32 @@ private:
 	}
 
 	template <typename U>
-	[[nodiscard]] static U load(const char *at) noexcept {
+	[[nodiscard]]
+	static U load(const char *at) noexcept {
 		U value;
 		std::memcpy(&value, at, sizeof value);
 		return value;
 	}
 
+	// NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic): header,
+	// len and alloc fields, flags byte, bytes and NUL are laid out by offset in
+	// one allocation, as in Redis's sds.
+
 	/// Allocate header + bytes + NUL and fill them. \return The bytes.
-	[[nodiscard]] char *create(std::string_view text) {
+	[[nodiscard("dropping it leaks the new buffer")]]
+	char *create(std::string_view text) {
 		const Type type          = type_for(text.size());
 		const std::size_t header = header_size(type);
 		char_allocator alloc(alloc_);
 		char *block = char_traits::allocate(alloc, header + text.size() + 1);
 		char *buf   = block + header;
-		if (type == TYPE_5) {
-			buf[-1] = static_cast<char>(TYPE_5 | (text.size() << TYPE_BITS));
+		if (type == Type::TYPE_5) {
+			buf[-1] = static_cast<char>(std::to_underlying(Type::TYPE_5) |
+										(text.size() << TYPE_BITS));
 		} else {
-			const std::size_t width = field_width(type);
-			write_field(block, width, text.size());         // len
-			write_field(block + width, width, text.size()); // alloc
-			buf[-1] = static_cast<char>(type);
+			write_field(block, type, text.size());                     // len
+			write_field(block + field_width(type), type, text.size()); // alloc
+			buf[-1] = static_cast<char>(std::to_underlying(type));
 		}
 		if (!text.empty()) std::memcpy(buf, text.data(), text.size());
 		buf[text.size()] = '\0';
@@ -283,14 +332,16 @@ private:
 		if (buf_ == nullptr) return;
 		const Type type          = type_of(buf_);
 		const std::size_t header = header_size(type);
+		char *block              = header_of(buf_, type);
 		const std::size_t alloc_bytes =
-			type == TYPE_5 ? size()
-						   : read_field(buf_ - header + field_width(type),
-										field_width(type));
+			type == Type::TYPE_5 ? size()
+								 : read_field(block + field_width(type), type);
 		char_allocator alloc(alloc_);
-		char_traits::deallocate(alloc, buf_ - header, header + alloc_bytes + 1);
+		char_traits::deallocate(alloc, block, header + alloc_bytes + 1);
 		buf_ = nullptr;
 	}
+
+	// NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
 
 	REDIS_NO_UNIQUE_ADDRESS Allocator alloc_;
 	char *buf_ = nullptr;

@@ -42,10 +42,12 @@ void init(const settings &config);
  * @note Safe while other threads log: a level is an atomic in spdlog. Must
  *       not race @c init, like every other call here.
  */
-[[nodiscard]] bool set_level(std::string_view name);
+[[nodiscard("false is the only sign the name was not a level")]]
+bool set_level(std::string_view name);
 
 /// @brief The default logger's level, by name ("info", "warning", ...).
-[[nodiscard]] std::string_view level() noexcept;
+[[nodiscard]]
+std::string_view level() noexcept;
 
 /**
  * @brief Emit the held-back backtrace ring, then clear it. No-op when

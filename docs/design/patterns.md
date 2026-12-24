@@ -23,6 +23,48 @@ Wording lives in one place per module, `format_as` or `display()` of the `Failur
 message and an `ERR` reply say the same thing ([SDD §14.5](software_design_document.md#145-error-handling)). Error
 paths do not allocate their message: the kind and the fields carry the facts, and the text is built when printed.
 
+## Results that must be used: `[[nodiscard]]`
+
+A function whose result must not be dropped is `[[nodiscard]]`. Add a reason only where dropping the result has a
+consequence the name and return type do not already tell. A pure observer (a getter, a query, a yes/no question, a pure
+computation) takes the bare attribute: dropping its value only wastes the call, and a message saying so ("dropping the
+element count wastes the call" on `size()`) repeats the name and buries the reasons that matter.
+
+```cpp
+[[nodiscard]]
+bool contains(std::string_view key) const;
+[[nodiscard("the error is the only sign the write failed")]]
+std::expected<void, PersistError> flush();
+```
+
+A reason states the consequence of dropping the value, not what the function does. It is a few words in lower case, as
+the compiler prints it after "ignoring return value", and it stays specific to the function. The attribute goes on its
+own line above the declaration (clang-format's `BreakAfterAttributes: Leave` keeps it there), so a short getter stays
+on one line; keep a reason short enough that the attribute line fits in 80 columns, as clang-format would otherwise
+split the string. The common cases:
+
+| The function | Attribute |
+|--------------|-----------|
+| Only reads (a getter, a query, a pure computation) | bare |
+| Only answers a yes/no question | bare |
+| Changes state and reports how | ignoring it hides *what happened* |
+| Can fail (`std::expected`, an error code) | the error is the only sign *the operation* failed |
+| Makes something that owns a resource (a factory) | dropping it *releases the resource* at once |
+| Returns a sender | *the work* does not run until the sender is started |
+| Returns a guard | dropping it ends the scope at once |
+
+**On the type, when the type is the reason.** A type whose value is always a mistake to drop carries the attribute
+itself, and the functions that return it by value do not repeat it. This covers errors (`Failure<Kind>`), owning
+handles (`Fd`, `indirect`, `ScopeGuard`, `BasicListener`), and values that only exist as results (`BasicDeadlineTimer`,
+`Checked`, `resp::Value`). A type returned by a single function stays unmarked, and the function
+carries the attribute. `std::expected`, `bool` and other standard types cannot be marked, so their functions keep it.
+The type's attribute applies only to returns by value, not to references or pointers.
+
+**In headers only.** A `.cpp` file has none. An out-of-line definition would repeat the declaration that callers
+see. A helper local to the file is called only by that file's own code.
+
+clang-tidy's `modernize-use-nodiscard` accepts a function whose return type is marked.
+
 ## Fallible construction: `create()`
 
 A constructor cannot return an error, so a type whose setup can fail would either throw or be built half-ready and
@@ -58,13 +100,13 @@ auto millis = Checked<int64_t>(amount);
 if (unit == ExpireUnit::Seconds) millis *= MS_PER_S;
 if (base == ExpireBase::Relative) millis += now_ms;
 if (millis.has_overflow()) return std::nullopt;   // "invalid expire time"
-return DeadlineTimer::at_ms(millis.value());
+return DeadlineTimer::at(UnixTime{milliseconds{millis.value()}});
 ```
 
 The overflow is checked once, after the whole computation, instead of after each step through an out-parameter.
 `value()` on an overflowed `Checked` is a `REDIS_VERIFY` failure, never a wrapped number. Use it where Redis answers
 an overflow with an error (`INCRBY`, `EXPIRE`); use the saturating functions where clamping is the behaviour
-(`DeadlineTimer`, `DateTime`).
+(`DeadlineTimer::after()`, `WallClock::from_sys()`).
 
 In the code: `core/utils/checked.hpp`; `INCRBY` and `DECRBY` (`commands/string.cpp`), the expiry arguments
 (`commands/detail/expire_time.hpp`).

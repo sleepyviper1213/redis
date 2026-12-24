@@ -3,6 +3,7 @@
 #include "common/resp/parser.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <fmt/format.h>
 
@@ -26,9 +27,8 @@ std::string text(const PersistError &error) { return fmt::format("{}", error); }
 SCENARIO("A persistence failure is worded in one place", "[persist_error]") {
 	GIVEN("a failure to use a file, with the system's reason") {
 		const auto error = [](PersistKind kind) {
-			return PersistError{.kind  = kind,
-								.cause = DENIED,
-								.path  = "x.snap"};
+			return PersistError{
+				.kind = kind, .cause = DENIED, .path = "x.snap"};
 		};
 
 		THEN("each kind names what was being done, the file, and the reason") {
@@ -146,7 +146,7 @@ SCENARIO("A persistence failure is worded in one place", "[persist_error]") {
 			CHECK(text({.kind = PersistKind::CannotWriteLog}) ==
 				  "cannot write the AOF");
 			CHECK(text({.kind = PersistKind::CannotFork, .cause = DENIED}) ==
-				  "Can't fork: " + DENIED.message());
+				  fmt::format("Can't fork: {}", DENIED.message()));
 		}
 	}
 }
@@ -185,10 +185,18 @@ SCENARIO("Equal errors compare equal", "[persist_error]") {
 
 		THEN("they are equal, and differ when any field does") {
 			CHECK(one == two);
-			CHECK_FALSE(one == PersistError{.kind  = PersistKind::CannotOpen,
-											.cause = DENIED,
-											.path  = "q",
-											.at    = 3});
+			auto other = one;
+			other.kind = PersistKind::CannotRead;
+			CHECK_FALSE(one == other);
+			other       = one;
+			other.cause = {};
+			CHECK_FALSE(one == other);
+			other      = one;
+			other.path = "q";
+			CHECK_FALSE(one == other);
+			other    = one;
+			other.at = 4;
+			CHECK_FALSE(one == other);
 		}
 	}
 }

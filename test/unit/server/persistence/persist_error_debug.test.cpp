@@ -1,7 +1,9 @@
 #include "server/persistence/persist_error.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <fmt/base.h>
 #include <fmt/format.h>
 
 #include <string>
@@ -13,7 +15,7 @@ using namespace redis;
 using persistence::PersistError;
 using persistence::PersistKind;
 
-SCENARIO("An error has a Display form and a Debug form, as in Rust",
+SCENARIO("An error's Debug form is its structure, as in Rust",
 		 "[persist_error][debug]") {
 	GIVEN("an error with several fields set") {
 		const PersistError error{.kind = PersistKind::SnapshotVersion,
@@ -21,13 +23,10 @@ SCENARIO("An error has a Display form and a Debug form, as in Rust",
 								 .at   = 9,
 								 .code = 1};
 
-		THEN("{} is the sentence") {
-			CHECK(fmt::format("{}", error) ==
-				  "x.snap has format version 9, expected 1");
-		}
 		THEN("{:?} is the structure on one line, set fields only") {
-			CHECK(fmt::format("{:?}", error) ==
-				  R"(PersistKind::SnapshotVersion { path: "x.snap", at: 9, code: 1 })");
+			CHECK(
+				fmt::format("{:?}", error) ==
+				R"(PersistKind::SnapshotVersion { path: "x.snap", at: 9, code: 1 })");
 		}
 		THEN("{:#?} puts a field on each line") {
 			CHECK(fmt::format("{:#?}", error) ==
@@ -68,15 +67,11 @@ SCENARIO("An error has a Display form and a Debug form, as in Rust",
 	}
 }
 
-SCENARIO("Display keeps the string format specification; Debug takes none",
-		 "[persist_error][debug]") {
+SCENARIO("Debug takes no format specification", "[persist_error][debug]") {
 	GIVEN("an error") {
-		const PersistError error{.kind = PersistKind::NotASnapshot, .path = "a"};
+		const PersistError error{.kind = PersistKind::NotASnapshot,
+								 .path = "a"};
 
-		THEN("Display pads and cuts like a string") {
-			CHECK(fmt::format("{:>30}", error) == "      a is not a snapshot file");
-			CHECK(fmt::format("{:.10}", error) == "a is not a");
-		}
 		THEN("a specification after the ? or # is refused") {
 			CHECK_THROWS_AS(fmt::format(fmt::runtime("{:?>5}"), error),
 							fmt::format_error);

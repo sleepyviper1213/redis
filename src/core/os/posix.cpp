@@ -3,23 +3,30 @@
 #include "core/size_units.hpp"
 #include "core/utils/parse_number.hpp"
 #include "durable_file.hpp"
+#include "fd.hpp"
 
 #include <fmt/format.h>
 
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 #include <sys/wait.h>
 
 #include <algorithm>
 #include <array>
 #include <cerrno>
-#include <csignal>
+#include <cstdint>
 #include <cstdlib>
 #include <dirent.h>
+#include <expected>
 #include <fcntl.h>
+#include <filesystem>
 #include <limits>
+#include <optional>
+#include <signal.h> // NOLINT(modernize-deprecated-headers): kill, SIGKILL
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <type_traits>
 #include <unistd.h>
 #include <utility>
@@ -52,8 +59,10 @@ std::string read_report(const Fd &fd) {
 // owners are elsewhere (the crash handler's log file). Written once at startup,
 // before any fork, so the child reads a settled copy.
 constexpr size_t MAX_KEPT_FDS = 4;
-std::array<FdNumber, MAX_KEPT_FDS> kept_fds{FdNumber::none, FdNumber::none,
-											FdNumber::none, FdNumber::none};
+// set at startup, read by children
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+std::array<FdNumber, MAX_KEPT_FDS> kept_fds{
+	FdNumber::none, FdNumber::none, FdNumber::none, FdNumber::none};
 
 bool is_kept_open(FdNumber fd) { return std::ranges::contains(kept_fds, fd); }
 
@@ -65,36 +74,66 @@ bool is_kept_open(FdNumber fd) { return std::ranges::contains(kept_fds, fd); }
 // descriptors, and what is registered with an epoll set the two share, stay as
 // they are (asio's own close() would deregister the socket from that set, for
 // the parent too).
-void close_inherited_descriptors(const Fd &keep) {
-	constexpr int FIRST_NON_STDIO_FD = 3;
-	constexpr int MAX_FALLBACK_FDS   = 65536;
+constexpr int FIRST_NON_STDIO_FD = 3;
 
-	std::vector<FdNumber> fds;
-	const auto is_to_close = [&](FdNumber number) {
+/// Whether the child closes a descriptor: not stdio, \p keep or a kept one.
+struct ToClose {
+	FdNumber keep;
+
+	bool operator()(FdNumber number) const {
 		return std::to_underlying(number) >= FIRST_NON_STDIO_FD &&
-			   number != keep.get() && !is_kept_open(number);
-	};
+			   number != keep && !is_kept_open(number);
+	}
+};
+
+/// The descriptors in \p dir, a listing of /dev/fd, that \p is_to_close.
+std::vector<FdNumber> listed_to_close(DIR *dir, ToClose is_to_close) {
+	std::vector<FdNumber> fds;
+	const FdNumber dir_fd{::dirfd(dir)};
+	// readdir() on a DIR no other thread sees: this runs in the forked
+	// child, which has a single thread.
+	// NOLINTNEXTLINE(concurrency-mt-unsafe)
+	while (const dirent *entry = ::readdir(dir)) {
+		// "." and ".." are not numbers, and the whole name must be one; the
+		// directory's own descriptor is in its own listing.
+		const auto parsed =
+			parse_integer(static_cast<const char *>(entry->d_name));
+		if (!parsed || *parsed < FIRST_NON_STDIO_FD ||
+			*parsed > std::numeric_limits<int>::max())
+			continue;
+		const FdNumber number{static_cast<int>(*parsed)};
+		if (number != dir_fd && is_to_close(number)) fds.push_back(number);
+	}
+	return fds;
+}
+
+/// With no /dev/fd to list: every number that could be open and
+/// \p is_to_close.
+std::vector<FdNumber> possible_to_close(ToClose is_to_close) {
+	constexpr int MAX_FALLBACK_FDS = 65536;
+	const long open_max            = ::sysconf(_SC_OPEN_MAX);
+	const int limit =
+		open_max > 0
+			? static_cast<int>(std::min<long>(open_max, MAX_FALLBACK_FDS))
+			: MAX_FALLBACK_FDS;
+	std::vector<FdNumber> fds;
+	for (int n = FIRST_NON_STDIO_FD; n < limit; ++n) {
+		// FdNumber is open-ended: every int is a descriptor's number.
+		// NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+		const FdNumber number{n};
+		if (is_to_close(number)) fds.push_back(number);
+	}
+	return fds;
+}
+
+void close_inherited_descriptors(const Fd &keep) {
+	const ToClose is_to_close{.keep = keep.get()};
+	std::vector<FdNumber> fds;
 	if (DIR *dir = ::opendir("/dev/fd")) {
-		const FdNumber dir_fd{::dirfd(dir)};
-		while (const dirent *entry = ::readdir(dir)) {
-			// "." and ".." are not numbers, and the whole name must be one; the
-			// directory's own descriptor is in its own listing.
-			const auto parsed = parse_integer(entry->d_name);
-			if (!parsed || *parsed < FIRST_NON_STDIO_FD ||
-				*parsed > std::numeric_limits<int>::max())
-				continue;
-			const FdNumber number{static_cast<int>(*parsed)};
-			if (number != dir_fd && is_to_close(number)) fds.push_back(number);
-		}
+		fds = listed_to_close(dir, is_to_close);
 		::closedir(dir);
 	} else {
-		// No /dev/fd to list: try everything that could be open.
-		const long open_max = ::sysconf(_SC_OPEN_MAX);
-		const int limit     = open_max > 0
-								  ? static_cast<int>(std::min<long>(open_max, MAX_FALLBACK_FDS))
-								  : MAX_FALLBACK_FDS;
-		for (int n = FIRST_NON_STDIO_FD; n < limit; ++n)
-			if (is_to_close(FdNumber{n})) fds.push_back(FdNumber{n});
+		fds = possible_to_close(is_to_close);
 	}
 	// Numbers listed by the system, not owned descriptors: closed by number.
 	for (const FdNumber fd : fds) ::close(std::to_underlying(fd));
@@ -112,6 +151,8 @@ int durable_sync(const Fd &fd) {
 }
 
 std::error_code fsync_path(const std::filesystem::path &path, int flags) {
+	// POSIX open()
+	// NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
 	const Fd fd = Fd::adopt(::open(path.c_str(), flags));
 	if (!fd.is_open()) return last_error();
 	if (durable_sync(fd) == -1) return last_error();
@@ -126,12 +167,14 @@ std::expected<Child, std::error_code> fork_process() {
 	Fd read_end  = Fd::adopt(pipe_fds[0]);
 	Fd write_end = Fd::adopt(pipe_fds[1]);
 	// The parent only polls it: reading must never block it.
+	// POSIX fcntl()
+	// NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
 	(void)::fcntl(read_end.native(), F_SETFL, O_NONBLOCK);
 
 	const pid_t pid = ::fork();
 	if (pid == -1) REDIS_FAILED(last_error()); // both ends close on return
 	if (pid == 0) {
-		read_end.reset(); // the child only writes
+		read_end.reset();                      // the child only writes
 		close_inherited_descriptors(write_end);
 		return Child(0, std::move(write_end));
 	}
@@ -161,11 +204,18 @@ pid_type current_pid() noexcept { return ::getpid(); }
 
 void keep_open_in_children(const Fd &fd) noexcept {
 	if (!fd.is_open() || is_kept_open(fd.get())) return;
-	if (const auto free_slot = std::ranges::find(kept_fds, FdNumber::none);
-		free_slot != kept_fds.end())
-		*free_slot = fd.get();
+	for (FdNumber &slot : kept_fds) {
+		if (slot == FdNumber::none) {
+			slot = fd.get();
+			return;
+		}
+	}
 }
 
+// The W* names are <sys/wait.h>'s, included above; glibc's <stdlib.h>, reached
+// through <string>, defines them first, so the include cleaner asks for that
+// header instead.
+// NOLINTBEGIN(misc-include-cleaner)
 std::optional<ChildResult> reap(const Child &child, bool is_waiting) {
 	int status      = 0;
 	const int flags = is_waiting ? 0 : WNOHANG;
@@ -194,6 +244,8 @@ std::optional<ChildResult> reap(const Child &child, bool is_waiting) {
 	return failed;
 }
 
+// NOLINTEND(misc-include-cleaner)
+
 void kill_child(pid_type child) noexcept {
 	// ESRCH, the child being gone already, is fine: there is nothing to stop.
 	(void)::kill(child, SIGKILL);
@@ -218,9 +270,11 @@ constexpr mode_t PRIVATE_FILE_MODE = S_IRUSR | S_IWUSR;
 // O_NOFOLLOW: a link at the last component fails (ELOOP) instead of being
 // followed.
 std::expected<Fd, std::error_code> open_fd(const std::filesystem::path &path,
-										  int flags) {
+										   int flags) {
 	int fd = -1;
 	do {
+		// POSIX open()
+		// NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
 		fd = ::open(path.c_str(), flags | O_CLOEXEC, PRIVATE_FILE_MODE);
 	} while (fd == -1 && errno == EINTR);
 	if (fd == -1) REDIS_FAILED(last_error());
@@ -267,8 +321,9 @@ std::error_code DurableFile::write_all(std::string_view data) {
 }
 
 std::expected<std::string, std::error_code> DurableFile::read_all() const {
+	constexpr size_t READ_CHUNK_SIZE = 64 * KiB;
 	std::string content;
-	std::array<char, 64 * KiB> chunk{};
+	std::array<char, READ_CHUNK_SIZE> chunk{};
 	for (;;) {
 		const ssize_t got = ::read(fd_.native(), chunk.data(), chunk.size());
 		if (got == -1) {
@@ -287,7 +342,8 @@ std::expected<std::uintmax_t, std::error_code> DurableFile::size() const {
 }
 
 std::error_code DurableFile::truncate(std::uintmax_t size) {
-	if (::ftruncate(fd_.native(), static_cast<off_t>(size)) == -1) return last_error();
+	if (::ftruncate(fd_.native(), static_cast<off_t>(size)) == -1)
+		return last_error();
 	return {};
 }
 

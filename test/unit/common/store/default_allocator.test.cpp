@@ -1,4 +1,9 @@
 #include "common/store/allocator.hpp"
+#ifdef REDIS_HAS_JEMALLOC
+#include "core/jemalloc_allocator.hpp"
+#else
+#include "core/counting_allocator.hpp"
+#endif
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -9,21 +14,18 @@ namespace {
 using redis::DefaultAllocator;
 
 #ifdef REDIS_HAS_JEMALLOC
-static_assert(std::is_same_v<DefaultAllocator,
-							 redis::JemallocAllocator<char>>);
+static_assert(std::is_same_v<DefaultAllocator, redis::JemallocAllocator<char>>);
 #else
-static_assert(std::is_same_v<DefaultAllocator,
-							 redis::CountingAllocator<char>>);
+static_assert(std::is_same_v<DefaultAllocator, redis::CountingAllocator<char>>);
 #endif
 
 // What INFO and the keyspace rely on, whichever allocator was picked.
-static_assert(std::is_same_v<decltype(DefaultAllocator::bytes_in_use()),
-							 std::size_t>);
+static_assert(
+	std::is_same_v<decltype(DefaultAllocator::bytes_in_use()), std::size_t>);
 } // namespace
 
 // TC-274
-SCENARIO("The keyspace allocator is the one the build chose",
-		 "[allocator]") {
+SCENARIO("The keyspace allocator is the one the build chose", "[allocator]") {
 	GIVEN("the default allocator") {
 		DefaultAllocator allocator;
 

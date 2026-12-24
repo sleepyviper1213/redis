@@ -13,10 +13,13 @@ namespace redis {
 /// Compiles to nothing: see the debug version.
 class ThreadOwner {
 public:
+	/// Records the calling thread as the owner. Does nothing in this build.
 	void claim() noexcept {}
 
+	/// Gives up ownership. Does nothing in this build.
 	void release() noexcept {}
 
+	/// Checks the caller is the owner. Does nothing in this build.
 	void check() const noexcept {}
 };
 
@@ -34,13 +37,18 @@ class ThreadOwner {
 public:
 	ThreadOwner() = default;
 
-	ThreadOwner(const ThreadOwner &) noexcept {}
+	ThreadOwner(const ThreadOwner & /*other*/) noexcept {}
 
-	ThreadOwner(ThreadOwner &&) noexcept {}
+	ThreadOwner(ThreadOwner && /*other*/) noexcept {}
 
-	ThreadOwner &operator=(const ThreadOwner &) noexcept { return *this; }
+	// Keeps this object's owner and reads nothing from the source, so
+	// self-assignment is as harmless as any other.
+	// NOLINTNEXTLINE(cert-oop54-cpp)
+	ThreadOwner &operator=(const ThreadOwner & /*other*/) noexcept {
+		return *this;
+	}
 
-	ThreadOwner &operator=(ThreadOwner &&) noexcept { return *this; }
+	ThreadOwner &operator=(ThreadOwner && /*other*/) noexcept { return *this; }
 
 	~ThreadOwner() = default;
 
@@ -65,7 +73,7 @@ public:
 	}
 
 private:
-	std::atomic<std::thread::id> owner_{};
+	std::atomic<std::thread::id> owner_;
 };
 
 #endif

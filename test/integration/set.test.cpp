@@ -1,11 +1,16 @@
-#include "redis.fixture.hpp"
+#include "core/size_units.hpp"
+#include "support/redis_fixture.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+
+#include <string_view>
 
 using namespace Catch::Matchers;
 
-SCENARIO_METHOD(RedisTestFixture,"TC-007: Save key with empty string value", "[set]") {
+SCENARIO_METHOD(RedisTestFixture, "TC-007: Save key with empty string value",
+				"[set]") {
 	GIVEN("A connected client") {
 		WHEN("Sending SET command with empty value") {
 			auto res = client.send("SET %s %s", "key", "");
@@ -27,7 +32,8 @@ SCENARIO_METHOD(RedisTestFixture,"TC-007: Save key with empty string value", "[s
 	}
 }
 
-SCENARIO_METHOD(RedisTestFixture,"TC-008: Save a valid key-value pair", "[set]") {
+SCENARIO_METHOD(RedisTestFixture, "TC-008: Save a valid key-value pair",
+				"[set]") {
 	GIVEN("A connected client") {
 		WHEN("Sending SET command with valid key-value") {
 			auto res = client.send("SET %s %s", "name", "John");
@@ -50,7 +56,7 @@ SCENARIO_METHOD(RedisTestFixture,"TC-008: Save a valid key-value pair", "[set]")
 }
 
 // Redis keys are binary-safe, and the empty string is a valid key.
-SCENARIO_METHOD(RedisTestFixture,"TC-009: Save empty key", "[set]") {
+SCENARIO_METHOD(RedisTestFixture, "TC-009: Save empty key", "[set]") {
 	GIVEN("A connected client") {
 		WHEN("Sending SET command with empty key") {
 			auto res = client.send("SET %s %s", "", "John");
@@ -66,7 +72,8 @@ SCENARIO_METHOD(RedisTestFixture,"TC-009: Save empty key", "[set]") {
 	}
 }
 
-SCENARIO_METHOD(RedisTestFixture,"TC-010: Save an existing key with a new value", "[set]") {
+SCENARIO_METHOD(RedisTestFixture,
+				"TC-010: Save an existing key with a new value", "[set]") {
 	GIVEN("A connected client and an existing key") {
 		auto setup_res = client.send("SET %s %s", "name", "John");
 		REQUIRE(setup_res.ok);
@@ -91,23 +98,25 @@ SCENARIO_METHOD(RedisTestFixture,"TC-010: Save an existing key with a new value"
 	}
 }
 
-SCENARIO_METHOD(RedisTestFixture,"TC-011: Save with missing arguments", "[set]") {
+SCENARIO_METHOD(RedisTestFixture, "TC-011: Save with missing arguments",
+				"[set]") {
 	GIVEN("A connected client") {
 		WHEN("Sending SET command without value") {
 			auto res = client.send("SET %s", "name");
 
 			THEN("The command fails with error") {
 				REQUIRE(!res.ok);
-				REQUIRE_THAT(res.error,
-							 Equals("ERR wrong number of arguments for 'set' command"));
+				REQUIRE_THAT(
+					res.error,
+					Equals("ERR wrong number of arguments for 'set' command"));
 			}
 		}
 	}
 }
 
-SCENARIO_METHOD(RedisTestFixture,"TC-012: Save large value (>1MB)", "[set]") {
+SCENARIO_METHOD(RedisTestFixture, "TC-012: Save large value (>1MB)", "[set]") {
 	GIVEN("A connected client") {
-		std::string large_value(1024 * 1024 + 1, 'a');
+		std::string large_value(1 * redis::MiB + 1, 'a');
 
 		WHEN("Sending SET command with large value") {
 			auto res = client.send("SET %s %s", "bigkey", large_value.c_str());
@@ -125,7 +134,8 @@ SCENARIO_METHOD(RedisTestFixture,"TC-012: Save large value (>1MB)", "[set]") {
 	}
 }
 
-SCENARIO_METHOD(RedisTestFixture,"TC-013: Save key with special characters", "[set]") {
+SCENARIO_METHOD(RedisTestFixture, "TC-013: Save key with special characters",
+				"[set]") {
 	GIVEN("A connected client") {
 		WHEN("Sending SET command with special key") {
 			auto res = client.send("SET %s %s", "k@#y", "John");
@@ -147,12 +157,13 @@ SCENARIO_METHOD(RedisTestFixture,"TC-013: Save key with special characters", "[s
 	}
 }
 
-SCENARIO_METHOD(RedisTestFixture,"TC-014: Save binary-safe value", "[set]") {
+SCENARIO_METHOD(RedisTestFixture, "TC-014: Save binary-safe value", "[set]") {
 	GIVEN("A connected client") {
-		const char binary_data[] = "\x00\x01";
+		constexpr std::string_view binary_data{"\x00\x01", 2};
 
 		WHEN("Sending SET command with binary value") {
-			auto res = client.send("SET %s %b", "bin", binary_data, (size_t)2);
+			auto res = client.send(
+				"SET %s %b", "bin", binary_data.data(), binary_data.size());
 
 			THEN("The command succeeds") {
 				REQUIRE(res.ok);
@@ -164,7 +175,7 @@ SCENARIO_METHOD(RedisTestFixture,"TC-014: Save binary-safe value", "[set]") {
 
 				THEN("The binary value is retrieved correctly") {
 					REQUIRE(get_res.ok);
-					REQUIRE(get_res.value == std::string(binary_data, 2));
+					REQUIRE(get_res.value == binary_data);
 				}
 			}
 		}

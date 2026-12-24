@@ -7,11 +7,13 @@
  * header: a Conversation is fed bytes and says what to do next, so the
  * decisions can be tested from strings, in both modes, without a clock.
  */
+#include "core/size_units.hpp"
 #include "pipeline.hpp"
 #include "server/net/guard.hpp"
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
@@ -51,7 +53,8 @@ public:
 		// NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
 	};
 
-	/// \param peer "address:port", for the violations recorded about it.
+	/// \param peer Who the client is, as its lines name it: the session's
+	/// label, "s<N> address:port" (DX-113).
 	Conversation(Parts parts, std::string peer);
 
 	/// Not copyable: the batch's requests view this conversation's own buffer.
@@ -61,7 +64,8 @@ public:
 	Conversation &operator=(Conversation &&)      = delete;
 	~Conversation()                               = default;
 
-	[[nodiscard]] std::span<char> read_buffer() noexcept;
+	[[nodiscard("without the buffer nothing can be read")]]
+	std::span<char> read_buffer() noexcept;
 
 	/**
 	 * \brief Take in the first \p bytes of read_buffer().
@@ -69,7 +73,8 @@ public:
 	 * (threaded) no complete request, and when the client is over its query
 	 * buffer limit, which ends the conversation and is counted.
 	 */
-	[[nodiscard]] bool ingest_read_bytes(size_t bytes);
+	[[nodiscard("false is the only sign there is nothing to run")]]
+	bool ingest_read_bytes(size_t bytes);
 
 	/**
 	 * \brief Execute what ingest_read_bytes() took in.
@@ -80,7 +85,8 @@ public:
 	 */
 	void execute_ingested_requests();
 
-	[[nodiscard]] std::string_view unsent_replies() const noexcept;
+	[[nodiscard]]
+	std::string_view unsent_replies() const noexcept;
 
 	void discard_sent_replies() noexcept { replies_.clear(); }
 
@@ -99,17 +105,28 @@ public:
 	/// End, keeping the replies: an I/O failure the session has logged.
 	void end_keeping_replies() noexcept { is_done_ = true; }
 
-	[[nodiscard]] bool is_over() const noexcept;
+	[[nodiscard]]
+	bool is_over() const noexcept;
 
-	[[nodiscard]] std::string_view peer() const noexcept;
+	[[nodiscard]]
+	std::string_view peer() const noexcept;
 
-	static constexpr size_t READ_CHUNK_SIZE = 16uz * 1024;
+	/// Commands run so far, each numbered in its trace lines (DX-115).
+	[[nodiscard]]
+	std::uint64_t commands_seen() const noexcept {
+		return commands_seen_;
+	}
+
+	static constexpr size_t READ_CHUNK_SIZE = 16 * KiB;
 	static_assert(READ_CHUNK_SIZE > 0, "a read needs room");
 
 private:
 	Parts parts_;
-	/// "address:port", for the violations recorded about this client.
+	/// The session's label, for the violations recorded about this client and
+	/// its trace lines.
 	std::string peer_;
+	/// Counted by the dispatcher through CommandContext::commands_seen.
+	std::uint64_t commands_seen_ = 0;
 	std::string chunk_;
 	/// Bytes received and not yet consumed; the batch's requests view them.
 	std::string pending_;

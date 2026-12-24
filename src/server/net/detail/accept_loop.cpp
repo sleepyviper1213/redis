@@ -1,10 +1,13 @@
 #include "accept_loop.hpp"
 
 #include "core/stdexec_ext/retry.hpp"
+#include "core/stdexec_ext/task.hpp"
 #include "server/net/net_error.hpp"
 
+#include <stdexec/execution.hpp>
+
 #include <cstddef>
-#include <utility>
+#include <exception>
 
 namespace redis::detail {
 
@@ -20,7 +23,10 @@ void log_accept_failure(const std::exception_ptr &error) {
 
 // A coroutine for the loop only: it runs once per accept or failure, not per
 // request, so its frame is not on the request path. Sessions stay sender
-// chains.
+// chains. The source is the listener, which awaits the loop and so outlives
+// it. stdexec::task's promise has static members, which the coroutine's own
+// machinery reaches through the promise object.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-reference-coroutine-parameters,readability-static-accessed-through-instance): see above
 stdexec_ext::InlineTask<void> accept_loop(AcceptSource &source) {
 	stdexec_ext::AttemptFunc auto accept_one = [&source] {
 		return source.attempt();
@@ -40,16 +46,15 @@ stdexec_ext::InlineTask<void> accept_loop(AcceptSource &source) {
 		[&source](size_t failures, const std::exception_ptr &error) {
 			if (!source.is_open()) return AcceptPause(stdexec::just(false));
 			log_accept_failure(error);
-			return source.pause(
-				stdexec_ext::retry_policy::backoff_delay(ACCEPT_BACKOFF_INITIAL,
-														 ACCEPT_BACKOFF_CAP,
-														 failures));
+			return source.pause(stdexec_ext::retry_policy::backoff_delay(
+				ACCEPT_BACKOFF_INITIAL, ACCEPT_BACKOFF_CAP, failures));
 		};
 
 	// retry() completes after one client is accepted, and starts again; it
 	// gives up only through after_failure, that is, once the acceptor is
 	// closed. Every other error is retried, so nothing else reaches the catch.
 	try {
+		// NOLINTNEXTLINE(readability-static-accessed-through-instance): the promise's statics, reached by co_await
 		for (;;) co_await stdexec_ext::retry(accept_one, after_failure);
 	} catch (...) { co_return; }
 }

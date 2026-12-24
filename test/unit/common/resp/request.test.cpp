@@ -1,10 +1,22 @@
 #include "common/resp/request.hpp"
 
+#include "common/resp/parser.hpp"
+
+#include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
+#include <catch2/matchers/catch_matchers_quantifiers.hpp>
 #include <fmt/format.h>
 
+#include <array>
+#include <cstddef>
 #include <deque>
+#include <expected>
+#include <functional>
+#include <memory>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace redis::resp;
@@ -21,10 +33,17 @@ Parsed parse(std::string_view data, size_t &pos) {
 	std::vector<std::string_view> views;
 	std::deque<std::string> owned;
 	auto result = parse_request(data, pos, views, owned);
-	return {.result=result, .args={views.begin(), views.end()}};
+	return {.result = result, .args = {views.begin(), views.end()}};
 }
 
 using Args = std::vector<std::string>;
+
+/// The bytes of a string literal, embedded NULs included, without the
+/// terminator. Takes std::to_array()'s result.
+template <std::size_t N>
+std::string bytes_of(const std::array<char, N> &literal) {
+	return {literal.data(), N - 1};
+}
 } // namespace
 
 SCENARIO("Parsing inline commands", "[resp][request]") {
@@ -120,45 +139,6 @@ SCENARIO("Length headers of RESP array requests", "[resp][request]") {
 			CHECK(pos == data.size());
 		}
 	}
-
-	GIVEN("a length header cut off before its CRLF") {
-		size_t pos = 0;
-
-		THEN("the parser asks for more bytes and consumes nothing") {
-			for (const std::string_view cut :
-				 {"*2\r", "*2\r\n$3", "*2\r\n$3\r"}) {
-				pos                = 0;
-				const auto partial = parse(cut, pos);
-				REQUIRE_FALSE(partial.result.has_value());
-				CHECK(Parser::is_incomplete(partial.result.error()));
-				CHECK(pos == 0);
-			}
-		}
-	}
-
-	GIVEN("a null bulk string in the array") {
-		size_t pos = 0;
-
-		THEN("it is not a command argument") {
-			const auto request = parse("*1\r\n$-1\r\n", pos);
-			CHECK(request.result == RequestKind::Malformed);
-		}
-	}
-
-	GIVEN("a length with a sign or too many digits") {
-		size_t pos = 0;
-
-		THEN("the generic parser rejects it instead of overflowing") {
-			for (const std::string_view data :
-				 {"*1\r\n$+3\r\nabc\r\n",
-				  "*1\r\n$99999999999999999999\r\nabc\r\n"}) {
-				pos                = 0;
-				const auto request = parse(data, pos);
-				CHECK_FALSE(request.result.has_value());
-				CHECK_FALSE(Parser::is_incomplete(request.result.error()));
-			}
-		}
-	}
 }
 
 SCENARIO("Request arguments are not copied", "[resp][request]") {
@@ -167,8 +147,10 @@ SCENARIO("Request arguments are not copied", "[resp][request]") {
 	size_t pos = 0;
 
 	const auto inside = [](std::string_view view, std::string_view data) {
-		return view.data() >= data.data() &&
-			   view.data() + view.size() <= data.data() + data.size();
+		const std::less_equal<> not_after;
+		return not_after(data.data(), view.data()) &&
+			   not_after(std::to_address(view.end()),
+						 std::to_address(data.end()));
 	};
 
 	GIVEN("a RESP array and an inline command") {
@@ -271,40 +253,29 @@ SCENARIO("Parsing RESP arrays outside the bulk-string fast path",
 			}
 		}
 	}
-
-	GIVEN("a bulk length followed by garbage") {
-		size_t pos = 0;
-
-		WHEN("it is parsed") {
-			const auto result = parse("*1\r\n$3x\r\nGET\r\n", pos).result;
-
-			THEN("it is a protocol error, not a request for more bytes") {
-				REQUIRE_FALSE(result.has_value());
-				CHECK_FALSE(Parser::is_incomplete(result.error()));
-			}
-		}
-	}
 }
 
 SCENARIO("Parsing request lengths and payloads", "[resp][request]") {
 	GIVEN("a bulk payload that contains CRLF and a NUL byte") {
-		using namespace std::string_literals;
-		const std::string data = "*1\r\n$5\r\na\r\n\0b\r\n"s;
-		size_t pos             = 0;
+		const std::string data =
+			bytes_of(std::to_array("*1\r\n$5\r\na\r\n\0b\r\n"));
+		size_t pos = 0;
 
 		WHEN("it is parsed") {
 			const auto request = parse(data, pos);
 
 			THEN("the payload is cut by its length, not by line breaks") {
 				REQUIRE(request.result == RequestKind::Command);
-				CHECK(request.args == Args{"a\r\n\0b"s});
+				CHECK(request.args ==
+					  Args{bytes_of(std::to_array("a\r\n\0b"))});
 				CHECK(pos == data.size());
 			}
 		}
 	}
 
 	// TC-321 (#52): the fast path once accepted "$04" when the request was
-	// whole, while the generic parser, which runs on a partial read, refused it.
+	// whole, while the generic parser, which runs on a partial read, refused
+	// it.
 	GIVEN("lengths with a leading zero") {
 		const std::string_view bulk  = "*2\r\n$04\r\nECHO\r\n$2\r\nhi\r\n";
 		const std::string_view array = "*02\r\n$4\r\nECHO\r\n$2\r\nhi\r\n";
@@ -316,9 +287,11 @@ SCENARIO("Parsing request lengths and payloads", "[resp][request]") {
 					const auto request = parse(data.substr(0, cut), pos);
 					INFO(fmt::format("{:?} cut at {}", data, cut));
 					REQUIRE_FALSE(request.result.has_value());
-					CHECK((request.result.error() ==
-							   Parser::RespError::PARSE_NUMBER ||
-						   Parser::is_incomplete(request.result.error())));
+					const std::array is_refused{
+						request.result.error() ==
+							Parser::RespError::PARSE_NUMBER,
+						Parser::is_incomplete(request.result.error())};
+					CHECK_THAT(is_refused, Catch::Matchers::AnyTrue());
 					CHECK(pos == 0);
 				}
 				size_t pos = 0;
@@ -384,6 +357,8 @@ SCENARIO("Parsing request lengths and payloads", "[resp][request]") {
 			const std::pair<std::string_view, Parser::RespError> cases[] = {
 				{"*1\r\n$99999999999999999999\r\n",
 				 Parser::RespError::PARSE_NUMBER},
+				{"*1\r\n$+3\r\nabc\r\n", Parser::RespError::PARSE_NUMBER},
+				{"*1\r\n$3x\r\nGET\r\n", Parser::RespError::PARSE_NUMBER},
 				{"*1\r\n$999999999999\r\n",
 				 Parser::RespError::INVALID_BULK_LENGTH},
 				{"*1\r\n$3\r\nGETXY", Parser::RespError::MISSING_CRLF},

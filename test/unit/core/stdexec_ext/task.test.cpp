@@ -1,5 +1,6 @@
-#include "core/stdexec_ext/supervise.hpp"
 #include "core/stdexec_ext/task.hpp"
+
+#include "core/stdexec_ext/supervise.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <exec/single_thread_context.hpp>
@@ -22,6 +23,9 @@ InlineTask<std::thread::id> thread_after_hop(Scheduler sched) {
 	co_return std::this_thread::get_id();
 }
 
+// The coroutines below call stdexec's static promise members (such as
+// initial_suspend()) through the promise object: code the compiler writes.
+// NOLINTBEGIN(readability-static-accessed-through-instance)
 InlineTask<int> answer() { co_return 42; }
 
 InlineTask<void> fail() {
@@ -35,14 +39,17 @@ InlineTask<int> stopped() {
 }
 
 /// Sets \p ran once it runs: a task with nothing to report but having run.
+/// The flag outlives the task: the test joins the scope that runs it.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-reference-coroutine-parameters)
 InlineTask<void> mark(std::atomic<bool> &ran) {
 	ran = true;
 	co_return;
 }
+
+// NOLINTEND(readability-static-accessed-through-instance)
 } // namespace
 
-SCENARIO("An InlineTask resumes where the awaited sender completed",
-		 "[task]") {
+SCENARIO("An InlineTask resumes where the awaited sender completed", "[task]") {
 	GIVEN("a thread other than the caller's") {
 		exec::single_thread_context other;
 
@@ -56,8 +63,9 @@ SCENARIO("An InlineTask resumes where the awaited sender completed",
 				// what a wrong environment type (one without
 				// start_scheduler_type) silently loses.
 				REQUIRE(result.has_value());
-				CHECK(std::get<0>(*result) == other.get_thread_id());
-				CHECK(std::get<0>(*result) != std::this_thread::get_id());
+				CHECK(std::get<0>(result.value()) == other.get_thread_id());
+				CHECK(std::get<0>(result.value()) !=
+					  std::this_thread::get_id());
 			}
 		}
 	}
@@ -69,7 +77,7 @@ SCENARIO("An InlineTask is a sender", "[task]") {
 
 		THEN("the value is what it completes with") {
 			REQUIRE(result.has_value());
-			CHECK(std::get<0>(*result) == 42);
+			CHECK(std::get<0>(result.value()) == 42);
 		}
 	}
 

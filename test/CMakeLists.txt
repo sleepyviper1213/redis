@@ -3,18 +3,38 @@
 #
 #     <module>/<group>/<component>.test.cpp
 #
-# Helpers shared by sibling suites live in a `<component>.fixture.hpp` next to
-# them rather than being copied.
+# Helpers shared by more than one suite live in support/, declared in a .hpp and
+# defined in a .cpp, and are compiled once into an object library that the
+# executables link. An object library rather than a static one: the crash
+# reporter installs itself from a static initialiser, which nothing references,
+# so a linker pulling from an archive would leave it out.
 
 include(Catch)
+
+# Support for the unit tests. Suites include it as "support/<name>.hpp".
+add_library(redis_unit_support OBJECT
+    support/captured_log.cpp
+    support/command_server.cpp
+    support/crash_report_windows.cpp
+    support/loopback.cpp
+    support/temp_file.cpp
+    support/wait.cpp
+)
+target_link_libraries(redis_unit_support PUBLIC
+    Catch2::Catch2
+    redis::server_lib)
+target_include_directories(redis_unit_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+set_warnings(redis_unit_support)
+enable_coverage(redis_unit_support)
 
 # Unit tests: in-process, no network, run by CTest.
 add_executable(redis_unit_test
     unit/logging.setup.cpp
-    support/crash_report_windows.cpp
 
-    unit/core/chrono/date_time.test.cpp
     unit/core/chrono/deadline_timer.test.cpp
+    unit/core/chrono/elapsed_timer.test.cpp
+    unit/core/chrono/saturating_duration.test.cpp
+    unit/core/chrono/wall_clock.test.cpp
     unit/core/logging/lifecycle.test.cpp
     unit/core/stdexec_ext/every.test.cpp
     unit/core/stdexec_ext/watchdog.test.cpp
@@ -25,9 +45,11 @@ add_executable(redis_unit_test
     unit/core/error/failure_note.test.cpp
     unit/core/error/verify.test.cpp
     unit/core/utils/badge.test.cpp
+    unit/core/utils/function_ref.test.cpp
     unit/core/utils/checked.test.cpp
     unit/core/utils/glob.test.cpp
     unit/core/utils/indirect.test.cpp
+    unit/core/utils/move_only_function.test.cpp
     unit/core/utils/parse_number.test.cpp
     unit/core/utils/ring_buffer.test.cpp
     unit/core/utils/saturating.test.cpp
@@ -40,6 +62,7 @@ add_executable(redis_unit_test
     unit/common/store/allocator.test.cpp
     unit/common/store/default_allocator.test.cpp
     unit/common/store/database.test.cpp
+    unit/common/store/eviction.test.cpp
     unit/server/persistence/aof.test.cpp
     unit/server/diagnostics/command_watchdog.test.cpp
     unit/server/diagnostics/unwind.test.cpp
@@ -50,6 +73,7 @@ add_executable(redis_unit_test
     unit/server/commands/info.test.cpp
     unit/server/commands/keyspace.test.cpp
     unit/server/commands/list.test.cpp
+    unit/server/commands/maxmemory.test.cpp
     unit/server/commands/reply.test.cpp
     unit/server/commands/set.test.cpp
     unit/server/commands/set_ttl.test.cpp
@@ -71,11 +95,14 @@ add_executable(redis_unit_test
     unit/server/persistence/snapshot.test.cpp
 )
 if(REDIS_USE_JEMALLOC)
-    target_sources(redis_unit_test PRIVATE unit/core/jemalloc_allocator.test.cpp)
+    target_sources(redis_unit_test PRIVATE
+        unit/core/jemalloc_allocator.test.cpp)
 endif()
-target_link_libraries(redis_unit_test PRIVATE Catch2::Catch2WithMain
+target_link_libraries(redis_unit_test PRIVATE
+    Catch2::Catch2WithMain
+    ctre::ctre
+    redis_unit_support
     redis::server_lib)
-target_include_directories(redis_unit_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 set_warnings(redis_unit_test)
 enable_coverage(redis_unit_test)
 copy_sanitizer_runtime(redis_unit_test)
@@ -94,6 +121,21 @@ add_subdirectory(fuzz)
 
 # Integration tests: drive a running redis_server through hiredis, the C client
 # real applications use. Run via scripts/test/test_server.sh, which starts the server.
+add_library(redis_integration_support OBJECT
+    support/redis_fixture.cpp
+    support/test_client.cpp
+)
+target_link_libraries(redis_integration_support PUBLIC
+    Catch2::Catch2
+    hiredis::hiredis
+    redis::server_lib)
+if(WIN32)
+    # A static hiredis does not carry its Windows sockets dependency.
+    target_link_libraries(redis_integration_support PUBLIC ws2_32)
+endif()
+target_include_directories(redis_integration_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+set_warnings(redis_integration_support)
+
 add_executable(redis_integration_test
     integration/appendfsync_bound.test.cpp
     integration/crash_report.test.cpp
@@ -109,20 +151,14 @@ add_executable(redis_integration_test
 target_link_libraries(redis_integration_test
     PRIVATE
     Catch2::Catch2WithMain
-    hiredis::hiredis
-    fmt::fmt
-    redis::server_lib)
-if(WIN32)
-    # A static hiredis does not carry its Windows sockets dependency.
-    target_link_libraries(redis_integration_test PRIVATE ws2_32)
-endif()
+    redis_integration_support)
 copy_sanitizer_runtime(redis_integration_test)
 
 # Stress test: many clients checking every reply against a model, plus
 # fragmented and malformed input. Run via scripts/test/stress_server.sh, or directly
 # against a running server. Unlike redis-benchmark it verifies the replies, and
 # on a failure names the client, the request and the first wrong byte.
-add_executable(redis_stress_test stress/stress.cpp)
+add_executable(redis_stress_test stress/stress.cpp stress/linearizability.cpp)
 target_link_libraries(redis_stress_test
     PRIVATE
     hiredis::hiredis
@@ -143,7 +179,9 @@ copy_sanitizer_runtime(redis_stress_test)
 
 # The stress test's own checks, which need no server: run by CTest, so a
 # checker that accepts everything cannot make a stress run pass.
-add_executable(redis_stress_check_test stress/linearizability.test.cpp)
+add_executable(redis_stress_check_test
+    stress/linearizability.test.cpp
+    stress/linearizability.cpp)
 target_link_libraries(redis_stress_check_test PRIVATE Catch2::Catch2WithMain)
 set_warnings(redis_stress_check_test)
 copy_sanitizer_runtime(redis_stress_check_test)

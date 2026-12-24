@@ -12,7 +12,6 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
-#include <utility>
 
 using namespace redis;
 
@@ -28,8 +27,9 @@ SCENARIO("A listen failure names the host, the port and the reason",
 								.cause  = REFUSED,
 								.quoted = "not-an-ip"};
 		THEN("the host is quoted") {
-			CHECK(fmt::format("{}", error) ==
-				  "invalid host 'not-an-ip': " + REFUSED.message());
+			CHECK(
+				fmt::format("{}", error) ==
+				fmt::format("invalid host 'not-an-ip': {}", REFUSED.message()));
 		}
 	}
 	GIVEN("a port that cannot be taken") {
@@ -39,7 +39,8 @@ SCENARIO("A listen failure names the host, the port and the reason",
 								.quoted = "127.0.0.1"};
 		THEN("host and port are in the sentence") {
 			CHECK(fmt::format("{}", error) ==
-				  "cannot listen on 127.0.0.1:6379: " + REFUSED.message());
+				  fmt::format("cannot listen on 127.0.0.1:6379: {}",
+							  REFUSED.message()));
 		}
 	}
 }
@@ -51,21 +52,24 @@ SCENARIO("A connection failure says what failed", "[net_error]") {
 
 	GIVEN("failures that come from the system") {
 		THEN("the reason follows the operation") {
-			CHECK(text({.kind  = ConnectionKind::ReadFailed,
-						.cause = REFUSED}) == "Read: " + REFUSED.message());
-			CHECK(text({.kind  = ConnectionKind::WriteFailed,
-						.cause = REFUSED}) == "Write: " + REFUSED.message());
+			CHECK(
+				text({.kind = ConnectionKind::ReadFailed, .cause = REFUSED}) ==
+				fmt::format("Read: {}", REFUSED.message()));
+			CHECK(
+				text({.kind = ConnectionKind::WriteFailed, .cause = REFUSED}) ==
+				fmt::format("Write: {}", REFUSED.message()));
 			CHECK(text({.kind  = ConnectionKind::ExecuteFailed,
-						.cause = REFUSED}) == "Execute: " + REFUSED.message());
+						.cause = REFUSED}) ==
+				  fmt::format("Execute: {}", REFUSED.message()));
 			CHECK(text({.kind  = ConnectionKind::AcceptFailed,
 						.cause = REFUSED}) ==
-				  "Accept failed: " + REFUSED.message());
+				  fmt::format("Accept failed: {}", REFUSED.message()));
 			CHECK(text({.kind  = ConnectionKind::AcceptLoopFailed,
 						.cause = REFUSED}) ==
-				  "Accept loop failed: " + REFUSED.message());
+				  fmt::format("Accept loop failed: {}", REFUSED.message()));
 			CHECK(text({.kind  = ConnectionKind::SessionFailed,
 						.cause = REFUSED}) ==
-				  "Session failed: " + REFUSED.message());
+				  fmt::format("Session failed: {}", REFUSED.message()));
 		}
 	}
 	GIVEN("failures known only by an exception's text") {
@@ -92,9 +96,9 @@ SCENARIO("A connection failure says what failed", "[net_error]") {
 
 SCENARIO("A caught exception becomes the connection failure it stands for",
 		 "[net_error]") {
-	const auto from = [](auto exception) {
+	const auto from = [](const auto &exception) {
 		return connection_error(ConnectionKind::ReadFailed,
-								std::make_exception_ptr(std::move(exception)));
+								std::make_exception_ptr(exception));
 	};
 
 	GIVEN("a system error") {
@@ -134,11 +138,9 @@ SCENARIO("A server error shows the error that caused it",
 		 "[net_error][server_error]") {
 	GIVEN("a startup that failed to load, to listen, or in a worker") {
 		const persistence::PersistError persist{
-			.kind = persistence::PersistKind::InUse,
-			.path = "d"};
-		const ListenError listen{.kind   = ListenKind::InvalidHost,
-								 .cause  = REFUSED,
-								 .quoted = "h"};
+			.kind = persistence::PersistKind::InUse, .path = "d"};
+		const ListenError listen{
+			.kind = ListenKind::InvalidHost, .cause = REFUSED, .quoted = "h"};
 
 		THEN("the source's sentence is the message") {
 			CHECK(fmt::format("{}",
@@ -148,7 +150,7 @@ SCENARIO("A server error shows the error that caused it",
 			CHECK(fmt::format("{}",
 							  ServerError{.kind   = ServerKind::ListenFailed,
 										  .source = listen}) ==
-				  "invalid host 'h': " + REFUSED.message());
+				  fmt::format("invalid host 'h': {}", REFUSED.message()));
 			CHECK(fmt::format("{}",
 							  ServerError{.kind   = ServerKind::WorkerFailed,
 										  .detail = "died"}) == "died");

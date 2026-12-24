@@ -26,7 +26,7 @@ The unimplemented #42, and the limit by design LI-05 are not tied to a criterion
 [test_plan.md](test_plan.md). TC-103 (arity,
 FR-010) and TC-123 (deadline arithmetic, NFR-010.1) check a requirement directly, not a criterion. TC-322 to TC-325 and
 TC-328 are retired with the simulated clocks (DX-93). TC-332 (DX-93) checks that the tests themselves are sound
-(NFR-003), not a criterion; TC-326, TC-327 and TC-333 (the timers, DX-91, ADR-0013, #54) check the timing library
+(NFR-003), not a criterion; TC-326, TC-327, TC-333 and TC-384 to TC-386 (the timers, DX-116, ADR-0018, #54) check the timing library
 (NFR-006, NFR-010.1).
 
 The differential test sends nothing that depends on time (master test plan §5.2). Scenarios marked Differential can

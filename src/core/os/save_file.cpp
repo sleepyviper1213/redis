@@ -2,13 +2,22 @@
 
 #include "child_process.hpp"
 #include "core/error/failed.hpp"
+#include "core/size_units.hpp"
+#include "durable_file.hpp"
+#include "save_error.hpp"
 
 #include <fmt/format.h>
 #include <fmt/std.h> // IWYU pragma: keep (std::filesystem::path)
 
 #include <array>
 #include <cstddef>
+#include <expected>
+#include <filesystem>
+#include <ios>
+#include <memory>
 #include <streambuf>
+#include <string>
+#include <system_error>
 #include <utility>
 
 namespace redis::os {
@@ -23,7 +32,7 @@ public:
 	explicit FileBuf(DurableFile &file) : file_(file) { reset_buffer(); }
 
 	/// Write what is buffered to the file.
-	[[nodiscard]] std::error_code flush_pending() {
+	std::error_code flush_pending() {
 		const auto pending = static_cast<std::size_t>(pptr() - pbase());
 		if (pending == 0) return {};
 		if (const auto err =
@@ -51,10 +60,10 @@ protected:
 	int sync() override { return flush_pending() ? -1 : 0; }
 
 private:
-	static constexpr std::size_t BUFFER_SIZE = 64z * 1024;
+	static constexpr std::size_t BUFFER_SIZE = 64 * KiB;
 
 	void reset_buffer() {
-		setp(buffer_.data(), buffer_.data() + buffer_.size());
+		setp(buffer_.data(), std::to_address(buffer_.end()));
 	}
 
 	DurableFile
@@ -83,7 +92,8 @@ struct SaveFile::Impl {
 	bool is_committed = false;
 };
 
-SaveFile::SaveFile(DurableFile file, fs::path target, fs::path temp)
+SaveFile::SaveFile(DurableFile file, std::filesystem::path target,
+				   std::filesystem::path temp)
 	: impl_(std::in_place, std::move(file), std::move(target),
 			std::move(temp)) {}
 

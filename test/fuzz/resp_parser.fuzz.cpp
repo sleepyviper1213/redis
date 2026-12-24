@@ -38,6 +38,7 @@ void check_encoding_is_idempotent(const Value &value) {
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+	// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): libFuzzer passes bytes as uint8_t
 	const std::string_view input(reinterpret_cast<const char *>(data), size);
 	if (const auto value = Parser::parse(input))
 		check_encoding_is_idempotent(*value);

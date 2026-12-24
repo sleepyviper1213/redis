@@ -25,7 +25,8 @@ struct Services;
  * What the acceptor's own constructor does, but a port in use or a host that
  * is not an address comes back as a ListenError instead of an exception.
  */
-[[nodiscard]] std::expected<void, ListenError>
+[[nodiscard("the error is the only sign the acceptor could not listen")]]
+std::expected<void, ListenError>
 listen_on(boost::asio::ip::tcp::acceptor &acceptor, std::string_view host,
 		  boost::asio::ip::port_type port);
 
@@ -69,7 +70,8 @@ concept Acceptor = std::derived_from<A, boost::asio::ip::tcp::acceptor> &&
  *         so the accept path costs nothing for being injectable.
  */
 template <Acceptor A>
-class [[nodiscard]] BasicListener {
+class [[nodiscard("a dropped listener closes its socket at once")]]
+BasicListener {
 	/// Only create() can make one: what it constructs is a listener that
 	/// listens (docs/design/patterns.md, fallible construction).
 	struct Token {
@@ -78,7 +80,7 @@ class [[nodiscard]] BasicListener {
 
 public:
 	/**
-	 * rief A listener bound to \p host:\p port (IPv4) and listening, or why
+	 * \brief A listener bound to \p host:\p port (IPv4) and listening, or why
 	 * not: the port is in use, or \p host is not an address.
 	 *
 	 * \p services is shared with every session. With \p is_concurrent false
@@ -87,38 +89,46 @@ public:
 	 * completion. Not movable (it owns its sessions' scope), so it is handed
 	 * out by pointer, never null.
 	 */
-	[[nodiscard]] static std::expected<std::unique_ptr<BasicListener>,
-									   ListenError>
+	[[nodiscard("dropping the listener closes it at once")]]
+	static std::expected<std::unique_ptr<BasicListener>, ListenError>
 	create(const boost::asio::any_io_executor &ex, std::string_view host,
 		   boost::asio::ip::port_type port, std::shared_ptr<Services> services,
 		   bool is_concurrent = true)
 		requires std::constructible_from<
 			A, boost::asio::strand<boost::asio::any_io_executor>>
 	{
-		return create(A(boost::asio::make_strand(ex)), ex, host, port,
-					  std::move(services), is_concurrent);
+		return create(A(boost::asio::make_strand(ex)),
+					  ex,
+					  host,
+					  port,
+					  std::move(services),
+					  is_concurrent);
 	}
 
 	/**
-	 * rief As above, accepting on \p acceptor: the injection point for a
+	 * \brief As above, accepting on \p acceptor: the injection point for a
 	 * test's acceptor. It must not be open yet (create() opens it) and must
 	 * run on a strand of \p ex, where the accept loop runs.
 	 */
-	[[nodiscard]] static std::expected<std::unique_ptr<BasicListener>,
-									   ListenError>
+	[[nodiscard("dropping the listener closes it at once")]]
+	static std::expected<std::unique_ptr<BasicListener>, ListenError>
 	create(A acceptor, boost::asio::any_io_executor ex, std::string_view host,
 		   boost::asio::ip::port_type port, std::shared_ptr<Services> services,
 		   bool is_concurrent = true);
 
 	/// For create() only: \p acceptor is not open yet.
-	BasicListener(Token, A acceptor, boost::asio::any_io_executor ex,
+	BasicListener(Token /*token*/, A acceptor, boost::asio::any_io_executor ex,
 				  std::shared_ptr<Services> services, bool is_concurrent);
 
 	BasicListener(const BasicListener &)            = delete;
 	BasicListener &operator=(const BasicListener &) = delete;
+	BasicListener(BasicListener &&)                 = delete;
+	BasicListener &operator=(BasicListener &&)      = delete;
+	~BasicListener()                                = default;
 
 	/// The port actually bound: what create() chose when given port 0.
-	[[nodiscard]] boost::asio::ip::port_type port() const {
+	[[nodiscard]]
+	boost::asio::ip::port_type port() const {
 		boost::system::error_code ignored;
 		return acceptor_.local_endpoint(ignored).port();
 	}
@@ -142,11 +152,15 @@ public:
 
 	/// Completes once every session has finished. Only meaningful after
 	/// stop().
-	[[nodiscard]] stdexec::sender auto drained() noexcept {
+	[[nodiscard("nothing waits for the sessions until the sender is started")]]
+	stdexec::sender auto drained() noexcept {
 		return sessions_.drained();
 	}
 
 private:
+	/// What the accept loop asks of this listener; see listener_impl.tpp.
+	class Source;
+
 	boost::asio::any_io_executor ex_;
 	A acceptor_;
 	std::shared_ptr<Services> services_;

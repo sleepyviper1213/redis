@@ -4,6 +4,7 @@
 #include "server/log_channels.hpp"
 
 #include <boost/asio/error.hpp>
+#include <boost/system/error_code.hpp>
 #include <boost/system/system_error.hpp>
 #include <fmt/format.h>
 #include <spdlog/logger.h>
@@ -24,9 +25,8 @@ std::string reason(const ConnectionError &error) {
 std::string display(const ListenError &error) {
 	switch (error.kind) {
 	case ListenKind::InvalidHost:
-		return fmt::format("invalid host '{}': {}",
-						   error.quoted,
-						   error.cause.message());
+		return fmt::format(
+			"invalid host '{}': {}", error.quoted, error.cause.message());
 	case ListenKind::CannotListen:
 		return fmt::format("cannot listen on {}:{}: {}",
 						   error.quoted,
@@ -79,7 +79,7 @@ IoFailureReport report_for(const ConnectionError &failure,
 	if (failure.cause == boost::system::error_code(boost::asio::error::eof))
 		return IoFailureReport::ClientLeft;
 	return is_socket_open ? IoFailureReport::Failure
-					   : IoFailureReport::AfterServerClose;
+						  : IoFailureReport::AfterServerClose;
 }
 
 void log_error(const ConnectionError &error) {

@@ -27,6 +27,7 @@ namespace redis::logging {
  */
 class guard {
 public:
+	/// Sets up logging as \p config describes; the destructor shuts it down.
 	explicit guard(const settings &config);
 	~guard();
 

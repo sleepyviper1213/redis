@@ -7,6 +7,9 @@
 namespace redis {
 
 namespace detail {
+// One process-wide counter by design (see CountingAllocator): every instance
+// is stateless and adds to it.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 inline std::atomic<std::size_t> in_use{0};
 } // namespace detail
 
@@ -24,20 +27,26 @@ inline std::atomic<std::size_t> in_use{0};
 template <typename T>
 class CountingAllocator {
 public:
+	/// The allocated type.
 	using value_type = T;
 
 	constexpr CountingAllocator() noexcept = default;
 
 	template <typename U>
+	/// Rebinding conversion from an allocator of another type.
 	constexpr CountingAllocator( // NOLINT(google-explicit-constructor)
 		const CountingAllocator<U> & /*other*/) noexcept {}
 
-	[[nodiscard]] T *allocate(std::size_t count) {
+	/// Allocates room for \p count objects of T, uninitialised, and adds it to
+	/// the bytes in use.
+	[[nodiscard("dropping the pointer leaks the allocation")]]
+	T *allocate(std::size_t count) {
 		T *block = std::allocator<T>{}.allocate(count);
 		in_use_.fetch_add(count * sizeof(T), std::memory_order_relaxed);
 		return block;
 	}
 
+	/// Frees a block from allocate() and subtracts it from the bytes in use.
 	void deallocate(T *block, std::size_t count) noexcept {
 		std::allocator<T>{}.deallocate(block, count);
 		in_use_.fetch_sub(count * sizeof(T), std::memory_order_relaxed);
@@ -45,13 +54,15 @@ public:
 
 	template <typename U>
 	constexpr bool
+	/// All instances are interchangeable, so any two compare equal.
 	operator==(const CountingAllocator<U> & /*other*/) const noexcept {
 		return true;
 	}
 
 	/// Bytes allocated through any CountingAllocator and not yet freed. This is
 	/// what was asked for; the allocator's own bookkeeping is not included.
-	[[nodiscard]] static std::size_t bytes_in_use() noexcept {
+	[[nodiscard]]
+	static std::size_t bytes_in_use() noexcept {
 		return in_use_.load(std::memory_order_relaxed);
 	}
 

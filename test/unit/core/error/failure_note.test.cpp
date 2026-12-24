@@ -4,6 +4,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <cstddef>
+#include <span>
 #include <string_view>
 
 using redis::detail::format_failure_note;
@@ -18,12 +20,13 @@ SCENARIO("A failure note is built without allocating", "[failure_note]") {
 	std::array<char, 128> buffer{};
 
 	THEN("it names the condition, the place and the message") {
-		const auto size =
-			format_failure_note(buffer, "index < size_", "the slot", "a.cpp", 42);
+		const auto size = format_failure_note(
+			buffer, "index < size_", "the slot", "a.cpp", 42);
 		CHECK(note_of(buffer, size) == "index < size_ at a.cpp:42: the slot");
 	}
 	THEN("an empty message leaves out its separator") {
-		const auto size = format_failure_note(buffer, "fd >= 0", {}, "b.cpp", 7);
+		const auto size =
+			format_failure_note(buffer, "fd >= 0", {}, "b.cpp", 7);
 		CHECK(note_of(buffer, size) == "fd >= 0 at b.cpp:7");
 	}
 	THEN("line 0 is written as a number too") {

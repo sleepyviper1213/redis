@@ -1,8 +1,10 @@
 // Hash commands: HSET, HGET, HDEL, HGETALL, HLEN, HEXISTS, HMGET.
 #include "command.hpp"
-#include "core/config.hpp"
+#include "common/resp/value.hpp"
 #include "common/store/database.hpp" // IWYU pragma: keep
 #include "common/store/object.hpp"
+#include "core/config.hpp"
+#include "server/commands/args.hpp"
 
 #include <array>
 #include <cstddef>
@@ -17,13 +19,9 @@ using resp::Value;
 
 namespace {
 Value hset(CommandContext &ctx, Args args) {
-	if (args.size() % 2 != 0) {
-		return reply::error("ERR wrong number of arguments for 'hset' command");
-	}
+	if (args.size() % 2 != 0) return reply::wrong_arity("hset");
 	const auto hash = ctx.db.find_or_create<Hash>(args[1]);
-	if (!hash) {
-		return reply::wrong_type();
-	}
+	if (!hash) return reply::wrong_type();
 
 	int64_t added = 0;
 	for (size_t i = 2; i < args.size(); i += 2) {
@@ -36,21 +34,15 @@ Value hset(CommandContext &ctx, Args args) {
 
 Value hget(CommandContext &ctx, Args args) {
 	const auto hash = ctx.db.find_as<Hash>(args[1]);
-	if (!hash) {
-		return reply::wrong_type();
-	}
-	if (*hash == nullptr) {
-		return reply::nil();
-	}
+	if (!hash) return reply::wrong_type();
+	if (*hash == nullptr) return reply::nil();
 	const auto it = (*hash)->find(args[2]);
 	return it == (*hash)->end() ? reply::nil() : reply::bulk(it->second);
 }
 
 Value hmget(CommandContext &ctx, Args args) {
 	const auto hash = ctx.db.find_as<Hash>(args[1]);
-	if (!hash) {
-		return reply::wrong_type();
-	}
+	if (!hash) return reply::wrong_type();
 	Value::Array values;
 	values.reserve(args.size() - 2);
 	for (const std::string_view field : args.subspan(2)) {
@@ -68,12 +60,8 @@ Value hmget(CommandContext &ctx, Args args) {
 Value hdel(CommandContext &ctx, Args args) {
 	const std::string_view key = args[1];
 	const auto hash            = ctx.db.find_as<Hash>(key);
-	if (!hash) {
-		return reply::wrong_type();
-	}
-	if (*hash == nullptr) {
-		return reply::integer(0);
-	}
+	if (!hash) return reply::wrong_type();
+	if (*hash == nullptr) return reply::integer(0);
 
 	int64_t removed = 0;
 	for (const std::string_view field : args.subspan(2))
@@ -92,12 +80,8 @@ Value hdel(CommandContext &ctx, Args args) {
 
 Value hgetall(CommandContext &ctx, Args args) {
 	const auto hash = ctx.db.find_as<Hash>(args[1]);
-	if (!hash) {
-		return reply::wrong_type();
-	}
-	if (*hash == nullptr) {
-		return reply::array({});
-	}
+	if (!hash) return reply::wrong_type();
+	if (*hash == nullptr) return reply::array({});
 	Value::Array pairs;
 	pairs.reserve((*hash)->size() * 2);
 	for (const auto &[field, value] : **hash) {
@@ -109,23 +93,24 @@ Value hgetall(CommandContext &ctx, Args args) {
 
 Value hlen(CommandContext &ctx, Args args) {
 	const auto hash = ctx.db.find_as<Hash>(args[1]);
-	if (!hash) {
-		return reply::wrong_type();
-	}
-	return reply::integer(((*hash) != nullptr) ? static_cast<int64_t>((*hash)->size())
-									 : 0);
+	if (!hash) return reply::wrong_type();
+	return reply::integer(
+		((*hash) != nullptr) ? static_cast<int64_t>((*hash)->size()) : 0);
 }
 
 Value hexists(CommandContext &ctx, Args args) {
 	const auto hash = ctx.db.find_as<Hash>(args[1]);
-	if (!hash) {
-		return reply::wrong_type();
-	}
-	return reply::integer(((*hash) != nullptr) && (*hash)->contains(args[2]) ? 1 : 0);
+	if (!hash) return reply::wrong_type();
+	return reply::integer(
+		((*hash) != nullptr) && (*hash)->contains(args[2]) ? 1 : 0);
 }
 
 constexpr std::array COMMANDS{
-	CommandInfo{.name = "HSET", .fn = hset, .arity = -4, .is_write = true},
+	CommandInfo{.name        = "HSET",
+				.fn          = hset,
+				.arity       = -4,
+				.is_write    = true,
+				.uses_memory = true},
 	CommandInfo{.name = "HGET", .fn = hget, .arity = 3},
 	CommandInfo{.name = "HMGET", .fn = hmget, .arity = -3},
 	CommandInfo{.name = "HDEL", .fn = hdel, .arity = -3, .is_write = true},

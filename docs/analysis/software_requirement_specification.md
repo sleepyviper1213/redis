@@ -362,8 +362,11 @@ The server logs enough to support debugging and post-mortem analysis, without re
 
 * **Logging channels**: `server`, `net`, `commands` and `persistence`, at levels `trace` to `critical`
   (`--log-level`), to stderr and to `--log-file`. Logging is asynchronous, so writing a log line never waits for disk.
-* **Commands**: at `trace` level, each command's name and argument count, never its arguments or reply, since those
-  are the clients' data.
+* **Commands**: at `trace` level, each command's client, sequence number, name and argument count, then its outcome,
+  reply size and run time; never its arguments or reply, since those are the clients' data, nor the name of an unknown
+  command, which is too.
+* **Tracing**: at `trace` level, every step of a connection's life (creation, moves, reads, hand-offs between
+  threads, writes, time limits, stop and close, end), each line with the session's label and the writing thread's id.
 * **Connections**: every limit a client breaks (too many clients, a buffer limit, an idle or request timeout) is
   logged with the client's address and counted for `INFO`.
 * **Persistence**: every save, background save, rewrite and append-only file problem is logged with its outcome and
@@ -434,7 +437,7 @@ The server logs enough to support debugging and post-mortem analysis, without re
 | FR-022 | Transactions                   | `MULTI`, `EXEC`, `WATCH`.                                                                                                                                                                  | Low      | Planned     |
 | FR-023 | Lua scripting                  | `EVAL` and script execution.                                                                                                                                                               | Low      | Planned     |
 | FR-024 | Clustering or replication      | Distributed setups.                                                                                                                                                                        | Low      | Planned     |
-| FR-025 | Memory limit and eviction      | `maxmemory` with an eviction policy.                                                                                                                                                       | Low      | Planned     |
+| FR-025 | Memory limit and eviction      | `maxmemory` with an eviction policy: `noeviction`, `allkeys-lru`, `volatile-lru` (sampled LRU); see [memory_eviction](../features/memory_eviction/README.md). | Low      | Implemented |
 
 ---
 

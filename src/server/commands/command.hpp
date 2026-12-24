@@ -6,8 +6,9 @@
 #include <fmt/format.h>
 
 #include <cstdint>
+#include <expected>
+#include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <utility>
 
@@ -16,12 +17,15 @@ class SnapshotManager;
 class AppendOnlyFile;
 class NetGuard;
 class ServerStats;
+class MemoryLimit;
 
 /// Everything a command may act on. A borrow: the owner (Services) keeps what
 /// it points to alive and never rebinds or assigns the context.
 struct CommandContext {
 	// NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
+	/// The keyspace.
 	Database &db;
+	/// Writes and loads snapshots (SAVE, BGSAVE).
 	SnapshotManager &persistence;
 	// NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
 	/// The append-only file the write commands are logged to; null when the
@@ -34,6 +38,16 @@ struct CommandContext {
 	ServerStats *stats = nullptr;
 	/// Connection counts and limits for INFO; null when there is no network.
 	const NetGuard *guard = nullptr;
+	/// The maxmemory limit, checked before a command that uses_memory; null
+	/// in a bare context and while a log is replayed, which never evict.
+	MemoryLimit *memory = nullptr;
+	/// Who sent the commands, as trace lines name it: the session's label,
+	/// "s<N> address:port" (DX-113). Empty when there is no client (AOF
+	/// replay, a bare context). Set per batch on a copy of the shared context.
+	std::string_view client{}; // NOLINT(readability-redundant-member-init): GCC's -Wmissing-field-initializers wants it
+	/// The client's commands so far, counted by the dispatcher to number each
+	/// one's trace lines (DX-115); null when there is no client.
+	std::uint64_t *commands_seen = nullptr;
 };
 
 /// Runs one command and returns its reply, which the dispatcher writes with
@@ -43,46 +57,58 @@ using CommandFn = resp::Value (*)(CommandContext &, Args);
 
 /// The replies commands share.
 namespace reply {
-inline resp::Value ok() { return resp::Value::from_simple_string("OK"); }
+/// The `+OK` simple string.
+resp::Value ok();
 
 template <typename... Args>
+/// A simple-string reply formatted from \p text.
 resp::Value simple(fmt::format_string<Args...> text, Args &&...args) {
 	return resp::Value::from_simple_string(
 		fmt::format(text, std::forward<Args>(args)...));
 }
 
 template <typename... Args>
+/// A simple-error reply formatted from \p message.
 resp::Value error(fmt::format_string<Args...> message, Args &&...args) {
 	return resp::Value::from_simple_error(
 		fmt::format(message, std::forward<Args>(args)...));
 }
 
-inline resp::Value integer(int64_t n) { return resp::Value::from_integer(n); }
+/// The error for a command given the wrong number of arguments. \p name is the
+/// command's name in any case; Redis words it in lower case.
+[[nodiscard]]
+resp::Value wrong_arity(std::string_view name);
 
-inline resp::Value nil() { return resp::Value::from_null(); }
+/// An integer reply.
+resp::Value integer(int64_t n);
+
+/// A null reply.
+resp::Value nil();
 
 /// Nil where an array was asked for: *-1, not $-1.
-inline resp::Value nil_array() { return resp::Value::from_null_array(); }
+resp::Value nil_array();
 
-inline resp::Value bulk(std::string_view text) {
-	return resp::Value::from_bulk_string(std::string(text));
-}
+/// A bulk-string reply holding a copy of \p text.
+resp::Value bulk(std::string_view text);
 
-inline resp::Value array(resp::Value::Array elements) {
-	return resp::Value::from_array(std::move(elements));
-}
+/// An array reply of \p elements.
+resp::Value array(resp::Value::Array elements);
 
-inline resp::Value wrong_type() {
-	return error("WRONGTYPE Operation against a key holding the wrong kind of "
-				 "value");
-}
+/// The `WRONGTYPE` error: the key holds another kind of value.
+resp::Value wrong_type();
 
-inline resp::Value not_integer() {
-	return error("ERR value is not an integer or out of range");
-}
+/// The error for an argument that is not an integer or is out of range.
+resp::Value not_integer();
 
-inline resp::Value syntax_error() { return error("ERR syntax error"); }
+/// The `ERR syntax error` reply.
+resp::Value syntax_error();
 } // namespace reply
+
+/// The optional count of LPOP, RPOP and SPOP: \p args[index] if there is one,
+/// read as a non-negative integer. The error is the reply to send instead.
+[[nodiscard]]
+std::expected<std::optional<int64_t>, resp::Value>
+optional_count(Args args, size_t index);
 
 struct CommandInfo {
 	std::string_view name; ///< Upper case, as looked up.
@@ -94,6 +120,10 @@ struct CommandInfo {
 	/// A command that is not deterministic (it reads the clock, picks at
 	/// random) must say what to log instead, with AppendOnlyFile::replace().
 	bool is_write = false;
+	/// May grow the keyspace: refused, or preceded by evictions, while it is
+	/// over maxmemory (Redis' "denyoom"). DEL, EXPIRE and the pops write but
+	/// never grow it, so they run whatever the memory.
+	bool uses_memory = false;
 };
 
 /// Command tables, one per family. Each lives with its implementations.

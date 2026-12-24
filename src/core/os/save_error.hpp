@@ -20,9 +20,11 @@ enum class SaveKind : std::uint8_t {
 using SaveError = Failure<SaveKind>;
 
 /// The step as a sentence names it: "create", "fsync", ...
-[[nodiscard]] std::string_view step_name(SaveKind kind) noexcept;
+[[nodiscard]]
+std::string_view step_name(SaveKind kind) noexcept;
 
 /// "cannot write <path>: <step> failed: <reason>"
-[[nodiscard]] std::string display(const SaveError &error);
+[[nodiscard]]
+std::string display(const SaveError &error);
 
 } // namespace redis::os

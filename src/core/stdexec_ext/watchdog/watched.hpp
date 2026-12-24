@@ -1,8 +1,8 @@
 #pragma once
 
+#include "core/config.hpp"
 #include "core/stdexec_ext/every.hpp"
 #include "core/stdexec_ext/pipeable.hpp"
-#include "core/config.hpp"
 #include "policy.hpp"
 
 #include <exec/finally.hpp>
@@ -171,8 +171,7 @@ stdexec::sender auto watched(Work work, Scheduler scheduler, Duration threshold,
 
 	return stdexec::just(State(std::move(scheduler), std::move(on_stall))) |
 		   stdexec::let_value(detail::StartWatch<Policy, Work, Duration>{
-			   .work      = std::move(work),
-			   .threshold = threshold});
+			   .work = std::move(work), .threshold = threshold});
 }
 
 /// `work | watched<Policy>(scheduler, threshold, on_stall)`: as above.

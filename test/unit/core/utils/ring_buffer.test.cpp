@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <fmt/format.h>
 
+#include <cstddef>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -100,7 +101,7 @@ SCENARIO("Copying and moving", "[ring_buffer]") {
 		}
 
 		WHEN("it is moved") {
-			RingBuffer<std::string> const moved(std::move(original));
+			const RingBuffer<std::string> moved(std::move(original));
 
 			THEN("the elements move and the source is left empty") {
 				CHECK(contents(moved) == std::vector<std::string>{"b", "a"});
@@ -188,8 +189,8 @@ SCENARIO("Using a custom allocator", "[ring_buffer]") {
 		}
 
 		WHEN("it is moved into a buffer with an unequal allocator") {
-			RingBuffer<int, Alloc> const other(std::move(buffer),
-										 Alloc{2, &allocations});
+			const RingBuffer<int, Alloc> other(std::move(buffer),
+											   Alloc{2, &allocations});
 
 			THEN("the elements are moved into storage from the new one") {
 				CHECK(other.get_allocator().tag == 2);
@@ -200,8 +201,8 @@ SCENARIO("Using a custom allocator", "[ring_buffer]") {
 		}
 
 		WHEN("it is moved into a buffer with an equal allocator") {
-			RingBuffer<int, Alloc> const other(std::move(buffer),
-										 Alloc{1, &allocations});
+			const RingBuffer<int, Alloc> other(std::move(buffer),
+											   Alloc{1, &allocations});
 
 			THEN("the array is taken over without allocating") {
 				CHECK(contents(other) == std::vector{0, 1, 2, 3, 4});
@@ -210,6 +211,8 @@ SCENARIO("Using a custom allocator", "[ring_buffer]") {
 		}
 
 		WHEN("it is copied") {
+			// The copy is what is under test, not a needless one.
+			// NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
 			const RingBuffer<int, Alloc> copy(buffer);
 
 			THEN("the copy uses the allocator the source selects") {

@@ -9,12 +9,15 @@
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_range_equals.hpp>
 #include <exec/start_detached.hpp>
+#include <stdexec/execution.hpp>
 
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <exception>
 #include <memory>
 #include <ranges>
 #include <stdexcept>
@@ -24,7 +27,6 @@
 #include <vector>
 
 using namespace redis;
-using namespace std::chrono_literals;
 namespace net = boost::asio;
 
 SCENARIO("Running work on the keyspace thread", "[net][executor]") {
@@ -133,7 +135,7 @@ namespace {
 
 /// Long enough that the batch is still running when the test destroys what it
 /// runs on, and the ones queued behind it have not started.
-constexpr auto BATCH_TIME = 30ms;
+constexpr auto BATCH_TIME = std::chrono::milliseconds{30};
 
 /// Work for the keyspace thread that says when it began, takes its time, then
 /// records its place. Only the keyspace thread writes \p order.
@@ -170,7 +172,7 @@ bool set_within(const std::atomic<bool> &flag,
 				std::chrono::milliseconds limit) {
 	const ElapsedTimer timer;
 	while (!flag.load()) {
-		if (timer.has_expired(limit)) return false;
+		if (timer.elapsed() >= limit) return false;
 		std::this_thread::yield();
 	}
 	return true;
@@ -178,15 +180,14 @@ bool set_within(const std::atomic<bool> &flag,
 
 /// How long to wait for the work to complete: a destructor that dropped it
 /// would otherwise leave the loop waiting for ever, and a CI job hung.
-constexpr auto DRAIN_LIMIT = 10s;
+constexpr auto DRAIN_LIMIT = std::chrono::seconds{10};
 
 /// Runs \p io until everything in \p scope has completed: the continuations of
 /// work that finished on the keyspace thread are queued on it. False if it did
 /// not within DRAIN_LIMIT.
 template <class Guard>
-[[nodiscard]] bool drain(net::io_context &io, Guard &guard,
-						 detail::AsioContext &back,
-						 stdexec::simple_counting_scope &scope) {
+bool drain(net::io_context &io, Guard &guard, detail::AsioContext &back,
+		   stdexec::simple_counting_scope &scope) {
 	exec::start_detached(
 		stdexec::starts_on(back.get_scheduler(), scope.join()) |
 		stdexec::then([&guard] { guard.reset(); }));
@@ -209,12 +210,14 @@ SCENARIO("Destroying the executor waits for the work queued on it",
 		std::vector<int> order;
 		stdexec::simple_counting_scope scope;
 		for (int i = 0; i < BATCHES; ++i)
-			stdexec::spawn(executor->run_on(SlowBatch{&started, &order, i},
-											back.get_scheduler()) |
-							   stdexec::upon_error(
-								   [](const std::exception_ptr &) noexcept {}),
-						   scope.get_token());
-		REQUIRE(set_within(started, 5s));
+			stdexec::spawn(
+				executor->run_on(
+					SlowBatch{.started = &started, .order = &order, .index = i},
+					back.get_scheduler()) |
+					stdexec::upon_error(
+						[](const std::exception_ptr &) noexcept {}),
+				scope.get_token());
+		REQUIRE(set_within(started, std::chrono::seconds{5}));
 
 		WHEN("TC-296: it is destroyed") {
 			executor.reset();
@@ -242,11 +245,13 @@ SCENARIO("Destroying the services waits for the keyspace thread first",
 		std::string reply;
 		stdexec::simple_counting_scope scope;
 		stdexec::spawn(
-			services->keyspace.run_on(SlowSet{services.get(), &started, &reply},
+			services->keyspace.run_on(SlowSet{.services = services.get(),
+											  .started  = &started,
+											  .reply    = &reply},
 									  back.get_scheduler()) |
 				stdexec::upon_error([](const std::exception_ptr &) noexcept {}),
 			scope.get_token());
-		REQUIRE(set_within(started, 5s));
+		REQUIRE(set_within(started, std::chrono::seconds{5}));
 
 		WHEN("TC-296: the services are destroyed") {
 			services.reset();

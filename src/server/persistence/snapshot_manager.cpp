@@ -1,20 +1,22 @@
 #include "snapshot_manager.hpp"
-#include "core/error/failed.hpp"
 
-#include "core/chrono/date_time.hpp"
-#include "server/log_channels.hpp"
 #include "common/store/database.hpp" // IWYU pragma: keep (db.size())
+#include "common/store/database_fwd.hpp"
+#include "core/chrono/wall_clock.hpp"
+#include "core/error/failed.hpp"
 #include "core/os/child_process.hpp"
 #include "detail/snapshot.hpp"
+#include "server/log_channels.hpp"
+#include "server/persistence/persist_error.hpp"
 
 #include <fmt/chrono.h> // IWYU pragma: keep (fmt formatters used by the logger)
 #include <fmt/format.h> // IWYU pragma: keep
 #include <fmt/std.h>    // IWYU pragma: keep
 #include <spdlog/logger.h>
 
+#include <chrono>
 #include <expected>
 #include <filesystem>
-#include <string>
 #include <utility>
 
 namespace redis {
@@ -48,7 +50,7 @@ SnapshotManager::save(const Database &db) {
 		log().error("{}", result.error());
 		return result;
 	}
-	last_save_ = DateTime::current();
+	last_save_ = WallClock::now();
 	log().info("DB saved on disk to {}", file_);
 	return {};
 }
@@ -65,14 +67,14 @@ SnapshotManager::background_save(const Database &db) {
 	if (!child) {
 		log().error("Can't fork for background save: {}",
 					child.error().message());
-		REDIS_FAILED(persistence::PersistError{
-			.kind = PersistKind::CannotFork, .cause = child.error()});
+		REDIS_FAILED(persistence::PersistError{.kind  = PersistKind::CannotFork,
+											   .cause = child.error()});
 	}
 
 	log().info("Background saving started by pid {}", child->pid());
 	child_.emplace(std::move(*child));
-	child_forked_at_ = DateTime::current();
-	child_timer_.start();
+	child_forked_at_ = WallClock::now();
+	child_timer_.restart();
 	return {};
 }
 
@@ -103,30 +105,26 @@ SnapshotManager::load(Database &db) {
 	return result;
 }
 
-[[nodiscard]] bool
-SnapshotManager::is_background_save_in_progress() const noexcept {
+bool SnapshotManager::is_background_save_in_progress() const noexcept {
 	return child_.has_value();
 }
 
-[[nodiscard]] DateTime SnapshotManager::last_snapshot() const noexcept {
+WallClock::time_point SnapshotManager::last_snapshot() const noexcept {
 	return last_save_;
 }
 
-[[nodiscard]] const std::filesystem::path &
-SnapshotManager::file() const noexcept {
+const std::filesystem::path &SnapshotManager::file() const noexcept {
 	return file_;
 }
 
-void SnapshotManager::finish_background_save(
-	const os::ChildResult &result) {
-	const auto elapsed = child_timer_.elapsed();
+void SnapshotManager::finish_background_save(const os::ChildResult &result) {
+	const auto elapsed = child_timer_.elapsed<std::chrono::milliseconds>();
 	if (result.is_successful) {
 		last_save_ = child_forked_at_; // the snapshot reflects fork time
 		log().info("Background saving terminated with success in {}", elapsed);
 	} else {
-		log().error("Background saving failed after {}: {}",
-					elapsed,
-					result.error);
+		log().error(
+			"Background saving failed after {}: {}", elapsed, result.error);
 		// A child that died mid-save (killed, out of memory) could not remove
 		// its temporary file itself.
 		std::error_code ignored;

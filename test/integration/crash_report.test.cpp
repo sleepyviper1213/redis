@@ -2,35 +2,41 @@
 // hangs still ends in an abort (UC-018 A2, DX-100).
 //
 // Starts its own server binary, so it runs only where the suite is given one
-// (scripts/test/test_server.sh sets REDIS_TEST_SERVER_BIN) and only on POSIX, which
-// has fork(). Otherwise it skips.
+// (scripts/test/test_server.sh sets REDIS_TEST_SERVER_BIN) and only on POSIX,
+// which has fork(). Otherwise it skips.
 
 #include "core/config.hpp"
-#include "test_client.hpp"
+#include "support/test_client.hpp"
 
+#include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
+#include <catch2/matchers/catch_matchers_quantifiers.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <fmt/format.h>
 
 #include <array>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <iterator>
 #include <span>
 #include <string>
 #include <thread>
 
 #if !REDIS_WINDOWS
+#include <sys/types.h>
 #include <sys/wait.h>
 
 #include <csignal>
+#include <signal.h> // NOLINT(modernize-deprecated-headers): POSIX kill, signals
+#include <stdlib.h> // NOLINT(modernize-deprecated-headers): POSIX setenv, W* macros
 #include <unistd.h>
 
 using Catch::Matchers::ContainsSubstring;
-#endif
 
-#if !REDIS_WINDOWS
 namespace {
 
 namespace fs = std::filesystem;
@@ -54,7 +60,9 @@ pid_t spawn_server(const std::string &binary, int port,
 	const std::string log_text  = log_file.string();
 	const pid_t pid             = fork();
 	if (pid == 0) {
+		// NOLINTNEXTLINE(concurrency-mt-unsafe): the forked child has one thread
 		for (const char *seam : seams) setenv(seam, "1", 1);
+		// NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): execl is a variadic POSIX API
 		execl(binary.c_str(),
 			  binary.c_str(),
 			  "--port",
@@ -74,15 +82,22 @@ Ending wait_for_signal(pid_t pid) {
 	for (int i = 0; i < 150; ++i) {
 		int status = 0;
 		if (waitpid(pid, &status, WNOHANG) == pid) {
-			return {WIFSIGNALED(status) ? WTERMSIG(status) : 0,
-					std::chrono::duration_cast<std::chrono::milliseconds>(
-						Clock::now() - start)};
+			return {.signal = WIFSIGNALED(status) ? WTERMSIG(status) : 0,
+					.waited =
+						std::chrono::duration_cast<std::chrono::milliseconds>(
+							Clock::now() - start)};
 		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(100));
 	}
 	kill(pid, SIGKILL);
 	waitpid(pid, nullptr, 0);
-	return {-1, std::chrono::milliseconds(15000)};
+	return {.signal = -1, .waited = std::chrono::milliseconds(15000)};
+}
+
+/// REDIS_TEST_SERVER_BIN, or null.
+const char *server_binary() {
+	// NOLINTNEXTLINE(concurrency-mt-unsafe): read before the test starts any thread
+	return std::getenv("REDIS_TEST_SERVER_BIN");
 }
 
 std::string read_file(const fs::path &path) {
@@ -110,13 +125,13 @@ Ending crash_server(const std::string &binary, int port,
 
 TEST_CASE("TC-224: A fault ends with the report and the original signal",
 		  "[crash][integration]") {
-	const char *binary = std::getenv("REDIS_TEST_SERVER_BIN");
+	const char *binary = server_binary();
 	if (binary == nullptr)
 		SKIP("REDIS_TEST_SERVER_BIN is not set; run through "
 			 "scripts/test/test_server.sh");
 
 	const fs::path dir =
-		fs::temp_directory_path() / ("tc224-" + std::to_string(getpid()));
+		fs::temp_directory_path() / fmt::format("tc224-{}", getpid());
 	fs::remove_all(dir);
 	fs::create_directories(dir);
 	const fs::path log_file = dir / "server.log";
@@ -132,28 +147,27 @@ TEST_CASE("TC-224: A fault ends with the report and the original signal",
 	// TC-340: frames name their binary and the offset in it (DX-98).
 	CHECK_THAT(log, ContainsSubstring("------ STACK TRACE ------\n#0 0x"));
 	CHECK_THAT(log,
-			   ContainsSubstring(fs::path(binary).filename().string() + "+0x"));
+			   ContainsSubstring(
+				   fmt::format("{}+0x", fs::path(binary).filename().string())));
 
 	fs::remove_all(dir);
 }
 
 TEST_CASE("TC-301: A hung crash report ends in an abort",
 		  "[crash][integration]") {
-	const char *binary = std::getenv("REDIS_TEST_SERVER_BIN");
+	const char *binary = server_binary();
 	if (binary == nullptr)
 		SKIP("REDIS_TEST_SERVER_BIN is not set; run through "
 			 "scripts/test/test_server.sh");
 
 	const fs::path dir =
-		fs::temp_directory_path() / ("tc301-" + std::to_string(getpid()));
+		fs::temp_directory_path() / fmt::format("tc301-{}", getpid());
 	fs::remove_all(dir);
 	fs::create_directories(dir);
 	const fs::path log_file = dir / "server.log";
 
-	const auto ending = crash_server(binary,
-									 test_port() + 3,
-									 log_file,
-									 "REDIS_TEST_CRASH_REPORT_HANG");
+	const auto ending = crash_server(
+		binary, test_port() + 3, log_file, "REDIS_TEST_CRASH_REPORT_HANG");
 	// SIGABRT, not SIGSEGV (the report never finished) and not -1 (it ended).
 	CHECK(ending.signal == SIGABRT);
 	// The watchdog is 3 s; startup and the poll add a little.
@@ -169,13 +183,13 @@ TEST_CASE("TC-301: A hung crash report ends in an abort",
 
 TEST_CASE("TC-302: A stack overflow is named in the report",
 		  "[crash][integration]") {
-	const char *binary = std::getenv("REDIS_TEST_SERVER_BIN");
+	const char *binary = server_binary();
 	if (binary == nullptr)
 		SKIP("REDIS_TEST_SERVER_BIN is not set; run through "
 			 "scripts/test/test_server.sh");
 
 	const fs::path dir =
-		fs::temp_directory_path() / ("tc302-" + std::to_string(getpid()));
+		fs::temp_directory_path() / fmt::format("tc302-{}", getpid());
 	fs::remove_all(dir);
 	fs::create_directories(dir);
 	const fs::path log_file = dir / "server.log";
@@ -210,27 +224,26 @@ Ending crash_with(const std::string &binary, int port, const fs::path &log_file,
 
 TEST_CASE("TC-338: A failed REDIS_VERIFY is the report's reason",
 		  "[crash][integration]") {
-	const char *binary = std::getenv("REDIS_TEST_SERVER_BIN");
+	const char *binary = server_binary();
 	if (binary == nullptr)
 		SKIP("REDIS_TEST_SERVER_BIN is not set; run through "
 			 "scripts/test/test_server.sh");
 
 	const fs::path dir =
-		fs::temp_directory_path() / ("tc338-" + std::to_string(getpid()));
+		fs::temp_directory_path() / fmt::format("tc338-{}", getpid());
 	fs::remove_all(dir);
 	fs::create_directories(dir);
 	const fs::path log_file = dir / "server.log";
 
-	const auto ending = crash_with(binary,
-								   test_port() + 5,
-								   log_file,
-								   "REDIS_TEST_CRASH_VERIFY");
+	const auto ending = crash_with(
+		binary, test_port() + 5, log_file, "REDIS_TEST_CRASH_VERIFY");
 	CHECK(ending.signal == SIGABRT);
 
 	const std::string log = read_file(log_file);
-	const auto start  = log.find("=== REDIS BUG REPORT START");
-	const auto reason = log.find("Assertion failed: seam_fault_address == 0 at ");
-	const auto trace  = log.find("------ STACK TRACE ------");
+	const auto start      = log.find("=== REDIS BUG REPORT START");
+	const auto reason =
+		log.find("Assertion failed: seam_fault_address == 0 at ");
+	const auto trace = log.find("------ STACK TRACE ------");
 	REQUIRE(start != std::string::npos);
 	REQUIRE(reason != std::string::npos);
 	CHECK(start < reason);
@@ -243,27 +256,28 @@ TEST_CASE("TC-338: A failed REDIS_VERIFY is the report's reason",
 }
 
 TEST_CASE("TC-339: A trap is reported", "[crash][integration]") {
-	const char *binary = std::getenv("REDIS_TEST_SERVER_BIN");
+	const char *binary = server_binary();
 	if (binary == nullptr)
 		SKIP("REDIS_TEST_SERVER_BIN is not set; run through "
 			 "scripts/test/test_server.sh");
 
 	const fs::path dir =
-		fs::temp_directory_path() / ("tc339-" + std::to_string(getpid()));
+		fs::temp_directory_path() / fmt::format("tc339-{}", getpid());
 	fs::remove_all(dir);
 	fs::create_directories(dir);
 	const fs::path log_file = dir / "server.log";
 
-	const auto ending = crash_with(binary,
-								   test_port() + 6,
-								   log_file,
-								   "REDIS_TEST_CRASH_TRAP");
+	const auto ending =
+		crash_with(binary, test_port() + 6, log_file, "REDIS_TEST_CRASH_TRAP");
 	// __builtin_trap(): ud2 on x86-64, brk on arm64.
-	CHECK((ending.signal == SIGILL || ending.signal == SIGTRAP));
+	const std::array is_trap{ending.signal == SIGILL, ending.signal == SIGTRAP};
+	INFO("signal " << ending.signal);
+	CHECK_THAT(is_trap, Catch::Matchers::AnyTrue());
 
 	const std::string log  = read_file(log_file);
 	const std::string name = ending.signal == SIGTRAP ? "SIGTRAP" : "SIGILL";
-	CHECK_THAT(log, ContainsSubstring("Crashed by signal: " + name));
+	CHECK_THAT(log,
+			   ContainsSubstring(fmt::format("Crashed by signal: {}", name)));
 	CHECK_THAT(log, ContainsSubstring("=== REDIS BUG REPORT END"));
 
 	fs::remove_all(dir);

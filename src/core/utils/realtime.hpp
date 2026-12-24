@@ -20,7 +20,10 @@ class [[maybe_unused]] RealtimeExemption {
 public:
 	RealtimeExemption()                                     = default;
 	RealtimeExemption(const RealtimeExemption &)            = delete;
+	RealtimeExemption(RealtimeExemption &&)                 = delete;
 	RealtimeExemption &operator=(const RealtimeExemption &) = delete;
+	RealtimeExemption &operator=(RealtimeExemption &&)      = delete;
+	~RealtimeExemption()                                    = default;
 
 private:
 #if REDIS_RTSAN

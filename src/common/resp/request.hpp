@@ -1,4 +1,5 @@
 #pragma once
+#include "core/size_units.hpp"
 #include "parser.hpp"
 #include "value.hpp"
 
@@ -17,7 +18,7 @@ namespace redis::resp {
  * PROTO_INLINE_MAX_SIZE). Without one, a client that never sends a newline
  * could make the server buffer forever while looking for the end of a line.
  */
-inline constexpr size_t MAX_INLINE_LENGTH = 64z * 1024;
+inline constexpr size_t MAX_INLINE_LENGTH = 64 * KiB;
 
 /// What parse_request() cut out of the input.
 enum class RequestKind : uint8_t {
@@ -51,7 +52,8 @@ enum class RequestKind : uint8_t {
  *         \p pos and \p args unchanged. Parser::is_incomplete() tells whether
  *         the error just means more bytes are needed.
  */
-[[nodiscard]] std::expected<RequestKind, Parser::RespError>
+[[nodiscard("the error is the only sign the request failed to parse")]]
+std::expected<RequestKind, Parser::RespError>
 parse_request(std::string_view data, size_t &pos,
 			  std::vector<std::string_view> &args,
 			  std::deque<std::string> &owned);

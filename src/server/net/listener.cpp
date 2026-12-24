@@ -1,12 +1,18 @@
 #include "listener.hpp"
 
 #include "core/error/failed.hpp"
-#include "detail/listener_impl.tpp"
+#include "detail/listener_impl.tpp" // IWYU pragma: keep (members of the instantiation below)
+#include "server/net/net_error.hpp"
 
 #include <boost/asio/ip/address_v4.hpp>
+#include <boost/asio/ip/basic_endpoint.hpp>
+#include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/socket_base.hpp>
+#include <boost/system/error_code.hpp>
 
+#include <expected>
 #include <string>
+#include <string_view>
 
 namespace redis {
 

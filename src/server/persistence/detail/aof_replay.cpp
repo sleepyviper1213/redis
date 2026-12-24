@@ -5,17 +5,22 @@
 #include "core/error/failed.hpp"
 #include "server/commands/args.hpp"
 #include "server/commands/handler.hpp"
+#include "server/persistence/persist_error.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <expected>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace redis::persistence::detail {
 
-std::expected<size_t, PersistError>
-replay_log(std::string_view data, CommandContext &ctx,
-		   const CommandHandler &handler, size_t &commands) {
+std::expected<size_t, PersistError> replay_log(std::string_view data,
+											   CommandContext &ctx,
+											   const CommandHandler &handler,
+											   size_t &commands) {
 	std::vector<std::string_view> args;
 	std::deque<std::string> owned;
 	std::string reply;

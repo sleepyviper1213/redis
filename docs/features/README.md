@@ -12,7 +12,8 @@ likely to change together lives in one folder here, so a change touches one plac
 | Connection | [connection/](connection/) | FR-008, FR-009, FR-014 | Implemented |
 | Observability | [observability/](observability/) | FR-007, FR-015, FR-016 | Implemented |
 | Server lifecycle | [server_lifecycle/](server_lifecycle/) | FR-013, FR-017, FR-018 | Implemented |
-| Extensibility | [extensibility/](extensibility/) | BR-009, FR-020 to FR-025 | Planned |
+| Memory eviction | [memory_eviction/](memory_eviction/) | FR-025 | Implemented |
+| Extensibility | [extensibility/](extensibility/) | BR-009, FR-020 to FR-024 | Planned |
 
 Only key expiry has the full set of documents. The others have a README and their use cases, and gain the rest
 from [_template/](_template/) the next time they change.
@@ -49,12 +50,13 @@ branches worked on side by side never take the same number and never edit a shar
 | (master test plan, integration) | TC-001 to TC-027 | | | |
 | data_types | TC-028 to TC-064, TC-330 | LI-01 | DX-01 to DX-09 | |
 | keyspace | TC-065 to TC-085, TC-329 | LI-02, LI-03; #40 | DX-10 to DX-16 | |
-| key_expiry | TC-086 to TC-123, TC-263 to TC-270, TC-322 to TC-328, TC-332, TC-333 | LI-05; #40 to #42, #45, #48, #49, #53, #54 | DX-17 to DX-23, DX-79, DX-90, DX-91, DX-93 | AC-01 to AC-11 |
+| key_expiry | TC-086 to TC-123, TC-263 to TC-270, TC-322 to TC-328, TC-332, TC-333, TC-384 to TC-386 | LI-05; #40 to #42, #45, #48, #49, #53, #54 | DX-17 to DX-23, DX-79, DX-90, DX-91, DX-93, DX-116, DX-117 | AC-01 to AC-11 |
 | persistence | TC-124 to TC-159, TC-261, TC-297, TC-331 | | DX-24 to DX-33, DX-77, DX-92 | |
 | connection | TC-160 to TC-192, TC-271, TC-278 to TC-294, TC-298 to TC-300, TC-307, TC-308, TC-320, TC-321 | | DX-34 to DX-44, DX-81, DX-86, DX-89 | |
-| observability | TC-193 to TC-226, TC-272 to TC-277, TC-301 to TC-306, TC-338 to TC-342 | | DX-45 to DX-55, DX-80, DX-84, DX-85, DX-96 to DX-100 | |
+| observability | TC-193 to TC-226, TC-272 to TC-277, TC-301 to TC-306, TC-338 to TC-342, TC-376 to TC-383 | | DX-45 to DX-55, DX-80, DX-84, DX-85, DX-96 to DX-100, DX-112 to DX-115 | |
 | server_lifecycle | TC-227 to TC-252, TC-262, TC-295, TC-296, TC-334 to TC-337, TC-352 to TC-358 | | DX-56 to DX-65, DX-76, DX-78, DX-82, DX-94, DX-95 | |
-| extensibility | TC-253 to TC-260, TC-309 to TC-319 | | DX-66 to DX-75, DX-87, DX-88 | |
+| memory_eviction | TC-359 to TC-372, TC-375 | LI-09 | DX-101 to DX-111 | AC-12 to AC-17 |
+| extensibility | TC-253 to TC-260, TC-309 to TC-319, TC-374 | | DX-66 to DX-75, DX-87, DX-88 | |
 
 Legacy scenario IDs outside these ranges keep their numbers and are not
 renumbered: `TC-1001` to `TC-1004` (ping and echo, in `connection`) and `TC-2001`, `TC-2002` (RESP encoding and

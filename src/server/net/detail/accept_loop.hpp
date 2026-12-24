@@ -29,14 +29,16 @@ inline constexpr auto ACCEPT_BACKOFF_INITIAL = std::chrono::milliseconds(100);
 inline constexpr auto ACCEPT_BACKOFF_CAP = std::chrono::milliseconds(1000);
 
 /// One accept, serving the client it got: completes with nothing.
-using AcceptAttempt = stdexec_ext::ErasedSender<stdexec::set_value_t(),
-								   stdexec::set_error_t(std::exception_ptr),
-								   stdexec::set_stopped_t()>;
+using AcceptAttempt =
+	stdexec_ext::ErasedSender<stdexec::set_value_t(),
+							  stdexec::set_error_t(std::exception_ptr),
+							  stdexec::set_stopped_t()>;
 
 /// The wait after a failed accept: completes with whether to try again.
-using AcceptPause = stdexec_ext::ErasedSender<stdexec::set_value_t(bool),
-								 stdexec::set_error_t(std::exception_ptr),
-								 stdexec::set_stopped_t()>;
+using AcceptPause =
+	stdexec_ext::ErasedSender<stdexec::set_value_t(bool),
+							  stdexec::set_error_t(std::exception_ptr),
+							  stdexec::set_stopped_t()>;
 
 /**
  * \brief What accept_loop() needs of the listener it serves: when to stop, and
@@ -48,18 +50,23 @@ using AcceptPause = stdexec_ext::ErasedSender<stdexec::set_value_t(bool),
 class AcceptSource {
 public:
 	/// Whether the acceptor is open: closing it is how the loop is told to end.
-	[[nodiscard]] virtual bool is_open() const = 0;
+	[[nodiscard]]
+	virtual bool is_open() const = 0;
 	/// A fresh attempt: accept one client and start its session. Called afresh
 	/// for every attempt, as that is what gives each client its own strand.
-	[[nodiscard]] virtual AcceptAttempt attempt() = 0;
+	[[nodiscard("nothing is accepted until the sender is started")]]
+	virtual AcceptAttempt attempt() = 0;
 	/// Starts a wait of \p wait after a failure; completes with is_open().
-	[[nodiscard]] virtual AcceptPause pause(std::chrono::milliseconds wait) = 0;
+	[[nodiscard("the wait does not run until the sender is started")]]
+	virtual AcceptPause pause(std::chrono::milliseconds wait) = 0;
 
 protected:
 	AcceptSource()                                = default;
 	AcceptSource(const AcceptSource &)            = default;
 	AcceptSource &operator=(const AcceptSource &) = default;
-	~AcceptSource()                               = default; // not deleted through it
+	AcceptSource(AcceptSource &&)                 = default;
+	AcceptSource &operator=(AcceptSource &&)      = default;
+	~AcceptSource() = default; // not deleted through it
 };
 
 /**

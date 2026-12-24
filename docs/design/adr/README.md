@@ -25,7 +25,9 @@ and the git history; dates are those of the commit that first implemented the de
 | [0010](0010-pinned-vcpkg-and-layered-presets.md) | Pinned vcpkg baseline and layered CMake presets | Accepted |
 | [0011](../../features/observability/adr/0011-jemalloc-keyspace-allocator.md) | jemalloc as the keyspace allocator | Proposed |
 | [0012](../../features/connection/adr/0012-session-decisions-apart-from-io.md) | A session's decisions live apart from its I/O | Accepted |
-| [0013](0013-timers-over-std-chrono-clocks.md) | Elapsed and deadline timers share one interface over std::chrono clocks | Accepted |
+| [0013](0013-timers-over-std-chrono-clocks.md) | Elapsed and deadline timers share one interface over std::chrono clocks | Superseded by 0018 |
 | [0014](../../features/server_lifecycle/adr/0014-least-privilege-on-linux.md) | Drop privileges on Linux: Landlock at startup, seccomp before serving | Proposed |
 | [0015](../../features/data_types/adr/0015-set-table-converts-on-first-spop.md) | Sets use a flat hash table and convert to the node-based table on their first `SPOP` | Superseded by 0016 |
 | [0016](../../features/data_types/adr/0016-sets-use-dense-table.md) | Sets use a dense member table with segmented storage | Accepted |
+| [0017](../../features/memory_eviction/adr/0017-sampled-lru-eviction.md) | Sampled LRU for memory eviction | Proposed |
+| [0018](0018-typed-time-no-integers.md) | Time is a time point or a duration, never an integer | Accepted |

@@ -14,7 +14,7 @@ CommandWatchdog::CommandWatchdog(ReportPolicy policy,
 	if (settings_.threshold.count() > 0) context_.emplace();
 }
 
-void CommandWatchdog::log_stall(const Stall &stall) {
+void CommandWatchdog::log_stall(const Stall &stall) noexcept {
 	logging::logger_for(logging::channel::server)
 		.warn(
 			"Command '{}' ({} args) has been running for {} ms; no other "
@@ -25,7 +25,7 @@ void CommandWatchdog::log_stall(const Stall &stall) {
 				.count());
 }
 
-[[nodiscard]] bool CommandWatchdog::is_enabled() const noexcept {
+bool CommandWatchdog::is_enabled() const noexcept {
 	return context_.has_value();
 }
 } // namespace redis::diagnostics

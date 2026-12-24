@@ -1,7 +1,7 @@
 #include "guard.hpp"
 
-#include "settings.hpp"
 #include "lifecycle.hpp"
+#include "settings.hpp"
 
 namespace redis::logging {
 

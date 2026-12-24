@@ -2,11 +2,11 @@
 
 #include "admission.hpp"
 #include "asio_context.hpp"
-#include "core/config.hpp"
 #include "core/error/verify.hpp"
 #include "core/stdexec_ext/supervise.hpp"
 #include "core/stdexec_ext/task.hpp"
 #include "core/stdexec_ext/watchdog/time_limited.hpp"
+#include "core/utils/scope_guard.hpp"
 #include "server/log_channels.hpp"
 #include "server/net/net_error.hpp"
 #include "server/services.hpp"
@@ -15,22 +15,25 @@
 #include <boost/asio/buffer.hpp>
 #include <boost/asio/error.hpp>
 #include <boost/asio/ip/tcp.hpp>
-#include <boost/asio/socket_base.hpp>
 #include <boost/asio/write.hpp>
 #include <boost/system/error_code.hpp>
 #include <boost/system/system_error.hpp>
 #include <exec/asio/use_sender.hpp>
 #include <exec/variant_sender.hpp>
+#include <fmt/format.h>
 #include <spdlog/logger.h>
 #include <stdexec/execution.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -39,6 +42,21 @@ using boost::asio::ip::tcp;
 namespace redis::detail {
 namespace {
 spdlog::logger &log() { return logging::logger_for(logging::channel::net); }
+
+// Process-wide trace counters, shared by every session on every strand:
+// mutable by nature, and atomic, so safe to share.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables)
+/// Numbers the sessions, never reusing one (DX-113).
+std::atomic<std::uint64_t> sessions_created{0};
+/// Sessions created and not yet destroyed (moved-from ones excluded).
+std::atomic<std::size_t> sessions_live{0};
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
+/// "s<N> address:port": who a session's lines are about.
+std::string session_label(const tcp::socket &socket) {
+	return fmt::format("s{} {}", ++sessions_created, peer_name(socket));
+}
 
 /**
  * \p sender if \p condition holds, otherwise a sender that completes at once
@@ -79,22 +97,39 @@ template <stdexec::sender Work, std::invocable OnExpiry>
 stdexec::sender auto with_time_limit(Work work, TimerScheduler timer,
 									 std::chrono::seconds limit,
 									 OnExpiry on_expiry) {
-	using Limited = decltype(stdexec_ext::time_limited(std::move(work),
-													   timer,
-													   limit,
-													   std::move(on_expiry)));
+	using Limited = decltype(stdexec_ext::time_limited(
+		std::move(work), timer, limit, std::move(on_expiry)));
 	using Result  = exec::variant_sender<Work, Limited>;
 	if (limit == std::chrono::seconds::zero()) return Result(std::move(work));
-	return Result(stdexec_ext::time_limited(std::move(work),
-											timer,
-											limit,
-											std::move(on_expiry)));
+	return Result(stdexec_ext::time_limited(
+		std::move(work), timer, limit, std::move(on_expiry)));
 }
 } // namespace
 
+SessionTrace::SessionTrace(std::string label) : label_(std::move(label)) {
+	const size_t live = ++sessions_live;
+	log().trace("{} created at {}, {} live", label_, fmt::ptr(this), live);
+}
+
+SessionTrace::SessionTrace(SessionTrace &&other) noexcept
+	: label_(std::move(other.label_)),
+	  is_live_(std::exchange(other.is_live_, false)) {
+	log().trace(
+		"{} moved from {} to {}", label_, fmt::ptr(&other), fmt::ptr(this));
+}
+
+SessionTrace::~SessionTrace() {
+	if (!is_live_) return;
+	const size_t live = --sessions_live;
+	log().trace("{} destroyed at {}, {} live", label_, fmt::ptr(this), live);
+}
+
+size_t SessionTrace::live() noexcept { return sessions_live.load(); }
+
 Session::Session(tcp::socket socket, std::shared_ptr<Services> services,
 				 NetGuard::Ticket ticket)
-	: socket_(std::move(socket)),
+	: trace_(session_label(socket)),
+	  socket_(std::move(socket)),
 	  strand_(std::make_unique<AsioContext>(socket_.get_executor())),
 	  idle_timer_(socket_.get_executor()),
 	  request_timer_(socket_.get_executor()),
@@ -105,7 +140,7 @@ Session::Session(tcp::socket socket, std::shared_ptr<Services> services,
 							  .handler     = services_->handler,
 							  .ctx         = services_->ctx,
 							  .is_threaded = services_->keyspace.is_threaded()},
-		  peer_name(socket_)) {
+		  trace_.label()) {
 	// Needed for the immediate write_some in write(), and for read_some where
 	// read_available() is used; async operations are unaffected.
 	boost::system::error_code ignored;
@@ -118,7 +153,7 @@ void Session::fail_io(ConnectionKind kind, const std::exception_ptr &error) {
 	const ConnectionError failure = connection_error(kind, error);
 	switch (report_for(failure, socket_.is_open())) {
 	case IoFailureReport::ClientLeft:
-		log().debug("Client disconnected normally");
+		log().debug("{} disconnected normally", conversation_.peer());
 		break;
 	// The server closed the socket itself (the request limit ran out, or it
 	// is shutting down), and what was pending on it failed with it: already
@@ -209,8 +244,17 @@ stdexec::sender auto Session::read() {
 			   idle,
 			   [] { return Outcome{.bytes = std::nullopt, .is_idle = true}; }) |
 		   stdexec::then([this, idle](Outcome result) {
-			   if (result.is_idle)
+			   if (result.is_idle) {
+				   log().trace(
+					   "{} idle for {}s", conversation_.peer(), idle.count());
 				   conversation_.count_idle_timeout_and_end(idle);
+			   } else if (result.bytes) {
+				   log().trace(
+					   "{} read {} bytes", conversation_.peer(), *result.bytes);
+			   } else {
+				   log().trace("{} read ended the session",
+							   conversation_.peer());
+			   }
 			   return result.bytes;
 		   });
 }
@@ -218,9 +262,21 @@ stdexec::sender auto Session::read() {
 stdexec::sender auto Session::execute() {
 	// On the executor's thread and back on this strand afterwards, or right
 	// here if there is no such thread.
+	// The thread id on each line shows the hop (DX-112).
 	return services_->keyspace.run_on(
-			   [this] { conversation_.execute_ingested_requests(); },
+			   [this] {
+				   log().trace("{} batch running at {}",
+							   conversation_.peer(),
+							   fmt::ptr(this));
+				   conversation_.execute_ingested_requests();
+				   log().trace("{} batch ran, {} reply bytes",
+							   conversation_.peer(),
+							   conversation_.unsent_replies().size());
+			   },
 			   strand_->get_scheduler()) |
+		   stdexec::then([this] {
+			   log().trace("{} back on its strand", conversation_.peer());
+		   }) |
 		   stdexec::let_error([this](const std::exception_ptr &error) {
 			   fail_io(ConnectionKind::ExecuteFailed, error);
 			   // Whatever replies the batch got to are incomplete: drop them
@@ -230,23 +286,32 @@ stdexec::sender auto Session::execute() {
 		   });
 }
 
+void Session::send_at_once() {
+	boost::system::error_code ec;
+	sent_ = socket_.write_some(replies_buffer(), ec);
+	REDIS_VERIFY(sent_ <= conversation_.unsent_replies().size(),
+				 "the socket took more than it was given");
+	// The socket is full for the moment: send it all asynchronously.
+	if (ec == boost::asio::error::would_block ||
+		ec == boost::asio::error::try_again) {
+		sent_ = 0;
+		log().trace("{} socket full, {} bytes to send asynchronously",
+					conversation_.peer(),
+					conversation_.unsent_replies().size());
+		return;
+	}
+	if (ec) throw boost::system::system_error(ec);
+	log().trace("{} sent {} of {} bytes at once",
+				conversation_.peer(),
+				sent_,
+				conversation_.unsent_replies().size());
+}
+
 stdexec::sender auto Session::write() {
 	// Send what the socket takes at once: most replies fit, and then there is
 	// no asynchronous write to start and no completion to wait for. Only the
 	// rest, if any, goes through async_write.
-	return stdexec::just() | stdexec::then([this] {
-			   boost::system::error_code ec;
-			   sent_ = socket_.write_some(replies_buffer(), ec);
-			   REDIS_VERIFY(sent_ <= conversation_.unsent_replies().size(),
-							"the socket took more than it was given");
-			   // The socket is full for the moment: send it all asynchronously.
-			   if (ec == boost::asio::error::would_block ||
-				   ec == boost::asio::error::try_again) {
-				   sent_ = 0;
-				   return;
-			   }
-			   if (ec) throw boost::system::system_error(ec);
-		   }) |
+	return stdexec::just() | stdexec::then([this] { send_at_once(); }) |
 		   stdexec::let_value([this] {
 			   return run_if(sent_ < conversation_.unsent_replies().size(),
 							 boost::asio::async_write(socket_,
@@ -255,9 +320,9 @@ stdexec::sender auto Session::write() {
 								 stdexec::then([](size_t) {}));
 		   }) |
 		   stdexec::then([this] {
-			   log().trace("Sent {} bytes to {}",
-						   conversation_.unsent_replies().size(),
-						   conversation_.peer());
+			   log().trace("{} replies sent, {} bytes",
+						   conversation_.peer(),
+						   conversation_.unsent_replies().size());
 			   conversation_.discard_sent_replies();
 		   }) |
 		   stdexec::let_error([this](const std::exception_ptr &error) {
@@ -285,6 +350,8 @@ stdexec::sender auto Session::respond() {
 						   give_up) |
 		   stdexec::then([this](bool is_timed_out) {
 			   if (!is_timed_out) return;
+			   log().trace("{} replies dropped: the request limit ran out",
+						   conversation_.peer());
 			   conversation_.drop_replies_and_end();
 		   });
 }
@@ -292,15 +359,39 @@ stdexec::sender auto Session::respond() {
 stdexec::sender auto Session::round_chain() {
 	using stdexec::just;
 
+	// `this` every round: a lambda's captured `this` that is not the address
+	// run() started at is a session that moved under its own chain (DX-114).
+	++rounds_;
+	log().trace("{} round {} at {}: waiting to read",
+				conversation_.peer(),
+				rounds_,
+				fmt::ptr(this));
 	return read() | stdexec::let_value([this](std::optional<size_t> bytes) {
-			   return run_if(bytes && conversation_.ingest_read_bytes(*bytes),
-							 respond());
+			   const bool has_requests =
+				   bytes && conversation_.ingest_read_bytes(*bytes);
+			   if (bytes)
+				   log().trace("{} ingested {} bytes: {}",
+							   conversation_.peer(),
+							   *bytes,
+							   has_requests ? "requests to execute"
+											: "nothing to execute yet");
+			   return run_if(has_requests, respond());
 		   }) |
 		   stdexec::let_error([this](const std::exception_ptr &error) {
 			   fail_io(ConnectionKind::ConnectionFailed, error);
 			   return just();
 		   }) |
 		   stdexec::then([this] { return conversation_.is_over(); });
+}
+
+void Session::trace_ended(bool is_finished) const noexcept {
+	try {
+		log().trace("{} {} after {} rounds, {} commands",
+					conversation_.peer(),
+					is_finished ? "over" : "stopped",
+					rounds_,
+					conversation_.commands_seen());
+	} catch (...) {} // NOLINT(bugprone-empty-catch): from a destructor
 }
 
 // NOLINTBEGIN(readability-static-accessed-through-instance): false positive;
@@ -313,8 +404,20 @@ stdexec_ext::InlineTask<void> Session::run() {
 	const stdexec::inplace_stop_token stop =
 		co_await stdexec::read_env(stdexec::get_stop_token);
 	// Here, where the session no longer moves.
-	close_on_stop_.arm(socket_, stop);
+	log().trace("{} run at {}, stop {}",
+				conversation_.peer(),
+				fmt::ptr(this),
+				stop.stop_possible() ? "armed" : "not possible");
+	close_on_stop_.arm(socket_, stop, conversation_.peer());
+	// A stop does not reach the end of the loop: the coroutine completes as
+	// stopped and its frame unwinds. The guard traces the end either way.
+	bool is_finished     = false;
+	const auto trace_end = [this, &is_finished]() noexcept {
+		trace_ended(is_finished);
+	};
+	const ScopeGuard ended{trace_end};
 	while (!co_await round_chain()) {}
+	is_finished = true;
 }
 
 // NOLINTEND(readability-static-accessed-through-instance)
@@ -327,16 +430,14 @@ SessionSender Session::serve(tcp::socket socket,
 		return stdexec::just();
 	}
 	stdexec::sender auto serving =
-		stdexec::just(Session(std::move(socket),
-							  std::move(services),
-							  std::move(*ticket))) |
+		stdexec::just(Session(
+			std::move(socket), std::move(services), std::move(*ticket))) |
 		stdexec::let_value([](Session &session) { return session.run(); });
 	// One client's failure is that client's alone. The chain's only failures
 	// are the ones round() did not already turn into "the session is over":
 	// log them and finish normally.
 	return stdexec_ext::supervised<stdexec_ext::FailPolicy::Isolate>(
-		std::move(serving),
-		[](const std::exception_ptr &e) noexcept {
+		std::move(serving), [](const std::exception_ptr &e) noexcept {
 			log_error(connection_error(ConnectionKind::SessionFailed, e));
 		});
 }

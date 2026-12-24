@@ -18,6 +18,7 @@ namespace redis::stdexec_ext {
  * hop. Errors and stop tokens keep stdexec::task's defaults.
  */
 struct InlineTaskEnv {
+	/// Start on the caller's thread: no scheduler hop.
 	using start_scheduler_type = stdexec::inline_scheduler;
 };
 

@@ -4,8 +4,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <fmt/format.h>
 
+#include <cstdint>
 #include <limits>
-#include <string>
+#include <utility>
 
 using namespace redis;
 using resp::Value;
@@ -18,9 +19,10 @@ TEST_CASE("The shared replies encode as RESP", "[reply]") {
 	CHECK(fmt::format("{:e}", reply::bulk("a\r\nb")) == "$4\r\na\r\nb\r\n");
 	CHECK(fmt::format("{:e}", reply::bulk("")) == "$0\r\n\r\n");
 	CHECK(fmt::format("{:e}", reply::array({})) == "*0\r\n");
-	CHECK(fmt::format("{:e}",
-					  reply::integer(std::numeric_limits<int64_t>::min())) ==
-		  ":-9223372036854775808\r\n");
+	CHECK(
+		fmt::format("{:e}",
+					reply::integer(std::numeric_limits<std::int64_t>::min())) ==
+		":-9223372036854775808\r\n");
 }
 
 TEST_CASE("An array encodes its elements in order", "[reply]") {

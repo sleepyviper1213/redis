@@ -7,17 +7,18 @@
 // the end means every input passed. Finding no input at all is an error: a
 // mistyped corpus path must not pass silently.
 
-#include <fmt/format.h>
-#include <fmt/std.h>
+#include <fmt/base.h>
+#include <fmt/std.h> // IWYU pragma: keep (formats std::filesystem::path)
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <iterator>
 #include <span>
-#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -48,12 +49,11 @@ bool replay(const fs::path &file) {
 		fmt::println(stderr, "cannot open {}", file);
 		return false;
 	}
-	const std::vector<char> bytes{std::istreambuf_iterator<char>(in),
-								  std::istreambuf_iterator<char>()};
+	const std::vector<uint8_t> bytes(std::istreambuf_iterator<char>(in),
+									 std::istreambuf_iterator<char>{});
 	// So a crash is attributed to its input even without a debugger.
 	fmt::println(stderr, "replaying {}", file);
-	LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t *>(bytes.data()),
-						   bytes.size());
+	LLVMFuzzerTestOneInput(bytes.data(), bytes.size());
 	return true;
 }
 } // namespace
@@ -61,13 +61,11 @@ bool replay(const fs::path &file) {
 int main(int argc, char **argv) {
 	size_t replayed = 0;
 	bool all_read   = true;
-	for (const char *arg : std::span(argv, static_cast<size_t>(argc)).subspan(1)) {
-		for (const fs::path &file : collect_inputs(arg)) {
-			if (replay(file))
-				++replayed;
-			else
-				all_read = false;
-		}
+	for (const char *arg :
+		 std::span(argv, static_cast<size_t>(argc)).subspan(1)) {
+		for (const fs::path &file : collect_inputs(arg))
+			if (replay(file)) ++replayed;
+			else all_read = false;
 	}
 	fmt::println("replayed {} inputs", replayed);
 	return all_read && replayed > 0 ? 0 : 1;

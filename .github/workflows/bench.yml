@@ -4,6 +4,8 @@ name: Benchmark
 # demand, once per compiler. Each compiler has its own image, so neither
 # installs the other's toolchain. The runners are shared VMs, so only the gap
 # between the two servers in one job means anything, not the absolute numbers.
+# For the same reason a branch is compared with main in the same job: baseline
+# builds main where the branch left it and benchmarks it beside the branch.
 
 on:
   # Push any commit to a bench/ branch to benchmark it with the defaults:
@@ -50,8 +52,10 @@ jobs:
           # and benchmarks them next to the reference in the same rounds: runner
           # speed moves a rate by 2X between jobs, so a build can only be
           # compared with another in the same job.
-          - { compiler: gcc,   image: "gcc:16.2",         preset: x86_64-linux-gnu-gcc,   cc: gcc,   cxx: g++,     set_table: true }
-          - { compiler: clang, image: "silkeh/clang:22",  preset: x86_64-linux-gnu-clang, cc: clang, cxx: clang++, set_table: true }
+          # baseline: the job also builds main at the branch point (the merge
+          # base) and benchmarks it the same way. Use one or the other.
+          - { compiler: gcc,   image: "gcc:16.2",         preset: x86_64-linux-gnu-gcc,   cc: gcc,   cxx: g++,     set_table: false, baseline: true }
+          - { compiler: clang, image: "silkeh/clang:22",  preset: x86_64-linux-gnu-clang, cc: clang, cxx: clang++, set_table: false, baseline: true }
     env:
       # vcpkg builds the dependencies with the same compiler as the project.
       CC: ${{ matrix.cc }}
@@ -76,6 +80,9 @@ jobs:
             tar -xz --strip-components=1 -C /usr/local
           cmake --version | head -n 1
       - uses: actions/checkout@v4
+        with:
+          # All of main's history, for the baseline's merge base.
+          fetch-depth: 0
       - name: Use every core
         run: echo "CMAKE_BUILD_PARALLEL_LEVEL=$(getconf _NPROCESSORS_ONLN)" >> "$GITHUB_ENV"
       - name: Point vcpkg at the container's workspace
@@ -134,6 +141,32 @@ jobs:
             cmake --build --preset ${{ matrix.preset }}-release --target redis_server
             cp "$(locate_binary ${{ matrix.preset }} Release redis_server)" alt/redis_server_$table
           done
+      - name: Build main where this branch left it
+        # In the same tree after this commit's build (ccache keeps it short),
+        # then the tree goes back to this commit, so the scripts that run are
+        # its own. alt/baseline.env points the benchmark at both builds.
+        # Nothing to do on main itself.
+        if: matrix.baseline
+        shell: bash
+        run: |
+          source scripts/common.sh
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          head="$(git rev-parse HEAD)"
+          base="$(git merge-base HEAD origin/main)"
+          if [ "$base" = "$head" ]; then echo "this is main: no baseline"; exit 0; fi
+          mkdir -p alt
+          cp "$(locate_binary ${{ matrix.preset }} Release redis_server)" alt/redis_server_head
+          git checkout --quiet --detach "$base"
+          cmake --preset ${{ matrix.preset }}
+          cmake --build --preset ${{ matrix.preset }}-release --target redis_server
+          cp "$(locate_binary ${{ matrix.preset }} Release redis_server)" alt/redis_server_main
+          git checkout --quiet --detach "$head"
+          {
+            echo "export SERVER_BINARY=alt/redis_server_head"
+            echo "export SERVER_LABEL='redis_server (${head:0:7})'"
+            echo "export ALT_SERVERS=main-${base:0:7}=alt/redis_server_main"
+          } > alt/baseline.env
+          cat alt/baseline.env
       - name: Benchmark
         env:
           SERVER_BINARY: ${{ matrix.set_table && 'alt/redis_server_std' || '' }}
@@ -151,6 +184,8 @@ jobs:
         # reported success while bench_server.sh had stopped half-way).
         shell: bash
         run: |
+          # Set by the baseline step; overrides the step's env above.
+          if [ -f alt/baseline.env ]; then source alt/baseline.env; fi
           mkdir -p bench
           report="bench/${{ matrix.compiler }}.txt"
           echo "${{ matrix.compiler }}, runner: $(nproc) CPUs" | tee "$report"

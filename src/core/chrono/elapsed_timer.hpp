@@ -2,79 +2,67 @@
 
 #include "clock.hpp"
 
-#include <fmt/base.h>
-
 #include <chrono>
-#include <cstdint>
 
 namespace redis {
+
 /**
- * \brief Measures time elapsed since a start point.
+ * \brief Time elapsed since a start point; the twin of BasicDeadlineTimer,
+ * which is when something must be done by (ADR-0018).
  *
- * API modelled after QElapsedTimer; the counterpart of BasicDeadlineTimer,
- * which is when something must be done by, on the same choice of clock
- * (ADR-0013).
+ * Returns std::chrono durations, never integers. For a timeout, compare:
+ * `timer.elapsed() >= timeout`.
  *
- * \tparam Clock A steady clock. steady_clock by default; TickClock for short
- * spans on the hot path, where steady_clock is costly on macOS.
+ * \tparam C A steady clock. steady_clock by default; TickClock for short spans
+ * on the hot path, where steady_clock is costly on macOS.
  */
-template <MonotonicClock Clock = std::chrono::steady_clock>
+template <MonotonicClock C = std::chrono::steady_clock>
 class BasicElapsedTimer {
 public:
-	using clock    = Clock;
-	using Duration = Clock::duration;
+	/// The clock the timer reads.
+	using clock = C;
+	/// The clock's duration type.
+	using duration = C::duration;
+	/// The clock's time point type.
+	using time_point = C::time_point;
 
 	/// Starts the timer now.
-	BasicElapsedTimer() noexcept : start_(Clock::now()) {}
-
-	/// Restarts the timer from now.
-	void start() noexcept { start_ = Clock::now(); }
-
-	/// Restarts the timer and returns the milliseconds elapsed since the
-	/// previous start (like QElapsedTimer::restart()).
-	[[nodiscard]] std::chrono::milliseconds restart() noexcept {
-		const auto now = Clock::now();
-		const auto ms =
-			std::chrono::duration_cast<std::chrono::milliseconds>(now - start_);
-		start_ = now;
-		return ms;
-	}
+	BasicElapsedTimer() noexcept : started_at_(C::now()) {}
 
 	/// When the timer was last started.
-	[[nodiscard]] Clock::time_point started() const noexcept { return start_; }
-
-	[[nodiscard]] Duration duration_elapsed() const noexcept {
-		return Clock::now() - start_;
+	[[nodiscard]]
+	time_point started_at() const noexcept {
+		return started_at_;
 	}
 
-	[[nodiscard]] std::chrono::milliseconds elapsed() const noexcept {
-		return std::chrono::duration_cast<std::chrono::milliseconds>(
-			duration_elapsed());
+	/// Time from the start to \p now, in \p To: the clock's own duration by
+	/// default, exact; a coarser \p To truncates, so seconds are whole seconds.
+	template <ChronoDuration To = duration>
+	[[nodiscard]]
+	To elapsed(time_point now) const noexcept {
+		return std::chrono::duration_cast<To>(now - started_at_);
 	}
 
-	[[nodiscard]] int64_t nsecs_elapsed() const noexcept {
-		return std::chrono::duration_cast<std::chrono::nanoseconds>(
-				   duration_elapsed())
-			.count();
+	/// Time since the start, in \p To.
+	template <ChronoDuration To = duration>
+	[[nodiscard]]
+	To elapsed() const noexcept {
+		return elapsed<To>(C::now());
 	}
 
-	/// True if more than \p timeout has elapsed since start or last restart().
-	[[nodiscard]] bool
-	has_expired(std::chrono::duration<double> timeout) const noexcept {
-		return duration_elapsed() >= timeout;
+	/// Starts the timer again. \return the time since the previous start,
+	/// exact, so that laps add up to the whole.
+	duration restart() noexcept {
+		const auto now = C::now();
+		const auto lap = elapsed(now);
+		started_at_    = now;
+		return lap;
 	}
 
 private:
-	Clock::time_point start_;
+	time_point started_at_;
 };
 
 using ElapsedTimer = BasicElapsedTimer<>;
-} // namespace redis
 
-template <typename T>
-struct fmt::formatter<redis::BasicElapsedTimer<T>> : fmt::formatter<double> {
-	auto format(const redis::BasicElapsedTimer<T> &sw,
-				format_context &ctx) const -> format_context::iterator {
-		return formatter<double>::format(sw.duration_elapsed().count(), ctx);
-	}
-};
+} // namespace redis
